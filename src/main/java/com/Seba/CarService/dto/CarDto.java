@@ -1,5 +1,7 @@
 package com.Seba.CarService.dto;
 
+import com.Seba.CarService.entity.Mechanic;
+
 public class CarDto {
     private Long id;
     private String brand;
@@ -8,6 +10,7 @@ public class CarDto {
     private String licensePlate;
     private String owner;
     private String ownerPhone;
+    private Long managedById;
 
     public Long getId(){
         return id;
@@ -56,5 +59,12 @@ public class CarDto {
     }
     public void setOwnerPhone(String ownerPhone) {
         this.ownerPhone = ownerPhone;
+    }
+
+    public Long getManagedById(){
+        return managedById;
+    }
+    public void setManagedById(Long newManagedById){
+        this.managedById= newManagedById;
     }
 }

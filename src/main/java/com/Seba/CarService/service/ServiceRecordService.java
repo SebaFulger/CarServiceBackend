@@ -4,10 +4,12 @@ import com.Seba.CarService.dto.ServiceRecordDto;
 import com.Seba.CarService.entity.Car;
 import com.Seba.CarService.entity.Mechanic;
 import com.Seba.CarService.entity.ServiceRecord;
+import com.Seba.CarService.exception.UnauthorizedException;
 import com.Seba.CarService.repository.CarRepository;
 import com.Seba.CarService.repository.MechanicRepository;
 import com.Seba.CarService.repository.ServiceRecordRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -37,10 +39,15 @@ public class ServiceRecordService {
     }
 
     public ServiceRecordDto createServiceRecord(ServiceRecordDto dto) {
-        ServiceRecord serviceRecord = convertToEntity(dto);
-
         Car car = carRepository.findById(dto.getCarId()).orElseThrow();
-        Mechanic mechanic = mechanicRepository.findById(dto.getMechanicId()).orElseThrow();
+
+        Mechanic currentMechanic = getCurrentMechanic();
+        if (!car.getManagedBy().getId().equals(currentMechanic.getId())) {
+            throw new UnauthorizedException("Not authorized to add service records to this car");
+        }
+
+        ServiceRecord serviceRecord = convertToEntity(dto);
+        Mechanic mechanic = currentMechanic;
 
         serviceRecord.setCar(car);
         serviceRecord.setMechanic(mechanic);
@@ -49,18 +56,34 @@ public class ServiceRecordService {
         return convertToDto(saved);
     }
 
-    public ServiceRecordDto updateServiceRecord(ServiceRecord existingServiceRecord, ServiceRecordDto newData) {
+    public Optional<ServiceRecordDto> updateServiceRecord(ServiceRecord existingServiceRecord, ServiceRecordDto newData) {
+        Mechanic currentMechanic = getCurrentMechanic();
+        if (!existingServiceRecord.getCar().getManagedBy().getId().equals(currentMechanic.getId())) {
+            return Optional.empty();
+        }
+
         existingServiceRecord.setDescription(newData.getDescription());
         existingServiceRecord.setServiceDate(newData.getServiceDate());
         existingServiceRecord.setKm(newData.getKm());
         existingServiceRecord.setCost(newData.getCost());
 
         ServiceRecord saved = serviceRecordRepository.save(existingServiceRecord);
-        return convertToDto(saved);
+        return Optional.of(convertToDto(saved));
     }
 
-    public void deleteServiceRecord(Long id) {
+    public boolean deleteServiceRecord(Long id) {
+        Optional<ServiceRecord> record = serviceRecordRepository.findById(id);
+        if (record.isEmpty()) {
+            return false;
+        }
+
+        Mechanic currentMechanic = getCurrentMechanic();
+        if (!record.get().getCar().getManagedBy().getId().equals(currentMechanic.getId())) {
+            return false;
+        }
+
         serviceRecordRepository.deleteById(id);
+        return true;
     }
 
     public ServiceRecordDto convertToDto(ServiceRecord record) {
@@ -84,12 +107,23 @@ public class ServiceRecordService {
         return record;
     }
 
-    public List<ServiceRecordDto> getServiceRecordsByCarId(Long carId){
+    public List<ServiceRecordDto> getServiceRecordsByCarId(Long carId) {
+        Mechanic currentMechanic = getCurrentMechanic();
+        Car car = carRepository.findById(carId).orElseThrow();
+        if (!car.getManagedBy().getId().equals(currentMechanic.getId())) {
+            return new ArrayList<>();
+        }
+
         List<ServiceRecord> records = serviceRecordRepository.findByCarId(carId);
         List<ServiceRecordDto> dtos = new ArrayList<>();
-        for(ServiceRecord record: records){
+        for (ServiceRecord record : records) {
             dtos.add(convertToDto(record));
         }
         return dtos;
+    }
+
+    private Mechanic getCurrentMechanic() {
+        String username = SecurityContextHolder.getContext().getAuthentication().getName();
+        return mechanicRepository.findByUsername(username).orElseThrow();
     }
 }

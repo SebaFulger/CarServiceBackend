@@ -42,26 +42,27 @@ public class CarController {
     public ResponseEntity<CarDto> updateCarDto(@PathVariable Long id, @RequestBody CarDto newData) {
         Optional<Car> car = carService.getCarById(id);
         if (car.isPresent()) {
-           CarDto updateCar= carService.updateCarDto(car.get(),newData);
-            return ResponseEntity.ok(updateCar);
-
+            Optional<CarDto> updatedCar = carService.updateCarDto(car.get(), newData);
+            if (updatedCar.isPresent()) {
+                return ResponseEntity.ok(updatedCar.get());
+            } else {
+                return ResponseEntity.notFound().build();
+            }
         } else {
             return ResponseEntity.notFound().build();
         }
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteCar(@PathVariable Long id){
-        Optional<Car> car = carService.getCarById(id);
-        if (car.isPresent()) {
-            carService.deleteCar(id);
-           return ResponseEntity.noContent().build();
-
+    public ResponseEntity<Void> deleteCar(@PathVariable Long id) {
+        boolean deleted = carService.deleteCar(id);
+        if (deleted) {
+            return ResponseEntity.noContent().build();
         } else {
             return ResponseEntity.notFound().build();
         }
-
     }
+
 
 
 }

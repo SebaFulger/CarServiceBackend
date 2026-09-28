@@ -13,6 +13,8 @@ public class Car {
     private String licensePlate;
     private String owner;
     private String ownerPhone;
+    @ManyToOne
+    private Mechanic managedBy;
 
     public Long getId(){
         return id;
@@ -58,6 +60,13 @@ public class Car {
     }
     public void setOwnerPhone(String newOwnerPhone){
         this.ownerPhone=newOwnerPhone;
+    }
+
+    public Mechanic getManagedBy(){
+        return managedBy;
+    }
+    public void setManagedBy(Mechanic newManageBy){
+        this.managedBy=newManageBy;
     }
 
 

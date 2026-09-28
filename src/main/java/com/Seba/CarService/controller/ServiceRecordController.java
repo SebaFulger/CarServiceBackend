@@ -45,8 +45,12 @@ public class ServiceRecordController {
     public ResponseEntity<ServiceRecordDto> updateServiceRecord(@PathVariable Long id, @RequestBody ServiceRecordDto newData) {
         Optional<ServiceRecord> serviceRecord = serviceRecordService.getServiceRecordById(id);
         if (serviceRecord.isPresent()) {
-            ServiceRecordDto updated = serviceRecordService.updateServiceRecord(serviceRecord.get(), newData);
-            return ResponseEntity.ok(updated);
+            Optional<ServiceRecordDto> updated = serviceRecordService.updateServiceRecord(serviceRecord.get(), newData);
+            if (updated.isPresent()) {
+                return ResponseEntity.ok(updated.get());
+            } else {
+                return ResponseEntity.notFound().build();
+            }
         } else {
             return ResponseEntity.notFound().build();
         }
@@ -54,9 +58,8 @@ public class ServiceRecordController {
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteServiceRecord(@PathVariable Long id) {
-        Optional<ServiceRecord> serviceRecord = serviceRecordService.getServiceRecordById(id);
-        if (serviceRecord.isPresent()) {
-            serviceRecordService.deleteServiceRecord(id);
+        boolean deleted = serviceRecordService.deleteServiceRecord(id);
+        if (deleted) {
             return ResponseEntity.noContent().build();
         } else {
             return ResponseEntity.notFound().build();
