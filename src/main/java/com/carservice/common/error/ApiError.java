@@ -9,9 +9,8 @@ public record ApiError(int status, ErrorCode code, String message, List<ApiField
         return new ApiError(code.status().value(), code, code.message(), fieldErrors, requestId);
     }
 
-    /** For a status that the servlet container chose, which may have no code of its own. */
+    /** For a refusal by the servlet container, which only has a status. The answer takes the status of its code. */
     static ApiError ofStatus(int status, String requestId) {
-        ErrorCode code = ErrorCode.forStatus(status);
-        return new ApiError(status, code, code.message(), List.of(), requestId);
+        return of(ErrorCode.forStatus(status), List.of(), requestId);
     }
 }

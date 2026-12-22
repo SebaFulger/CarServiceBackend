@@ -4,6 +4,7 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import org.apache.coyote.BadRequestException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
@@ -32,12 +33,19 @@ class UnexpectedErrorFilter extends OncePerRequestFilter {
             throws IOException {
         try {
             chain.doFilter(request, response);
+        } catch (BadRequestException e) {
+            // From Tomcat while a filter read the body: the client sent broken chunks or closed the connection.
+            answer(request, response, ErrorCode.MALFORMED_REQUEST);
         } catch (Exception e) {
             log.error("Unexpected error in a filter", e);
-            if (!response.isCommitted()) {
-                response.resetBuffer();
-                errors.write(request, response, ErrorCode.INTERNAL_ERROR);
-            }
+            answer(request, response, ErrorCode.INTERNAL_ERROR);
+        }
+    }
+
+    private void answer(HttpServletRequest request, HttpServletResponse response, ErrorCode code) throws IOException {
+        if (!response.isCommitted()) {
+            response.resetBuffer();
+            errors.write(request, response, code);
         }
     }
 }

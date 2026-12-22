@@ -9,17 +9,17 @@ public class ApiException extends RuntimeException {
 
     private final ErrorCode code;
     private final List<ApiFieldError> fieldErrors;
-    private final Duration retryAfter;
+    private final Duration wait;
 
     public ApiException(ErrorCode code) {
         this(code, List.of(), null);
     }
 
-    private ApiException(ErrorCode code, List<ApiFieldError> fieldErrors, Duration retryAfter) {
+    private ApiException(ErrorCode code, List<ApiFieldError> fieldErrors, Duration wait) {
         super(code.name());
         this.code = code;
         this.fieldErrors = fieldErrors;
-        this.retryAfter = retryAfter;
+        this.wait = wait;
     }
 
     public static ApiException invalidField(String field, FieldErrorCode problem) {
@@ -38,7 +38,9 @@ public class ApiException extends RuntimeException {
         return fieldErrors;
     }
 
-    public Optional<Duration> retryAfter() {
-        return Optional.ofNullable(retryAfter);
+    /** The Retry-After header in seconds, rounded up so that the wait is really over by then. */
+    public Optional<String> retryAfter() {
+        return Optional.ofNullable(wait)
+                .map(time -> String.valueOf(Math.max(1, time.plusMillis(999).toSeconds())));
     }
 }

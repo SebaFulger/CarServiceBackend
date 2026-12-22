@@ -2,10 +2,10 @@ package com.carservice.common.error;
 
 import com.carservice.common.web.RequestIdFilter;
 import jakarta.validation.ConstraintViolation;
-import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.TypeMismatchException;
@@ -36,7 +36,7 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler
     ResponseEntity<Object> handleRefusal(ApiException refusal, WebRequest request) {
         HttpHeaders headers = new HttpHeaders();
-        refusal.retryAfter().ifPresent(wait -> headers.set(HttpHeaders.RETRY_AFTER, wholeSeconds(wait)));
+        refusal.retryAfter().ifPresent(seconds -> headers.set(HttpHeaders.RETRY_AFTER, seconds));
         return answer(refusal.code(), refusal.fieldErrors(), headers, request);
     }
 
@@ -57,9 +57,9 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 .orElseGet(() -> handleUnexpected(e, request));
     }
 
-    /** The request firewall checks parameters only when they are read, which can be as late as here. */
-    @ExceptionHandler
-    ResponseEntity<Object> handleRejectedParameter(RequestRejectedException e, WebRequest request) {
+    /** The firewall and Tomcat look at a parameter only once it is read, which can be as late as here. */
+    @ExceptionHandler({RequestRejectedException.class, InvalidParameterException.class})
+    ResponseEntity<Object> handleUnreadableParameter(RuntimeException e, WebRequest request) {
         return answer(ErrorCode.MALFORMED_REQUEST, List.of(), HttpHeaders.EMPTY, request);
     }
 
@@ -119,9 +119,5 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 .headers(headers)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(ApiError.of(code, fieldErrors, requestId));
-    }
-
-    private static String wholeSeconds(Duration wait) {
-        return String.valueOf(Math.max(1, wait.plusMillis(999).toSeconds()));
     }
 }

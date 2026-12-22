@@ -2,15 +2,18 @@ package com.carservice.common.web;
 
 import java.time.LocalDate;
 import java.util.UUID;
+import org.springframework.boot.http.converter.autoconfigure.ServerHttpMessageConvertersCustomizer;
 import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.converter.ByteArrayHttpMessageConverter;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import tools.jackson.databind.cfg.CoercionAction;
 import tools.jackson.databind.cfg.CoercionInputShape;
 import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.type.LogicalType;
 
-/** How request bodies are read, together with the settings under {@code spring.jackson} (ADR 0003). */
+/** How bodies are read and written, together with the settings under {@code spring.jackson} (ADR 0003). */
 @Configuration(proxyBeanMethods = false)
 class JsonConfig {
 
@@ -32,5 +35,16 @@ class JsonConfig {
                         .addDeserializer(
                                 LocalDate.class,
                                 new StandardFormatDeserializer<>(LocalDate.class, StandardFormats::date)));
+    }
+
+    /**
+     * Bodies are JSON and nothing else. Spring adds a converter for every format it finds a library for, and springdoc
+     * brings one for YAML, which knows none of the rules above. Springdoc sends its document as plain bytes.
+     */
+    @Bean
+    ServerHttpMessageConvertersCustomizer jsonOnly() {
+        return converters -> converters.configureMessageConvertersList(
+                all -> all.removeIf(converter -> !(converter instanceof JacksonJsonHttpMessageConverter
+                        || converter instanceof ByteArrayHttpMessageConverter)));
     }
 }

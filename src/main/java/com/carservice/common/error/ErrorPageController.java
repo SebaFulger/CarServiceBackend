@@ -16,8 +16,9 @@ class ErrorPageController implements ErrorController {
     @RequestMapping("${server.error.path:/error}")
     ResponseEntity<ApiError> describeError(HttpServletRequest request) {
         int status = (int) request.getAttribute(RequestDispatcher.ERROR_STATUS_CODE);
-        return ResponseEntity.status(status)
+        ApiError error = ApiError.ofStatus(status, RequestIdFilter.idOf(request));
+        return ResponseEntity.status(error.status())
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(ApiError.ofStatus(status, RequestIdFilter.idOf(request)));
+                .body(error);
     }
 }
