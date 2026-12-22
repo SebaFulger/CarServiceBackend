@@ -13,7 +13,6 @@ import com.carservice.support.TestShops;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -207,8 +206,10 @@ class UserIT {
         Session owner = shops.registerOwner();
         String missing = UUID.randomUUID().toString();
 
-        assertThat(withoutRequestId(get(owner, stranger.userId().toString()).expectError(404, "USER_NOT_FOUND")))
-                .isEqualTo(withoutRequestId(get(owner, missing).expectError(404, "USER_NOT_FOUND")));
+        assertThat(get(owner, stranger.userId().toString())
+                        .expectError(404, "USER_NOT_FOUND")
+                        .textWithoutRequestId())
+                .isEqualTo(get(owner, missing).textWithoutRequestId());
         update(owner, stranger, "READ_ONLY", false, 0).expectError(404, "USER_NOT_FOUND");
         delete(owner, stranger).expectError(404, "USER_NOT_FOUND");
         api.get("/shop").as(stranger).send().expect(200);
@@ -302,14 +303,7 @@ class UserIT {
     }
 
     private List<String> names(Session caller, String path) {
-        JsonNode items = api.get(path).as(caller).send().expect(200).json().get("items");
-        return StreamSupport.stream(items.spliterator(), false)
-                .map(user -> user.get("fullName").stringValue())
-                .toList();
-    }
-
-    private static String withoutRequestId(ApiResponse response) {
-        return response.text().replaceAll("\"requestId\":\"[^\"]+\"", "");
+        return api.get(path).as(caller).send().expect(200).items("fullName");
     }
 
     private static String newEmail() {

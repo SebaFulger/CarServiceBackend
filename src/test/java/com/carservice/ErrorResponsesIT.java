@@ -154,21 +154,37 @@ class ErrorResponsesIT {
                 "POST /api/v1/auth/login HTTP/1.1\nHost: localhost\nTransfer-Encoding: chunked\n\nbroken"
             })
     void answersEvenAnUnreadableRequestWithTheCommonBody(String request, CapturedOutput log) throws IOException {
-        String response = sendRaw(request.replace("\n", "\r\n") + "\r\n\r\n");
+        assertUnreadable(sendRaw(request));
 
+        assertThat(log).doesNotContain("Unexpected error");
+    }
+
+    /** Tomcat decodes the query when the controller asks for it, long after every filter. */
+    @Test
+    void refusesAQueryThatCannotBeDecoded(CapturedOutput log) throws IOException {
+        String token = shops.registerOwner().accessToken();
+
+        assertUnreadable(sendRaw(
+                "GET /api/v1/vehicles?q=%zz HTTP/1.1\nHost: localhost\nConnection: close\nAuthorization: Bearer "
+                        + token));
+
+        assertThat(log).doesNotContain("Unexpected error");
+    }
+
+    private static void assertUnreadable(String response) {
         assertThat(response)
                 .startsWith("HTTP/1.1 400")
                 .contains("Content-Type: application/json", "\"status\":400,\"code\":\"MALFORMED_REQUEST\"")
                 .doesNotContain("<html", "Tomcat");
         String requestId = response.replaceAll("(?s).*X-Request-Id: (\\S+).*", "$1");
         assertThat(response).contains("\"requestId\":\"" + requestId + "\"");
-        assertThat(log).doesNotContain("Unexpected error");
     }
 
     private String sendRaw(String request) throws IOException {
         try (var socket = new Socket("localhost", environment.getRequiredProperty("local.server.port", int.class))) {
             socket.setSoTimeout(5_000);
-            socket.getOutputStream().write(request.getBytes(StandardCharsets.ISO_8859_1));
+            String lines = request.replace("\n", "\r\n") + "\r\n\r\n";
+            socket.getOutputStream().write(lines.getBytes(StandardCharsets.ISO_8859_1));
             socket.shutdownOutput();
             return new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         }

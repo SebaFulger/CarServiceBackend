@@ -6,6 +6,7 @@ import java.net.http.HttpHeaders;
 import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.stream.StreamSupport;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -37,6 +38,22 @@ public record ApiResponse(int status, HttpHeaders headers, String text) {
     public String cookie(String name) {
         String line = setCookie(name).orElseThrow(() -> new AssertionError("The response sets no cookie " + name));
         return line.substring(name.length() + 1, line.indexOf(';'));
+    }
+
+    /** The text values of one property over the items of a page, in the order they were sent. */
+    public List<String> items(String property) {
+        return StreamSupport.stream(json().get("items").spliterator(), false)
+                .map(item -> item.get(property).stringValue())
+                .toList();
+    }
+
+    public UUID id() {
+        return UUID.fromString(json().get("id").stringValue());
+    }
+
+    /** For comparing two refusals, whose request ids always differ. */
+    public String textWithoutRequestId() {
+        return text.replaceAll("\"requestId\":\"[^\"]+\"", "");
     }
 
     public ApiResponse expect(int expectedStatus) {

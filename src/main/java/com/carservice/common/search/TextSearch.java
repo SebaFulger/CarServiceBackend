@@ -5,6 +5,7 @@ import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
 import java.util.Arrays;
 import java.util.List;
+import org.hibernate.query.criteria.HibernateCriteriaBuilder;
 
 /** Search over the generated {@code search_text} columns, which hold lowercase text without diacritics. */
 public final class TextSearch {
@@ -24,7 +25,9 @@ public final class TextSearch {
 
     @SafeVarargs
     private static Predicate appearsIn(CriteriaBuilder cb, String word, Expression<String>... searchTexts) {
-        Expression<String> key = cb.function("search_key", String.class, cb.literal(word));
+        // Bound instead of written into the statement, which ends up in logs: people mostly search for names.
+        Expression<String> typed = ((HibernateCriteriaBuilder) cb).value(word);
+        Expression<String> key = cb.function("search_key", String.class, typed);
         Expression<String> pattern = cb.concat(cb.concat("%", key), "%");
         return cb.or(Arrays.stream(searchTexts)
                 .map(searchText -> cb.like(searchText, pattern))
