@@ -1,0 +1,12 @@
+# For a developer's machine. The database address can be overridden with SPRING_DATASOURCE_URL, _USERNAME and _PASSWORD.
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/carservice_dev
+    username: ${user.name}
+    password: ""
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
