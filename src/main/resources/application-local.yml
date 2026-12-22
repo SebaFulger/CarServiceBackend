@@ -4,6 +4,9 @@ spring:
     url: jdbc:postgresql://localhost:5432/carservice_dev
     username: ${user.name}
     password: ""
+  flyway:
+    # Two demo shops. The sign-in details are in README.md.
+    locations: classpath:db/migration,classpath:db/demo
 
 springdoc:
   api-docs:
