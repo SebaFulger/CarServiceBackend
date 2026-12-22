@@ -1,0 +1,127 @@
+package com.carservice.common.error;
+
+import com.carservice.common.web.RequestIdFilter;
+import jakarta.validation.ConstraintViolation;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Stream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.TypeMismatchException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.web.firewall.RequestRejectedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import tools.jackson.databind.exc.MismatchedInputException;
+
+/** The one place where a failure inside Spring MVC becomes an answer. The base class covers MVC's own exceptions. */
+@RestControllerAdvice
+class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
+
+    @ExceptionHandler
+    ResponseEntity<Object> handleRefusal(ApiException refusal, WebRequest request) {
+        HttpHeaders headers = new HttpHeaders();
+        refusal.retryAfter().ifPresent(wait -> headers.set(HttpHeaders.RETRY_AFTER, wholeSeconds(wait)));
+        return answer(refusal.code(), refusal.fieldErrors(), headers, request);
+    }
+
+    @ExceptionHandler
+    ResponseEntity<Object> handleForbidden(AccessDeniedException e, WebRequest request) {
+        return answer(ErrorCode.FORBIDDEN, List.of(), HttpHeaders.EMPTY, request);
+    }
+
+    @ExceptionHandler
+    ResponseEntity<Object> handleStaleVersion(OptimisticLockingFailureException e, WebRequest request) {
+        return answer(ErrorCode.STALE_VERSION, List.of(), HttpHeaders.EMPTY, request);
+    }
+
+    @ExceptionHandler
+    ResponseEntity<Object> handleBrokenConstraint(DataIntegrityViolationException e, WebRequest request) {
+        return UniqueRule.brokenBy(e)
+                .map(rule -> answer(rule.code(), rule.fieldErrors(), HttpHeaders.EMPTY, request))
+                .orElseGet(() -> handleUnexpected(e, request));
+    }
+
+    /** The request firewall checks parameters only when they are read, which can be as late as here. */
+    @ExceptionHandler
+    ResponseEntity<Object> handleRejectedParameter(RequestRejectedException e, WebRequest request) {
+        return answer(ErrorCode.MALFORMED_REQUEST, List.of(), HttpHeaders.EMPTY, request);
+    }
+
+    @ExceptionHandler
+    ResponseEntity<Object> handleUnexpected(Exception e, WebRequest request) {
+        log.error("Unexpected error", e);
+        return answer(ErrorCode.INTERNAL_ERROR, List.of(), HttpHeaders.EMPTY, request);
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleMethodArgumentNotValid(
+            MethodArgumentNotValidException e, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        Stream<ConstraintViolation<?>> violations =
+                e.getAllErrors().stream().map(error -> error.unwrap(ConstraintViolation.class));
+        return answer(ErrorCode.VALIDATION_FAILED, FieldErrors.in(violations), headers, request);
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleHandlerMethodValidationException(
+            HandlerMethodValidationException e, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        Stream<ConstraintViolation<?>> violations = e.getParameterValidationResults().stream()
+                .flatMap(result -> result.getResolvableErrors().stream()
+                        .<ConstraintViolation<?>>map(error -> result.unwrap(error, ConstraintViolation.class)));
+        return answer(ErrorCode.VALIDATION_FAILED, FieldErrors.in(violations), headers, request);
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleTypeMismatch(
+            TypeMismatchException e, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        return answer(ErrorCode.VALIDATION_FAILED, List.of(FieldErrors.in(e)), headers, request);
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleHttpMessageNotReadable(
+            HttpMessageNotReadableException e, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        Optional<ApiFieldError> wrongField =
+                e.getCause() instanceof MismatchedInputException mismatch ? FieldErrors.in(mismatch) : Optional.empty();
+        return wrongField
+                .map(field -> answer(ErrorCode.VALIDATION_FAILED, List.of(field), headers, request))
+                .orElseGet(() -> answer(ErrorCode.MALFORMED_REQUEST, List.of(), headers, request));
+    }
+
+    /** What the base class handles by status alone: unknown route, wrong method, wrong media type and the like. */
+    @Override
+    protected ResponseEntity<Object> handleExceptionInternal(
+            Exception e, Object body, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        if (status.is5xxServerError()) {
+            return handleUnexpected(e, request);
+        }
+        return answer(ErrorCode.forStatus(status.value()), List.of(), headers, request);
+    }
+
+    private static ResponseEntity<Object> answer(
+            ErrorCode code, List<ApiFieldError> fieldErrors, HttpHeaders headers, WebRequest request) {
+        String requestId = RequestIdFilter.idOf(((ServletWebRequest) request).getRequest());
+        return ResponseEntity.status(code.status())
+                .headers(headers)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(ApiError.of(code, fieldErrors, requestId));
+    }
+
+    private static String wholeSeconds(Duration wait) {
+        return String.valueOf(Math.max(1, wait.plusMillis(999).toSeconds()));
+    }
+}

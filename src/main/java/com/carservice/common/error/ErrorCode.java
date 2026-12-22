@@ -1,0 +1,62 @@
+package com.carservice.common.error;
+
+import org.springframework.http.HttpStatus;
+
+/** Every error the API can answer with. Clients translate the code; the message is for developers. */
+public enum ErrorCode {
+    VALIDATION_FAILED(HttpStatus.BAD_REQUEST, "At least one field is not valid."),
+    MALFORMED_REQUEST(HttpStatus.BAD_REQUEST, "The request cannot be read."),
+    UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "A valid access token is needed."),
+    INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "The email or the password is wrong."),
+    SESSION_ENDED(HttpStatus.UNAUTHORIZED, "The session has ended, sign in again."),
+    FORBIDDEN(HttpStatus.FORBIDDEN, "Your role does not allow this."),
+    CSRF_FAILED(HttpStatus.FORBIDDEN, "The X-XSRF-TOKEN header has to match the XSRF-TOKEN cookie."),
+    ACCOUNT_DISABLED(HttpStatus.FORBIDDEN, "The account is disabled."),
+    SHOP_SUSPENDED(HttpStatus.FORBIDDEN, "The shop is suspended."),
+    NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such endpoint."),
+    VEHICLE_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such vehicle."),
+    SERVICE_RECORD_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such service record."),
+    USER_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such user."),
+    METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "The endpoint does not support this method."),
+    NOT_ACCEPTABLE(HttpStatus.NOT_ACCEPTABLE, "Answers are JSON only."),
+    EMAIL_TAKEN(HttpStatus.CONFLICT, "The email already has an account."),
+    LICENSE_PLATE_TAKEN(HttpStatus.CONFLICT, "Another vehicle has this license plate."),
+    VIN_TAKEN(HttpStatus.CONFLICT, "Another vehicle has this VIN."),
+    STALE_VERSION(HttpStatus.CONFLICT, "Someone else saved first, load the latest version."),
+    LAST_OWNER(HttpStatus.CONFLICT, "The shop needs at least one active owner."),
+    PAYLOAD_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "The request body is too large."),
+    UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Request bodies are JSON only."),
+    TOO_MANY_ATTEMPTS(HttpStatus.TOO_MANY_REQUESTS, "Too many wrong passwords, try again later."),
+    RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many requests, try again later."),
+    INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong on the server.");
+
+    private final HttpStatus status;
+    private final String message;
+
+    ErrorCode(HttpStatus status, String message) {
+        this.status = status;
+        this.message = message;
+    }
+
+    public HttpStatus status() {
+        return status;
+    }
+
+    public String message() {
+        return message;
+    }
+
+    /** For refusals that come from Spring MVC or the servlet container and only have a status. */
+    static ErrorCode forStatus(int status) {
+        return switch (status) {
+            case 401 -> UNAUTHENTICATED;
+            case 403 -> FORBIDDEN;
+            case 404 -> NOT_FOUND;
+            case 405 -> METHOD_NOT_ALLOWED;
+            case 406 -> NOT_ACCEPTABLE;
+            case 413 -> PAYLOAD_TOO_LARGE;
+            case 415 -> UNSUPPORTED_MEDIA_TYPE;
+            default -> status >= 400 && status < 500 ? MALFORMED_REQUEST : INTERNAL_ERROR;
+        };
+    }
+}
