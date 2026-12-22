@@ -1,5 +1,6 @@
 package com.carservice.auth;
 
+import com.carservice.common.openapi.Refuses;
 import com.carservice.tenancy.SignedInUser;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.validation.Valid;
@@ -25,6 +26,7 @@ class PasswordController {
     @RolesAllowed({"OWNER", "MECHANIC", "READ_ONLY"})
     @PutMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Refuses(429)
     void changePassword(@AuthenticationPrincipal SignedInUser me, @Valid @RequestBody ChangePasswordRequest request) {
         passwordChanges.change(me, request);
     }

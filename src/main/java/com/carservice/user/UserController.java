@@ -1,5 +1,6 @@
 package com.carservice.user;
 
+import com.carservice.common.openapi.Refuses;
 import com.carservice.common.paging.PageResponse;
 import com.carservice.common.paging.Paging;
 import com.carservice.common.paging.SortDirection;
@@ -52,18 +53,21 @@ class UserController {
     @RolesAllowed("OWNER")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @Refuses(409)
     UserResponse createUser(@Valid @RequestBody CreateUserRequest request) {
         return users.create(request);
     }
 
     @RolesAllowed("OWNER")
     @GetMapping("/{id}")
+    @Refuses(404)
     UserResponse getUser(@PathVariable UUID id) {
         return users.get(id);
     }
 
     @RolesAllowed("OWNER")
     @PutMapping("/{id}")
+    @Refuses({404, 409})
     UserResponse updateUser(
             @AuthenticationPrincipal SignedInUser me,
             @PathVariable UUID id,
@@ -74,6 +78,7 @@ class UserController {
     @RolesAllowed("OWNER")
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Refuses({404, 409})
     void deleteUser(@AuthenticationPrincipal SignedInUser me, @PathVariable UUID id) {
         users.remove(me, id);
     }

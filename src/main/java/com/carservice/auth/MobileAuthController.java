@@ -1,5 +1,6 @@
 package com.carservice.auth;
 
+import com.carservice.common.openapi.Refuses;
 import jakarta.annotation.security.PermitAll;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -23,12 +24,14 @@ class MobileAuthController {
 
     @PermitAll
     @PostMapping("/login")
+    @Refuses({401, 403, 429})
     MobileSessionResponse mobileLogin(@Valid @RequestBody LoginRequest request) {
         return MobileSessionResponse.from(signIns.signIn(request, SessionClient.MOBILE));
     }
 
     @PermitAll
     @PostMapping("/refresh")
+    @Refuses(401)
     MobileSessionResponse mobileRefresh(@Valid @RequestBody RefreshRequest request) {
         return MobileSessionResponse.from(signIns.refresh(request.refreshToken(), SessionClient.MOBILE));
     }

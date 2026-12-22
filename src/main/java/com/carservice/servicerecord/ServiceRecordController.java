@@ -1,5 +1,6 @@
 package com.carservice.servicerecord;
 
+import com.carservice.common.openapi.Refuses;
 import com.carservice.common.paging.PageResponse;
 import com.carservice.common.paging.Paging;
 import com.carservice.common.paging.SortDirection;
@@ -54,6 +55,7 @@ class ServiceRecordController {
     @RolesAllowed({"OWNER", "MECHANIC"})
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @Refuses(404)
     ServiceRecordResponse createServiceRecord(
             @AuthenticationPrincipal SignedInUser me, @Valid @RequestBody CreateServiceRecordRequest request) {
         return records.create(me, request);
@@ -61,12 +63,14 @@ class ServiceRecordController {
 
     @RolesAllowed({"OWNER", "MECHANIC", "READ_ONLY"})
     @GetMapping("/{id}")
+    @Refuses(404)
     ServiceRecordResponse getServiceRecord(@PathVariable UUID id) {
         return records.get(id);
     }
 
     @RolesAllowed({"OWNER", "MECHANIC"})
     @PutMapping("/{id}")
+    @Refuses({404, 409})
     ServiceRecordResponse updateServiceRecord(
             @AuthenticationPrincipal SignedInUser me,
             @PathVariable UUID id,
@@ -77,6 +81,7 @@ class ServiceRecordController {
     @RolesAllowed("OWNER")
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Refuses(404)
     void deleteServiceRecord(@PathVariable UUID id) {
         records.delete(id);
     }

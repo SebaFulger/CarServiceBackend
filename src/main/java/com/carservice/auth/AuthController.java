@@ -1,11 +1,13 @@
 package com.carservice.auth;
 
+import com.carservice.common.openapi.Refuses;
+import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.annotation.security.PermitAll;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -33,6 +35,7 @@ class AuthController {
     @PermitAll
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
+    @Refuses(409)
     RegistrationResponse registerShop(@Valid @RequestBody RegisterRequest request) {
         return registrations.register(request);
     }
@@ -40,36 +43,41 @@ class AuthController {
     @PermitAll
     @GetMapping("/csrf")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void issueCsrfToken(CsrfToken token) {
+    void issueCsrfToken(@Parameter(hidden = true) CsrfToken token) {
         // Spring Security sets the cookie the first time the token is read.
         token.getToken();
     }
 
     @PermitAll
     @PostMapping("/login")
-    ResponseEntity<SessionResponse> login(@Valid @RequestBody LoginRequest request) {
-        return withCookie(signIns.signIn(request, SessionClient.WEB));
+    @Refuses({401, 403, 429})
+    SessionResponse login(@Valid @RequestBody LoginRequest request, HttpServletResponse response) {
+        return withCookie(signIns.signIn(request, SessionClient.WEB), response);
     }
 
     @PermitAll
     @PostMapping("/refresh")
-    ResponseEntity<SessionResponse> refreshSession(
-            @CookieValue(name = RefreshCookie.NAME, required = false) String refreshToken) {
-        return withCookie(signIns.refresh(refreshToken, SessionClient.WEB));
+    @Refuses({401, 403})
+    SessionResponse refreshSession(
+            @CookieValue(name = RefreshCookie.NAME, required = false) String refreshToken,
+            HttpServletResponse response) {
+        return withCookie(signIns.refresh(refreshToken, SessionClient.WEB), response);
     }
 
     @PermitAll
     @PostMapping("/logout")
-    ResponseEntity<Void> logout(@CookieValue(name = RefreshCookie.NAME, required = false) String refreshToken) {
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Refuses(403)
+    void logout(
+            @CookieValue(name = RefreshCookie.NAME, required = false) String refreshToken,
+            HttpServletResponse response) {
         signIns.signOut(refreshToken, SessionClient.WEB);
-        return ResponseEntity.noContent()
-                .header(HttpHeaders.SET_COOKIE, cookie.cleared())
-                .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, cookie.cleared());
     }
 
-    private ResponseEntity<SessionResponse> withCookie(IssuedSession session) {
-        return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, cookie.holding(session.refreshToken(), session.refreshTokenLifetime()))
-                .body(SessionResponse.from(session));
+    private SessionResponse withCookie(IssuedSession session, HttpServletResponse response) {
+        response.addHeader(
+                HttpHeaders.SET_COOKIE, cookie.holding(session.refreshToken(), session.refreshTokenLifetime()));
+        return SessionResponse.from(session);
     }
 }

@@ -1,5 +1,6 @@
 package com.carservice.vehicle;
 
+import com.carservice.common.openapi.Refuses;
 import com.carservice.common.paging.PageResponse;
 import com.carservice.common.paging.Paging;
 import com.carservice.common.paging.SortDirection;
@@ -48,6 +49,7 @@ class VehicleController {
     @RolesAllowed({"OWNER", "MECHANIC"})
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @Refuses(409)
     VehicleResponse createVehicle(
             @AuthenticationPrincipal SignedInUser me, @Valid @RequestBody CreateVehicleRequest request) {
         return vehicles.create(me, request);
@@ -55,12 +57,14 @@ class VehicleController {
 
     @RolesAllowed({"OWNER", "MECHANIC", "READ_ONLY"})
     @GetMapping("/{id}")
+    @Refuses(404)
     VehicleResponse getVehicle(@PathVariable UUID id) {
         return vehicles.get(id);
     }
 
     @RolesAllowed({"OWNER", "MECHANIC"})
     @PutMapping("/{id}")
+    @Refuses({404, 409})
     VehicleResponse updateVehicle(
             @AuthenticationPrincipal SignedInUser me,
             @PathVariable UUID id,
@@ -71,6 +75,7 @@ class VehicleController {
     @RolesAllowed("OWNER")
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Refuses(404)
     void deleteVehicle(@PathVariable UUID id) {
         vehicles.delete(id);
     }

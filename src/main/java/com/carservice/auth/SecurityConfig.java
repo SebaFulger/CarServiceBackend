@@ -5,8 +5,10 @@ import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
 import org.jspecify.annotations.Nullable;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -63,6 +65,16 @@ class SecurityConfig {
                         .authenticated()
                         .anyRequest()
                         .denyAll())
+                .build();
+    }
+
+    /** The generated API document and Swagger UI. Only the local profile switches them on. */
+    @Bean
+    @Order(1)
+    @ConditionalOnProperty("springdoc.api-docs.enabled")
+    SecurityFilterChain documentation(HttpSecurity http) {
+        return http.securityMatcher("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
+                .authorizeHttpRequests(requests -> requests.anyRequest().permitAll())
                 .build();
     }
 

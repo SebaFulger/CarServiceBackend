@@ -1,0 +1,70 @@
+package com.carservice.common.openapi;
+
+import io.swagger.v3.core.converter.AnnotatedType;
+import io.swagger.v3.core.converter.ModelConverter;
+import io.swagger.v3.core.converter.ModelConverterContext;
+import io.swagger.v3.core.util.Json;
+import io.swagger.v3.core.util.RefUtils;
+import io.swagger.v3.oas.models.media.Schema;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import java.lang.annotation.Annotation;
+import java.lang.reflect.RecordComponent;
+import java.util.Arrays;
+import java.util.Iterator;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Two rules springdoc does not know. A response always has every property that is not {@link Nullable}. Required text
+ * in a request has at least one character, because blank counts as left out.
+ */
+class RecordRules implements ModelConverter {
+
+    @Override
+    public @Nullable Schema<?> resolve(
+            AnnotatedType type, ModelConverterContext context, Iterator<ModelConverter> chain) {
+        if (!chain.hasNext()) {
+            return null;
+        }
+        Schema<?> schema = chain.next().resolve(type, context, chain);
+        Class<?> described = Json.mapper().constructType(type.getType()).getRawClass();
+        if (schema != null && described.isRecord()) {
+            Schema<?> definition = definition(schema, context);
+            if (described.getSimpleName().endsWith("Request")) {
+                requireText(described, definition);
+            } else {
+                definition.setRequired(alwaysPresent(described));
+            }
+        }
+        return schema;
+    }
+
+    private static Schema<?> definition(Schema<?> schema, ModelConverterContext context) {
+        if (schema.get$ref() == null) {
+            return schema;
+        }
+        String name = RefUtils.extractSimpleName(schema.get$ref()).getLeft().toString();
+        return context.getDefinedModels().get(name);
+    }
+
+    private static List<String> alwaysPresent(Class<?> response) {
+        return Arrays.stream(response.getRecordComponents())
+                .filter(component -> !has(component, Nullable.class))
+                .map(RecordComponent::getName)
+                .toList();
+    }
+
+    /** The format of an email says it already. */
+    private static void requireText(Class<?> request, Schema<?> definition) {
+        Arrays.stream(request.getRecordComponents())
+                .filter(component -> has(component, NotBlank.class) && !has(component, Email.class))
+                .map(component -> definition.getProperties().get(component.getName()))
+                .filter(text -> text.getMinLength() == null || text.getMinLength() == 0)
+                .forEach(text -> text.setMinLength(1));
+    }
+
+    private static boolean has(RecordComponent component, Class<? extends Annotation> annotation) {
+        return component.getAnnotatedType().isAnnotationPresent(annotation);
+    }
+}

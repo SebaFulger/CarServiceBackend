@@ -1,5 +1,6 @@
 package com.carservice.shop;
 
+import com.carservice.common.openapi.Refuses;
 import com.carservice.tenancy.SignedInUser;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.validation.Valid;
@@ -30,6 +31,7 @@ class ShopController {
 
     @RolesAllowed("OWNER")
     @PutMapping
+    @Refuses(409)
     ShopResponse updateShop(@AuthenticationPrincipal SignedInUser me, @Valid @RequestBody UpdateShopRequest request) {
         return shops.update(me.shopId(), request);
     }

@@ -1,0 +1,119 @@
+package com.carservice.common.openapi;
+
+import com.carservice.common.error.ApiError;
+import io.swagger.v3.core.converter.AnnotatedType;
+import io.swagger.v3.core.converter.ModelConverters;
+import io.swagger.v3.oas.models.Components;
+import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.Paths;
+import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.media.Content;
+import io.swagger.v3.oas.models.media.MediaType;
+import io.swagger.v3.oas.models.media.Schema;
+import io.swagger.v3.oas.models.responses.ApiResponse;
+import io.swagger.v3.oas.models.security.SecurityRequirement;
+import io.swagger.v3.oas.models.security.SecurityScheme;
+import io.swagger.v3.oas.models.servers.Server;
+import jakarta.annotation.security.PermitAll;
+import java.util.Arrays;
+import java.util.List;
+import org.springdoc.core.customizers.OpenApiCustomizer;
+import org.springdoc.core.customizers.OperationCustomizer;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.method.HandlerMethod;
+
+/**
+ * Adds to the generated document what springdoc cannot see in the code. ContractIT compares the result with
+ * openapi.yaml.
+ */
+@Configuration(proxyBeanMethods = false)
+@ConditionalOnProperty("springdoc.api-docs.enabled")
+class OpenApiConfig {
+
+    private static final String BASE_PATH = "/api/v1";
+    private static final String BEARER = "bearerAuth";
+    private static final String REFRESH_COOKIE = "refreshCookie";
+    private static final String CSRF_TOKEN = "csrfToken";
+
+    @Bean
+    OpenAPI description() {
+        return new OpenAPI()
+                .info(new Info().title("CarService API").version("1.0"))
+                .addServersItem(new Server().url(BASE_PATH))
+                .addSecurityItem(new SecurityRequirement().addList(BEARER))
+                .components(new Components()
+                        .addSecuritySchemes(
+                                BEARER,
+                                new SecurityScheme()
+                                        .type(SecurityScheme.Type.HTTP)
+                                        .scheme("bearer")
+                                        .bearerFormat("JWT"))
+                        .addSecuritySchemes(REFRESH_COOKIE, apiKey(SecurityScheme.In.COOKIE, "refresh_token"))
+                        .addSecuritySchemes(CSRF_TOKEN, apiKey(SecurityScheme.In.HEADER, "X-XSRF-TOKEN")));
+    }
+
+    @Bean
+    RecordRules recordRules() {
+        return new RecordRules();
+    }
+
+    @Bean
+    OpenApiCustomizer basePathInServers() {
+        return api -> {
+            Paths paths = new Paths();
+            api.getPaths().forEach((path, item) -> paths.addPathItem(path.substring(BASE_PATH.length()), item));
+            api.setPaths(paths);
+        };
+    }
+
+    @Bean
+    OpenApiCustomizer errorBody() {
+        return api -> ModelConverters.getInstance(true)
+                .resolveAsResolvedSchema(new AnnotatedType(ApiError.class).resolveAsRef(true))
+                .referencedSchemas
+                .forEach(api.getComponents()::addSchemas);
+    }
+
+    @Bean
+    OperationCustomizer errorsAndSecurity() {
+        return (operation, handler) -> {
+            Refuses refuses = handler.getMethodAnnotation(Refuses.class);
+            if (refuses != null) {
+                Arrays.stream(refuses.value())
+                        .mapToObj(HttpStatus::valueOf)
+                        .forEach(status -> operation
+                                .getResponses()
+                                .addApiResponse(String.valueOf(status.value()), error(status.getReasonPhrase())));
+            }
+            operation.getResponses().setDefault(error("Any other error"));
+            if (readsTheRefreshCookie(handler)) {
+                operation.getParameters().removeIf(parameter -> "cookie".equals(parameter.getIn()));
+                operation.setSecurity(List.of(
+                        new SecurityRequirement().addList(REFRESH_COOKIE).addList(CSRF_TOKEN)));
+            } else if (handler.hasMethodAnnotation(PermitAll.class)) {
+                operation.setSecurity(List.of());
+            }
+            return operation;
+        };
+    }
+
+    private static boolean readsTheRefreshCookie(HandlerMethod handler) {
+        return Arrays.stream(handler.getMethodParameters())
+                .anyMatch(parameter -> parameter.hasParameterAnnotation(CookieValue.class));
+    }
+
+    private static SecurityScheme apiKey(SecurityScheme.In place, String name) {
+        return new SecurityScheme().type(SecurityScheme.Type.APIKEY).in(place).name(name);
+    }
+
+    private static ApiResponse error(String description) {
+        Schema<?> body = new Schema<>().$ref("#/components/schemas/ApiError");
+        return new ApiResponse()
+                .description(description)
+                .content(new Content().addMediaType("application/json", new MediaType().schema(body)));
+    }
+}
