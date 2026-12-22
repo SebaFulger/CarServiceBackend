@@ -1,0 +1,995 @@
+openapi: 3.1.0
+info:
+  title: CarService API
+  version: "1.0"
+  description: |
+    Contract between the API and its web and mobile clients.
+
+    - The shop always comes from the session. No request names a shop.
+    - An id that belongs to another shop behaves exactly like an id that does not exist.
+    - Values that are not set are left out. The API never sends `null`.
+    - In a request, `null` and blank text count as left out. Text is trimmed before it is checked and stored, and
+      emails are lowercased. Passwords are taken exactly as typed.
+    - Unknown properties and parameters are ignored.
+    - `PUT` replaces the whole resource: an optional field that is left out is cleared.
+    - An update sends back the `version` it was based on, and the answer carries the new one. If someone saved first,
+      the answer is 409 `STALE_VERSION`.
+    - Lists put equal values in order of `id`, in the same direction as the sort, so pages do not overlap.
+    - Every error has the `ApiError` body, and every response has an `X-Request-Id` header.
+    - Every 429 has a `Retry-After` header, in seconds.
+    - Bodies are JSON only. Any other content type is a 415.
+    - Operations without `bearerAuth` ignore the `Authorization` header.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: auth
+    description: Registration and sessions
+  - name: users
+    description: The signed-in user and the shop's team
+  - name: shop
+    description: Shop details
+  - name: vehicles
+    description: Vehicles and their owners
+  - name: service-records
+    description: Work done on vehicles
+
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      operationId: registerShop
+      summary: Create a shop and its first owner
+      description: Does not sign in. The client signs in with the same email and password right after.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RegisterRequest" }
+      responses:
+        "201":
+          description: Shop and owner created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Registration" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/csrf:
+    get:
+      tags: [auth]
+      operationId: issueCsrfToken
+      summary: Set the readable XSRF-TOKEN cookie
+      description: Web only. Needed before the first refresh or logout when the cookie is missing.
+      security: []
+      responses:
+        "204": { description: Cookie set }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Sign in on the web
+      description: |
+        Sets the refresh token in an `HttpOnly` cookie.
+        401 `INVALID_CREDENTIALS` covers an unknown email and a wrong password alike.
+        403 `ACCOUNT_DISABLED` or `SHOP_SUSPENDED` is given only once the password is proven.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/refresh:
+    post:
+      tags: [auth]
+      operationId: refreshSession
+      summary: Exchange the refresh cookie for a new session token
+      description: |
+        Reads only the cookie and the `X-XSRF-TOKEN` header.
+        401 `SESSION_ENDED` means the user has to sign in again, whatever the reason.
+      security:
+        - refreshCookie: []
+          csrfToken: []
+      responses:
+        "200":
+          description: New access token, and a new refresh cookie
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: End the web session
+      description: |
+        Ends the session behind the cookie, even if the token was already used, and clears the cookie.
+        Succeeds even if there is no session left.
+      security:
+        - refreshCookie: []
+          csrfToken: []
+      responses:
+        "204": { description: Signed out }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/mobile/login:
+    post:
+      tags: [auth]
+      operationId: mobileLogin
+      summary: Sign in from the phone app
+      description: Same rules as the web sign-in. The refresh token comes in the body and no cookie is set.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MobileSession" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/mobile/refresh:
+    post:
+      tags: [auth]
+      operationId: mobileRefresh
+      summary: Exchange a mobile refresh token
+      description: Accepts only tokens issued by the mobile sign-in.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RefreshRequest" }
+      responses:
+        "200":
+          description: New access and refresh tokens
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MobileSession" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/mobile/logout:
+    post:
+      tags: [auth]
+      operationId: mobileLogout
+      summary: End a mobile session
+      description: Ends the session even if the token was already used. Succeeds even if there is no session left.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RefreshRequest" }
+      responses:
+        "204": { description: Signed out }
+        default: { $ref: "#/components/responses/Error" }
+
+  /users/me:
+    get:
+      tags: [users]
+      operationId: getCurrentUser
+      summary: The signed-in user and their shop
+      description: "Roles: any."
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CurrentUser" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /users/me/password:
+    put:
+      tags: [users]
+      operationId: changePassword
+      summary: Change the signed-in user's password
+      description: |
+        Roles: any. Ends the user's other sessions and keeps this one.
+        A wrong current password is a 400 on `currentPassword`, and counts towards the same lock as sign-in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangePasswordRequest" }
+      responses:
+        "204": { description: Password changed }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /users:
+    get:
+      tags: [users]
+      operationId: listUsers
+      summary: List the team
+      description: "Roles: OWNER."
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - name: sort
+          in: query
+          schema: { $ref: "#/components/schemas/UserSort", default: FULL_NAME }
+        - name: direction
+          in: query
+          schema: { $ref: "#/components/schemas/SortDirection", default: ASC }
+      responses:
+        "200":
+          description: One page of users
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserPage" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [users]
+      operationId: createUser
+      summary: Add a colleague with an initial password
+      description: "Roles: OWNER."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateUserRequest" }
+      responses:
+        "201":
+          description: User created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /users/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [users]
+      operationId: getUser
+      summary: Get a colleague
+      description: "Roles: OWNER."
+      responses:
+        "200":
+          description: User
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [users]
+      operationId: updateUser
+      summary: Change a colleague's name, role or access
+      description: |
+        Roles: OWNER. A new role applies from the user's next request. Deactivating ends all their sessions.
+        409 `LAST_OWNER` if the shop would be left without an active owner.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateUserRequest" }
+      responses:
+        "200":
+          description: User updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [users]
+      operationId: deleteUser
+      summary: Remove a colleague
+      description: |
+        Roles: OWNER. Ends their sessions and frees the email. Their name stays on past work.
+        409 `LAST_OWNER` if the shop would be left without an active owner.
+      responses:
+        "204": { description: User removed }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /shop:
+    get:
+      tags: [shop]
+      operationId: getShop
+      summary: Shop details
+      description: "Roles: any."
+      responses:
+        "200":
+          description: Shop
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Shop" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [shop]
+      operationId: updateShop
+      summary: Change shop details
+      description: "Roles: OWNER."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateShopRequest" }
+      responses:
+        "200":
+          description: Shop updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Shop" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /vehicles:
+    get:
+      tags: [vehicles]
+      operationId: listVehicles
+      summary: List and search vehicles
+      description: "Roles: any."
+      parameters:
+        - name: q
+          in: query
+          description: |
+            Searches plate, VIN, brand, model, customer name and phone. Case, diacritics and punctuation do not
+            matter, and every word has to match. Blank lists everything. Other text without any letter or digit
+            finds nothing.
+          schema: { type: string, maxLength: 100 }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - name: sort
+          in: query
+          schema: { $ref: "#/components/schemas/VehicleSort", default: CREATED_AT }
+        - name: direction
+          in: query
+          schema: { $ref: "#/components/schemas/SortDirection", default: DESC }
+      responses:
+        "200":
+          description: One page of vehicles
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VehiclePage" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [vehicles]
+      operationId: createVehicle
+      summary: Add a vehicle
+      description: "Roles: OWNER, MECHANIC."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateVehicleRequest" }
+      responses:
+        "201":
+          description: Vehicle created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Vehicle" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /vehicles/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [vehicles]
+      operationId: getVehicle
+      summary: Get a vehicle
+      description: "Roles: any."
+      responses:
+        "200":
+          description: Vehicle
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Vehicle" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [vehicles]
+      operationId: updateVehicle
+      summary: Change a vehicle
+      description: "Roles: OWNER, MECHANIC."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateVehicleRequest" }
+      responses:
+        "200":
+          description: Vehicle updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Vehicle" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [vehicles]
+      operationId: deleteVehicle
+      summary: Delete a vehicle and its service history
+      description: "Roles: OWNER. The plate and VIN can be registered again."
+      responses:
+        "204": { description: Vehicle deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /service-records:
+    get:
+      tags: [service-records]
+      operationId: listServiceRecords
+      summary: List and search work
+      description: |
+        Roles: any. Filters combine. A vehicle or mechanic id that does not exist in the shop gives an empty page.
+      parameters:
+        - name: q
+          in: query
+          description: |
+            Same rules as the vehicle search. Each word may be in the description or in one of the vehicle fields
+            that search covers.
+          schema: { type: string, maxLength: 100 }
+        - name: vehicleId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: mechanicId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: from
+          in: query
+          description: First service date, inclusive
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: Last service date, inclusive. Earlier than `from` is a 400.
+          schema: { type: string, format: date }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - name: sort
+          in: query
+          schema: { $ref: "#/components/schemas/ServiceRecordSort", default: SERVICE_DATE }
+        - name: direction
+          in: query
+          schema: { $ref: "#/components/schemas/SortDirection", default: DESC }
+      responses:
+        "200":
+          description: One page of service records
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceRecordPage" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [service-records]
+      operationId: createServiceRecord
+      summary: Record work done on a vehicle
+      description: |
+        Roles: OWNER, MECHANIC. `mechanicId` is the person who did the work, whatever their role. An owner may name
+        any colleague. A mechanic may only name themselves, and gets 403 otherwise.
+        404 `VEHICLE_NOT_FOUND` or `USER_NOT_FOUND` if one of them does not exist in the shop.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateServiceRecordRequest" }
+      responses:
+        "201":
+          description: Service record created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceRecord" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /service-records/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [service-records]
+      operationId: getServiceRecord
+      summary: Get a service record
+      description: "Roles: any."
+      responses:
+        "200":
+          description: Service record
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceRecord" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [service-records]
+      operationId: updateServiceRecord
+      summary: Correct a service record
+      description: |
+        Roles: OWNER, MECHANIC. The vehicle does not change. Only an owner may change `mechanicId`; a mechanic who sends
+        a different one gets 403. A colleague who has since been removed may stay on the record.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateServiceRecordRequest" }
+      responses:
+        "200":
+          description: Service record updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceRecord" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [service-records]
+      operationId: deleteServiceRecord
+      summary: Delete a service record
+      description: "Roles: OWNER."
+      responses:
+        "204": { description: Service record deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: refresh_token
+    csrfToken:
+      type: apiKey
+      in: header
+      name: X-XSRF-TOKEN
+      description: Same value as the readable `XSRF-TOKEN` cookie.
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Page:
+      name: page
+      in: query
+      description: Zero-based. A page past the end is empty, not an error.
+      schema: { type: integer, format: int32, minimum: 0, maximum: 10000, default: 0 }
+    Size:
+      name: size
+      in: query
+      schema: { type: integer, format: int32, minimum: 1, maximum: 100, default: 20 }
+
+  responses:
+    Unauthenticated:
+      description: "`UNAUTHENTICATED`, `INVALID_CREDENTIALS` or `SESSION_ENDED`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Forbidden:
+      description: "`FORBIDDEN`, `CSRF_FAILED`, `ACCOUNT_DISABLED` or `SHOP_SUSPENDED`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    NotFound:
+      description: "`VEHICLE_NOT_FOUND`, `SERVICE_RECORD_NOT_FOUND` or `USER_NOT_FOUND`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Conflict:
+      description: |
+        `EMAIL_TAKEN`, `LICENSE_PLATE_TAKEN` and `VIN_TAKEN` name the field in `fieldErrors` with code `TAKEN`.
+        `STALE_VERSION` and `LAST_OWNER` concern the whole resource.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    TooManyRequests:
+      description: "`TOO_MANY_ATTEMPTS` after repeated wrong passwords, `RATE_LIMITED` otherwise"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Error:
+      description: Any other error, listed in the error catalogue
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+
+  schemas:
+    ApiError:
+      type: object
+      required: [status, code, message, fieldErrors, requestId]
+      properties:
+        status: { type: integer, format: int32 }
+        code: { $ref: "#/components/schemas/ErrorCode" }
+        message:
+          type: string
+          description: In English, for developers. Clients show their own text for `code`.
+        fieldErrors:
+          type: array
+          description: Empty unless a specific field is at fault. At most one entry per field.
+          items: { $ref: "#/components/schemas/FieldError" }
+        requestId: { type: string }
+
+    ErrorCode:
+      type: string
+      enum:
+        - VALIDATION_FAILED
+        - MALFORMED_REQUEST
+        - UNAUTHENTICATED
+        - INVALID_CREDENTIALS
+        - SESSION_ENDED
+        - FORBIDDEN
+        - CSRF_FAILED
+        - ACCOUNT_DISABLED
+        - SHOP_SUSPENDED
+        - NOT_FOUND
+        - VEHICLE_NOT_FOUND
+        - SERVICE_RECORD_NOT_FOUND
+        - USER_NOT_FOUND
+        - METHOD_NOT_ALLOWED
+        - NOT_ACCEPTABLE
+        - EMAIL_TAKEN
+        - LICENSE_PLATE_TAKEN
+        - VIN_TAKEN
+        - STALE_VERSION
+        - LAST_OWNER
+        - PAYLOAD_TOO_LARGE
+        - UNSUPPORTED_MEDIA_TYPE
+        - TOO_MANY_ATTEMPTS
+        - RATE_LIMITED
+        - INTERNAL_ERROR
+
+    FieldError:
+      type: object
+      required: [field, code, message]
+      properties:
+        field:
+          type: string
+          description: JSON property, query parameter or path parameter, spelled as the client sent it.
+        code: { $ref: "#/components/schemas/FieldErrorCode" }
+        message: { type: string }
+
+    FieldErrorCode:
+      type: string
+      description: Explained in the error catalogue. If several apply to one field, the first in this list is sent.
+      enum:
+        - REQUIRED
+        - TOO_SHORT
+        - TOO_LONG
+        - INVALID_FORMAT
+        - INVALID_VALUE
+        - OUT_OF_RANGE
+        - TOO_MANY_DECIMALS
+        - IN_FUTURE
+        - TAKEN
+        - BREACHED_PASSWORD
+        - INCORRECT_PASSWORD
+
+    Role:
+      type: string
+      enum: [OWNER, MECHANIC, READ_ONLY]
+
+    SortDirection:
+      type: string
+      enum: [ASC, DESC]
+
+    Password:
+      type: string
+      minLength: 12
+      maxLength: 72
+      description: At most 72 bytes in UTF-8, so a letter such as ș counts twice. Known leaked passwords are refused.
+
+    Phone:
+      type: string
+      pattern: "^[0-9+()./ -]{5,30}$"
+
+    RegisterRequest:
+      type: object
+      required: [shopName, fullName, email, password]
+      properties:
+        shopName: { type: string, minLength: 1, maxLength: 120 }
+        fullName: { type: string, minLength: 1, maxLength: 120 }
+        email: { type: string, format: email, maxLength: 254 }
+        password: { $ref: "#/components/schemas/Password" }
+
+    Registration:
+      type: object
+      required: [shopId, userId]
+      properties:
+        shopId: { type: string, format: uuid }
+        userId: { type: string, format: uuid }
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, minLength: 1, maxLength: 254 }
+        password: { type: string, minLength: 1, maxLength: 200 }
+
+    RefreshRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken: { type: string, minLength: 1, maxLength: 200 }
+
+    Session:
+      type: object
+      required: [accessToken, expiresInSeconds, user]
+      properties:
+        accessToken: { type: string }
+        expiresInSeconds: { type: integer, format: int32 }
+        user: { $ref: "#/components/schemas/CurrentUser" }
+
+    MobileSession:
+      type: object
+      required: [accessToken, expiresInSeconds, refreshToken, user]
+      properties:
+        accessToken: { type: string }
+        expiresInSeconds: { type: integer, format: int32 }
+        refreshToken: { type: string }
+        user: { $ref: "#/components/schemas/CurrentUser" }
+
+    CurrentUser:
+      type: object
+      required: [id, fullName, email, role, shop]
+      properties:
+        id: { type: string, format: uuid }
+        fullName: { type: string }
+        email: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        shop: { $ref: "#/components/schemas/ShopSummary" }
+
+    ShopSummary:
+      type: object
+      required: [id, name, currency, timeZone]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        city: { type: string }
+        currency: { type: string, description: ISO 4217 }
+        timeZone: { type: string, description: IANA name }
+
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword: { type: string, minLength: 1, maxLength: 200 }
+        newPassword: { $ref: "#/components/schemas/Password" }
+
+    UserSort:
+      type: string
+      enum: [FULL_NAME, CREATED_AT]
+
+    User:
+      type: object
+      required: [id, fullName, email, role, active, createdAt, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        fullName: { type: string }
+        email: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        active: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, format: int32 }
+
+    UserPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/User" }
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
+
+    CreateUserRequest:
+      type: object
+      required: [fullName, email, role, password]
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 120 }
+        email: { type: string, format: email, maxLength: 254 }
+        role: { $ref: "#/components/schemas/Role" }
+        password: { $ref: "#/components/schemas/Password" }
+
+    UpdateUserRequest:
+      type: object
+      required: [fullName, role, active, version]
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 120 }
+        role: { $ref: "#/components/schemas/Role" }
+        active: { type: boolean }
+        version: { type: integer, format: int32 }
+
+    Shop:
+      type: object
+      required: [id, name, currency, timeZone, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        taxId: { type: string }
+        phone: { type: string }
+        address: { type: string }
+        city: { type: string }
+        currency: { type: string, description: ISO 4217. Not editable yet. }
+        timeZone: { type: string, description: IANA name. Not editable yet. }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, format: int32 }
+
+    UpdateShopRequest:
+      type: object
+      required: [name, version]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        taxId: { type: string, maxLength: 20 }
+        phone: { $ref: "#/components/schemas/Phone" }
+        address: { type: string, maxLength: 200 }
+        city: { type: string, maxLength: 80 }
+        version: { type: integer, format: int32 }
+
+    VehicleSort:
+      type: string
+      description: Vehicles without a year or customer come last in both directions.
+      enum: [CREATED_AT, LICENSE_PLATE, BRAND, YEAR, CUSTOMER_NAME]
+
+    Vehicle:
+      type: object
+      required: [id, licensePlate, brand, model, createdAt, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        licensePlate: { type: string, description: "Normalised, for example CJ12STF. Clients add the spaces." }
+        vin: { type: string }
+        brand: { type: string }
+        model: { type: string }
+        year: { type: integer, format: int32 }
+        customerName: { type: string }
+        customerPhone: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, format: int32 }
+
+    VehiclePage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Vehicle" }
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
+
+    CreateVehicleRequest:
+      type: object
+      required: [licensePlate, brand, model]
+      properties:
+        licensePlate:
+          type: string
+          minLength: 1
+          maxLength: 20
+          description: |
+            Uppercased and stripped to letters and digits. Letters such as the German Ü stay.
+            The result must have 2 to 12 characters.
+        vin:
+          type: string
+          maxLength: 25
+          description: Uppercased and stripped of spaces and hyphens. The result must have 17 characters, without I, O and Q.
+        brand: { type: string, minLength: 1, maxLength: 60 }
+        model: { type: string, minLength: 1, maxLength: 60 }
+        year: { type: integer, format: int32, minimum: 1900, description: At most next year. }
+        customerName: { type: string, maxLength: 120 }
+        customerPhone: { $ref: "#/components/schemas/Phone" }
+
+    UpdateVehicleRequest:
+      type: object
+      description: Same field rules as `CreateVehicleRequest`.
+      required: [licensePlate, brand, model, version]
+      properties:
+        licensePlate: { type: string, minLength: 1, maxLength: 20 }
+        vin: { type: string, maxLength: 25 }
+        brand: { type: string, minLength: 1, maxLength: 60 }
+        model: { type: string, minLength: 1, maxLength: 60 }
+        year: { type: integer, format: int32, minimum: 1900 }
+        customerName: { type: string, maxLength: 120 }
+        customerPhone: { $ref: "#/components/schemas/Phone" }
+        version: { type: integer, format: int32 }
+
+    ServiceRecordSort:
+      type: string
+      enum: [SERVICE_DATE, MILEAGE_KM, TOTAL]
+
+    VehicleSummary:
+      type: object
+      required: [id, licensePlate, brand, model]
+      properties:
+        id: { type: string, format: uuid }
+        licensePlate: { type: string }
+        brand: { type: string }
+        model: { type: string }
+
+    MechanicSummary:
+      type: object
+      required: [id, fullName]
+      properties:
+        id: { type: string, format: uuid }
+        fullName: { type: string, description: Stays available after the user is removed. }
+
+    ServiceRecord:
+      type: object
+      required: [id, vehicle, mechanic, serviceDate, mileageKm, description, total, createdAt, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        vehicle: { $ref: "#/components/schemas/VehicleSummary" }
+        mechanic: { $ref: "#/components/schemas/MechanicSummary" }
+        serviceDate: { type: string, format: date }
+        mileageKm: { type: integer, format: int32 }
+        description: { type: string }
+        total: { type: number, description: In the shop's currency. }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, format: int32 }
+
+    ServiceRecordPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ServiceRecord" }
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
+
+    CreateServiceRecordRequest:
+      type: object
+      required: [vehicleId, mechanicId, serviceDate, mileageKm, description, total]
+      properties:
+        vehicleId: { type: string, format: uuid }
+        mechanicId: { type: string, format: uuid }
+        serviceDate: { type: string, format: date, description: Not after today in the shop's time zone. }
+        mileageKm: { type: integer, format: int32, minimum: 0, maximum: 9999999 }
+        description: { type: string, minLength: 1, maxLength: 4000 }
+        total:
+          type: number
+          minimum: 0
+          maximum: 9999999999.99
+          description: At most two decimals.
+
+    UpdateServiceRecordRequest:
+      type: object
+      description: Same field rules as `CreateServiceRecordRequest`.
+      required: [mechanicId, serviceDate, mileageKm, description, total, version]
+      properties:
+        mechanicId: { type: string, format: uuid }
+        serviceDate: { type: string, format: date }
+        mileageKm: { type: integer, format: int32, minimum: 0, maximum: 9999999 }
+        description: { type: string, minLength: 1, maxLength: 4000 }
+        total: { type: number, minimum: 0, maximum: 9999999999.99 }
+        version: { type: integer, format: int32 }
