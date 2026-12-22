@@ -1,0 +1,198 @@
+package com.carservice;
+
+import static com.tngtech.archunit.base.DescribedPredicate.describe;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
+import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
+import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_USE_FIELD_INJECTION;
+
+import com.carservice.shop.Shop;
+import com.carservice.tenancy.Role;
+import com.carservice.tenancy.TenantOwnedEntity;
+import com.carservice.tenancy.TenantScope;
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaAnnotation;
+import com.tngtech.archunit.core.importer.ImportOption;
+import com.tngtech.archunit.junit.AnalyzeClasses;
+import com.tngtech.archunit.junit.ArchTest;
+import com.tngtech.archunit.lang.ArchRule;
+import jakarta.annotation.security.PermitAll;
+import jakarta.annotation.security.RolesAllowed;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.ManyToMany;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OneToOne;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.springframework.data.jpa.repository.NativeQuery;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.stereotype.Repository;
+import org.springframework.stereotype.Service;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** The rules of ADR 0001 and ADR 0005 that nobody would notice breaking. */
+@AnalyzeClasses(packages = "com.carservice", importOptions = ImportOption.DoNotIncludeTests.class)
+class ArchitectureTest {
+
+    private static final Set<String> ROLES =
+            Arrays.stream(Role.values()).map(Role::name).collect(Collectors.toSet());
+
+    private static final DescribedPredicate<JavaAnnotation<?>> ROLES_ALLOWED = describe(
+            "@RolesAllowed with roles that exist",
+            annotation -> annotation.getRawType().isEquivalentTo(RolesAllowed.class)
+                    && ROLES.containsAll(
+                            Arrays.asList(annotation.as(RolesAllowed.class).value())));
+
+    private static final DescribedPredicate<JavaAnnotation<?>> NATIVE_QUERY = describe(
+            "a native @Query",
+            annotation -> annotation.getRawType().isEquivalentTo(NativeQuery.class)
+                    || annotation.getRawType().isEquivalentTo(Query.class)
+                            && annotation.as(Query.class).nativeQuery());
+
+    /** The other direction is an application event. */
+    @ArchTest
+    static final ArchRule featuresUseOnlyTheOnesBelowThem = layeredArchitecture()
+            .consideringOnlyDependenciesInLayers()
+            .layer("auth")
+            .definedBy("com.carservice.auth..")
+            .layer("servicerecord")
+            .definedBy("com.carservice.servicerecord..")
+            .layer("vehicle")
+            .definedBy("com.carservice.vehicle..")
+            .layer("user")
+            .definedBy("com.carservice.user..")
+            .layer("shop")
+            .definedBy("com.carservice.shop..")
+            .layer("tenancy")
+            .definedBy("com.carservice.tenancy..")
+            .layer("common")
+            .definedBy("com.carservice.common..")
+            .whereLayer("auth")
+            .mayNotBeAccessedByAnyLayer()
+            .whereLayer("servicerecord")
+            .mayOnlyBeAccessedByLayers("auth")
+            .whereLayer("vehicle")
+            .mayOnlyBeAccessedByLayers("auth", "servicerecord")
+            .whereLayer("user")
+            .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle")
+            .whereLayer("shop")
+            .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle", "user")
+            .whereLayer("tenancy")
+            .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle", "user", "shop");
+
+    @ArchTest
+    static final ArchRule controllersKnowNeitherRepositoriesNorEntities = noClasses()
+            .that()
+            .areAnnotatedWith(RestController.class)
+            .should()
+            .dependOnClassesThat()
+            .areAnnotatedWith(Entity.class)
+            .orShould()
+            .dependOnClassesThat()
+            .areAnnotatedWith(Repository.class)
+            .orShould()
+            .dependOnClassesThat()
+            .areAssignableTo(org.springframework.data.repository.Repository.class)
+            .orShould()
+            .dependOnClassesThat()
+            .areAssignableTo(EntityManager.class);
+
+    @ArchTest
+    static final ArchRule servicesKnowNothingOfHttp = noClasses()
+            .that()
+            .areAnnotatedWith(Service.class)
+            .should()
+            .dependOnClassesThat()
+            .resideInAnyPackage("org.springframework.http..", "org.springframework.web..", "jakarta.servlet..");
+
+    /** Without an annotation, any signed-in user could call the method. */
+    @ArchTest
+    static final ArchRule everyEndpointSaysWhoMayCallIt = methods()
+            .that()
+            .areMetaAnnotatedWith(RequestMapping.class)
+            .and()
+            .areDeclaredInClassesThat()
+            .haveSimpleNameNotStartingWith("ErrorPage")
+            .should()
+            .beAnnotatedWith(ROLES_ALLOWED)
+            .orShould()
+            .beAnnotatedWith(PermitAll.class);
+
+    /** Hibernate filters by shop only what extends this class. The shop itself is loaded by the id in the session. */
+    @ArchTest
+    static final ArchRule entitiesBelongToAShop = classes()
+            .that()
+            .areAnnotatedWith(Entity.class)
+            .and()
+            .doNotHaveFullyQualifiedName(Shop.class.getName())
+            .should()
+            .beAssignableTo(TenantOwnedEntity.class);
+
+    /** Hibernate does not add the shop to native SQL. */
+    @ArchTest
+    static final ArchRule nativeSqlStaysInTheLoginThrottle = noClasses()
+            .that()
+            .doNotHaveFullyQualifiedName("com.carservice.auth.LoginThrottle")
+            .should()
+            .dependOnClassesThat()
+            .resideInAnyPackage("org.springframework.jdbc..", "java.sql..", "javax.sql..")
+            .orShould()
+            .callMethodWhere(describe(
+                    "it creates a native query",
+                    call -> call.getTarget().getName().startsWith("createNative")
+                            || call.getTarget().getName().equals("createStoredProcedureQuery")));
+
+    @ArchTest
+    static final ArchRule repositoriesHaveNoNativeQueries =
+            noMethods().should().beAnnotatedWith(NATIVE_QUERY).allowEmptyShould(true);
+
+    /** Finding someone by email, and deleting expired sessions, happen before any shop is known. */
+    @ArchTest
+    static final ArchRule theSystemScopeStaysInTwoClasses = noClasses()
+            .that()
+            .doNotHaveFullyQualifiedName("com.carservice.auth.SignInService")
+            .and()
+            .doNotHaveFullyQualifiedName("com.carservice.auth.SessionCleanup")
+            .should()
+            .callMethodWhere(describe(
+                    "it opens the system scope",
+                    call -> call.getTargetOwner().isEquivalentTo(TenantScope.class)
+                            && call.getTarget().getName().equals("inSystem")));
+
+    /** Other aggregates are named by id. Lists join what they show, so nothing loads row by row. */
+    @ArchTest
+    static final ArchRule entitiesHaveNoAssociations = noFields()
+            .should()
+            .beAnnotatedWith(ManyToOne.class)
+            .orShould()
+            .beAnnotatedWith(OneToMany.class)
+            .orShould()
+            .beAnnotatedWith(OneToOne.class)
+            .orShould()
+            .beAnnotatedWith(ManyToMany.class);
+
+    /** A test could not set the time otherwise. */
+    @ArchTest
+    static final ArchRule theTimeComesFromTheClock = noClasses()
+            .should()
+            .callMethod(Instant.class, "now")
+            .orShould()
+            .callMethod(LocalDate.class, "now")
+            .orShould()
+            .callMethod(LocalDateTime.class, "now")
+            .orShould()
+            .callMethod(System.class, "currentTimeMillis");
+
+    @ArchTest
+    static final ArchRule dependenciesComeThroughTheConstructor = NO_CLASSES_SHOULD_USE_FIELD_INJECTION;
+}

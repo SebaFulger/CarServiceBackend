@@ -1,0 +1,90 @@
+package com.carservice.auth;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.carservice.support.ApiClient;
+import com.carservice.support.IntegrationTest;
+import com.carservice.support.Session;
+import com.carservice.support.TestClock;
+import com.carservice.support.TestShops;
+import java.time.Duration;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+@IntegrationTest
+class SessionCleanupIT {
+
+    @Autowired
+    private SessionCleanup cleanup;
+
+    @Autowired
+    private ApiClient api;
+
+    @Autowired
+    private TestShops shops;
+
+    @Autowired
+    private TestClock clock;
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    @AfterEach
+    void resetClock() {
+        clock.reset();
+    }
+
+    @Test
+    void deletesExpiredSessionsWithTheirTokensInEveryShop() {
+        Session one = shops.registerOwner();
+        Session other = shops.registerOwner();
+        clock.advance(Duration.ofDays(90));
+        Session recent = shops.signIn(one.email(), one.password());
+
+        cleanup.deleteExpired();
+
+        assertThat(sessionsOf(one.shopId())).isEqualTo(1);
+        assertThat(tokensOf(one.shopId())).isEqualTo(1);
+        assertThat(sessionsOf(other.shopId())).isZero();
+        assertThat(tokensOf(other.shopId())).isZero();
+        api.get("/shop").as(recent).send().expect(200);
+    }
+
+    @Test
+    void forgetsSignInAttemptsOnceTheLockIsOver() {
+        String email = "nimeni-" + UUID.randomUUID() + "@shop.test";
+        api.post("/auth/login")
+                .json(Map.of("email", email, "password", "gresit"))
+                .send()
+                .expectError(401, "INVALID_CREDENTIALS");
+        assertThat(countersOf(email)).isEqualTo(1);
+
+        clock.advance(Duration.ofMinutes(14));
+        cleanup.deleteExpired();
+        assertThat(countersOf(email)).isEqualTo(1);
+
+        clock.advance(Duration.ofMinutes(1));
+        cleanup.deleteExpired();
+        assertThat(countersOf(email)).isZero();
+    }
+
+    private long sessionsOf(UUID shop) {
+        return count("SELECT count(*) FROM user_sessions WHERE shop_id = ?", shop);
+    }
+
+    private long tokensOf(UUID shop) {
+        return count("SELECT count(*) FROM refresh_tokens WHERE shop_id = ?", shop);
+    }
+
+    private long countersOf(String email) {
+        return count("SELECT count(*) FROM login_throttles WHERE email_hash = ?", Sha256.hex(email));
+    }
+
+    private long count(String sql, Object parameter) {
+        return jdbc.sql(sql).param(parameter).query(Long.class).single();
+    }
+}

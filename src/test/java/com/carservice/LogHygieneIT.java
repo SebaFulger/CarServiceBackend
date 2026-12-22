@@ -1,0 +1,119 @@
+package com.carservice;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import com.carservice.support.ApiClient;
+import com.carservice.support.IntegrationTest;
+import com.carservice.support.Session;
+import com.carservice.support.TestShops;
+import java.util.HashMap;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+/** Logs carry ids. They never carry what people typed, not even when something goes wrong. */
+@IntegrationTest
+@ExtendWith(OutputCaptureExtension.class)
+class LogHygieneIT {
+
+    private static final Map<String, Object> VEHICLE = Map.of(
+            "licensePlate", "SM 77 LOG",
+            "vin", "VF1KZJUMP12345678",
+            "brand", "Citroën",
+            "model", "Jumper",
+            "customerName", "Pătrașcu Aurel",
+            "customerPhone", "0744 909 808");
+
+    @Autowired
+    private ApiClient api;
+
+    @Autowired
+    private TestShops shops;
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    @Test
+    void keepsWhatPeopleTypeOutOfTheLog(CapturedOutput log) {
+        Logger sql = (Logger) LoggerFactory.getLogger("org.hibernate.SQL");
+        sql.setLevel(Level.DEBUG);
+        try {
+            Session owner = shops.registerOwner();
+            refuseSignInsAndRegistrations(owner);
+            refuseVehicles(owner);
+            api.get("/vehicles?q=Aurel").as(owner).send().expect(200);
+            api.get("/customers/Aurel").as(owner).send().expectError(404, "NOT_FOUND");
+
+            assertClean(log, owner);
+            assertThat(log).contains("search_key(?)");
+        } finally {
+            sql.setLevel(null);
+        }
+    }
+
+    /** PostgreSQL describes the whole row in the error, and that error is logged with its stack trace. */
+    @Test
+    void keepsTheRowOutOfAnUnexpectedError(CapturedOutput log) {
+        Session owner = shops.registerOwner();
+        jdbc.sql("ALTER TABLE vehicles ADD CONSTRAINT ck_vehicles_test CHECK (model <> 'Jumper') NOT VALID")
+                .update();
+        try {
+            api.post("/vehicles").as(owner).json(VEHICLE).send().expectError(500, "INTERNAL_ERROR");
+        } finally {
+            jdbc.sql("ALTER TABLE vehicles DROP CONSTRAINT ck_vehicles_test").update();
+        }
+
+        assertThat(log).containsOnlyOnce("Unexpected error").contains("ck_vehicles_test");
+        assertClean(log, owner);
+    }
+
+    private void refuseSignInsAndRegistrations(Session owner) {
+        api.post("/auth/login")
+                .json(Map.of("email", owner.email(), "password", "gresit-de-tot"))
+                .send()
+                .expectError(401, "INVALID_CREDENTIALS");
+        api.post("/auth/register")
+                .json(Map.of("shopName", "x", "fullName", "x", "email", owner.email(), "password", "gresit-de-tot"))
+                .send()
+                .expectError(409, "EMAIL_TAKEN", "email TAKEN");
+        api.post("/auth/mobile/refresh")
+                .json(Map.of("refreshToken", owner.refreshToken()))
+                .send()
+                .expectError(401, "SESSION_ENDED");
+    }
+
+    private void refuseVehicles(Session owner) {
+        api.post("/vehicles").as(owner).json(VEHICLE).send().expect(201);
+        api.post("/vehicles")
+                .as(owner)
+                .json(VEHICLE)
+                .send()
+                .expectError(409, "LICENSE_PLATE_TAKEN", "licensePlate TAKEN");
+        Map<String, Object> wrong = new HashMap<>(VEHICLE);
+        wrong.put("year", "Aurel");
+        api.post("/vehicles").as(owner).json(wrong).send().expectError(400, "VALIDATION_FAILED", "year INVALID_FORMAT");
+    }
+
+    private static void assertClean(CapturedOutput log, Session owner) {
+        assertThat(log)
+                .doesNotContain(
+                        owner.email(),
+                        owner.password(),
+                        owner.accessToken(),
+                        owner.refreshToken(),
+                        "gresit-de-tot",
+                        "SM 77 LOG",
+                        "SM77LOG",
+                        "VF1KZJUMP12345678",
+                        "Aurel",
+                        "0744 909 808",
+                        "0744909808");
+    }
+}
