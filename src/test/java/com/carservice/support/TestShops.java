@@ -33,6 +33,22 @@ public final class TestShops {
         return signIn(email, PASSWORD);
     }
 
+    /** A new shop with one signed-in person per role. */
+    public Team registerTeam() {
+        Session owner = registerOwner();
+        return new Team(owner, addColleague(owner, "MECHANIC"), addColleague(owner, "READ_ONLY"));
+    }
+
+    public Session addColleague(Session owner, String role) {
+        String email = role.toLowerCase().replace('_', '-') + "-" + UUID.randomUUID() + "@shop.test";
+        api.post("/users")
+                .as(owner)
+                .json(Map.of("fullName", "Vlad Câmpean", "email", email, "role", role, "password", PASSWORD))
+                .send()
+                .expect(201);
+        return signIn(email, PASSWORD);
+    }
+
     public Session signIn(String email, String password) {
         ApiResponse response = api.post("/auth/login")
                 .json(Map.of("email", email, "password", password))

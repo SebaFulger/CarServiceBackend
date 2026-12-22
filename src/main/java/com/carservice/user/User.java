@@ -37,8 +37,18 @@ public class User extends BusinessEntity {
         this.active = true;
     }
 
+    public void update(String fullName, Role role, boolean active) {
+        this.fullName = fullName;
+        this.role = role;
+        this.active = active;
+    }
+
     public void changePassword(String newHash) {
         this.passwordHash = newHash;
+    }
+
+    public void remove(Instant now) {
+        this.deletedAt = now;
     }
 
     public String getEmail() {

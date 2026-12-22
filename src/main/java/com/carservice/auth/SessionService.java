@@ -8,6 +8,7 @@ import com.carservice.tenancy.SignedInUser;
 import com.carservice.user.Credentials;
 import com.carservice.user.CurrentUserResponse;
 import com.carservice.user.User;
+import com.carservice.user.UserLostAccess;
 import com.carservice.user.UserRepository;
 import java.time.Clock;
 import java.time.Duration;
@@ -15,6 +16,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -113,6 +115,12 @@ class SessionService {
                 .flatMap(sessions::findAndLock)
                 .filter(session -> session.belongsTo(client))
                 .ifPresent(session -> session.revoke(clock.instant()));
+    }
+
+    /** Part of the transaction that takes the access away, which has already locked the user. */
+    @EventListener
+    void endAll(UserLostAccess event) {
+        sessions.revokeAll(event.userId(), clock.instant());
     }
 
     /**

@@ -6,6 +6,7 @@ import com.carservice.support.ApiClient;
 import com.carservice.support.ApiResponse;
 import com.carservice.support.IntegrationTest;
 import com.carservice.support.LeakedPasswordService;
+import com.carservice.support.Race;
 import com.carservice.support.Session;
 import com.carservice.support.TestClock;
 import com.carservice.support.TestShops;
@@ -13,9 +14,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -163,10 +161,10 @@ class AuthIT {
     }
 
     @Test
-    void leavesOneUsableTokenAfterParallelRefreshes() throws Exception {
+    void leavesOneUsableTokenAfterParallelRefreshes() {
         Session owner = shops.registerOwner();
 
-        List<ApiResponse> answers = inParallel(8, () -> refresh(owner.refreshToken()));
+        List<ApiResponse> answers = Race.of(8, () -> refresh(owner.refreshToken()));
 
         assertThat(answers).allSatisfy(answer -> assertThat(answer.status()).isEqualTo(200));
         List<Integer> second = answers.stream()
@@ -402,16 +400,5 @@ class AuthIT {
 
     private static String newEmail() {
         return "owner-" + UUID.randomUUID() + "@shop.test";
-    }
-
-    private static List<ApiResponse> inParallel(int times, Callable<ApiResponse> call) throws Exception {
-        try (ExecutorService pool = Executors.newFixedThreadPool(times)) {
-            var answers = pool.invokeAll(java.util.Collections.nCopies(times, call));
-            var results = new java.util.ArrayList<ApiResponse>();
-            for (var answer : answers) {
-                results.add(answer.get());
-            }
-            return results;
-        }
     }
 }

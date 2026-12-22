@@ -1,0 +1,106 @@
+package com.carservice.user;
+
+import com.carservice.common.error.ApiException;
+import com.carservice.common.error.ErrorCode;
+import com.carservice.common.paging.PageResponse;
+import com.carservice.shop.ShopRepository;
+import com.carservice.tenancy.SignedInUser;
+import java.time.Clock;
+import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** The team of a shop. */
+@Service
+class UserService {
+
+    private final UserRepository users;
+    private final ShopRepository shops;
+    private final Passwords passwords;
+    private final ApplicationEventPublisher events;
+    private final Clock clock;
+
+    UserService(
+            UserRepository users,
+            ShopRepository shops,
+            Passwords passwords,
+            ApplicationEventPublisher events,
+            Clock clock) {
+        this.users = users;
+        this.shops = shops;
+        this.passwords = passwords;
+        this.events = events;
+        this.clock = clock;
+    }
+
+    @Transactional(readOnly = true)
+    CurrentUserResponse getCurrent(SignedInUser me) {
+        return CurrentUserResponse.from(
+                find(me.userId()), shops.findById(me.shopId()).orElseThrow());
+    }
+
+    @Transactional(readOnly = true)
+    PageResponse<UserResponse> list(Pageable page) {
+        return PageResponse.from(users.findAll(page).map(UserResponse::from));
+    }
+
+    @Transactional(readOnly = true)
+    UserResponse get(UUID id) {
+        return UserResponse.from(find(id));
+    }
+
+    /** Without a transaction of its own, because hashing is slow. Saving one row needs no more than its own. */
+    UserResponse create(CreateUserRequest request) {
+        String passwordHash = passwords.hashNew(request.password(), "password");
+        User user = new User(request.email(), request.fullName(), passwordHash, request.role());
+        return UserResponse.from(users.save(user));
+    }
+
+    @Transactional
+    UserResponse update(SignedInUser me, UUID id, UpdateUserRequest request) {
+        User user = findForTeamChange(me, id);
+        user.requireVersion(request.version());
+        user.update(request.fullName(), request.role(), request.active());
+        users.saveAndFlush(user);
+        requireActiveOwner();
+        if (!user.isActive()) {
+            events.publishEvent(new UserLostAccess(id));
+        }
+        return UserResponse.from(user);
+    }
+
+    @Transactional
+    void remove(SignedInUser me, UUID id) {
+        User user = findForTeamChange(me, id);
+        user.remove(clock.instant());
+        users.saveAndFlush(user);
+        requireActiveOwner();
+        events.publishEvent(new UserLostAccess(id));
+    }
+
+    /**
+     * Two owners could demote each other at the same moment, each seeing the other still in place. So team changes
+     * take turns: the shop is locked before the user is read.
+     */
+    private User findForTeamChange(SignedInUser me, UUID id) {
+        shops.findAndLock(me.shopId()).orElseThrow();
+        return users.findAndLock(id).orElseThrow(UserService::notFound);
+    }
+
+    /** Checked after the change, which is rolled back if nobody is left to run the shop. */
+    private void requireActiveOwner() {
+        if (users.countActiveOwners() == 0) {
+            throw new ApiException(ErrorCode.LAST_OWNER);
+        }
+    }
+
+    private User find(UUID id) {
+        return users.find(id).orElseThrow(UserService::notFound);
+    }
+
+    private static ApiException notFound() {
+        return new ApiException(ErrorCode.USER_NOT_FOUND);
+    }
+}

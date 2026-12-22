@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
@@ -57,6 +58,19 @@ public class Shop implements Versioned {
         this.status = ShopStatus.ACTIVE;
     }
 
+    public void updateDetails(
+            String name,
+            @Nullable String taxId,
+            @Nullable String phone,
+            @Nullable String address,
+            @Nullable String city) {
+        this.name = name;
+        this.taxId = taxId;
+        this.phone = phone;
+        this.address = address;
+        this.city = city;
+    }
+
     public boolean isActive() {
         return status == ShopStatus.ACTIVE;
     }
@@ -74,7 +88,19 @@ public class Shop implements Versioned {
         return name;
     }
 
-    public String getCity() {
+    public @Nullable String getTaxId() {
+        return taxId;
+    }
+
+    public @Nullable String getPhone() {
+        return phone;
+    }
+
+    public @Nullable String getAddress() {
+        return address;
+    }
+
+    public @Nullable String getCity() {
         return city;
     }
 
@@ -84,6 +110,10 @@ public class Shop implements Versioned {
 
     public ZoneId getTimeZone() {
         return timeZone;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
     }
 
     @Override
