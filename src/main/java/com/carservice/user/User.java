@@ -1,0 +1,63 @@
+package com.carservice.user;
+
+import com.carservice.tenancy.BusinessEntity;
+import com.carservice.tenancy.Role;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Table;
+import java.time.Instant;
+
+@Entity
+@Table(name = "users")
+public class User extends BusinessEntity {
+
+    private String email;
+    private String fullName;
+    private String passwordHash;
+
+    @Enumerated(EnumType.STRING)
+    private Role role;
+
+    private boolean active;
+
+    /**
+     * Not Hibernate's @SoftDelete, which would also hide the row in joins: past work orders still show the name of a
+     * colleague who has left. Queries for people who still work here have to check it.
+     */
+    private Instant deletedAt;
+
+    protected User() {}
+
+    public User(String email, String fullName, String passwordHash, Role role) {
+        this.email = email;
+        this.fullName = fullName;
+        this.passwordHash = passwordHash;
+        this.role = role;
+        this.active = true;
+    }
+
+    public void changePassword(String newHash) {
+        this.passwordHash = newHash;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public String getFullName() {
+        return fullName;
+    }
+
+    public String getPasswordHash() {
+        return passwordHash;
+    }
+
+    public Role getRole() {
+        return role;
+    }
+
+    public boolean isActive() {
+        return active;
+    }
+}

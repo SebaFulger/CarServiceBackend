@@ -1,0 +1,14 @@
+# For integration tests. Everything not set here runs as in production.
+app:
+  jwt:
+    keys:
+      - id: test
+        secret: ${random.value}${random.value}
+  session:
+    cleanup-cron: "-"
+  rate-limits:
+    # All tests share one address. RateLimitIT sets its own limits.
+    registrations-per-hour: 1000000
+    sign-ins-per-minute: 1000000
+    refreshes-per-minute: 1000000
+    other-per-minute: 1000000

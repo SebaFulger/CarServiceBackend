@@ -13,3 +13,13 @@ springdoc:
     enabled: true
   swagger-ui:
     enabled: true
+
+app:
+  jwt:
+    keys:
+      # Random at each start. After a restart, clients refresh once and carry on.
+      - id: local
+        secret: ${random.value}${random.value}
+  session:
+    # Safari may drop secure cookies on http://localhost.
+    secure-cookies: false

@@ -1,0 +1,110 @@
+package com.carservice.support;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpRequest.BodyPublisher;
+import java.net.http.HttpRequest.BodyPublishers;
+import java.net.http.HttpResponse.BodyHandlers;
+import java.util.StringJoiner;
+import java.util.function.IntSupplier;
+import tools.jackson.databind.json.JsonMapper;
+
+/** Talks to the API as a real client does: over HTTP, and with only the headers and cookies the test asks for. */
+public final class ApiClient {
+
+    private static final JsonMapper JSON = new JsonMapper();
+
+    private final HttpClient http =
+            HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+    private final IntSupplier port;
+
+    ApiClient(IntSupplier port) {
+        this.port = port;
+    }
+
+    public Call get(String path) {
+        return call("GET", path);
+    }
+
+    public Call post(String path) {
+        return call("POST", path);
+    }
+
+    public Call put(String path) {
+        return call("PUT", path);
+    }
+
+    public Call delete(String path) {
+        return call("DELETE", path);
+    }
+
+    /** The path is relative to /api/v1, here and in the methods above. */
+    public Call call(String method, String path) {
+        return new Call(method, "/api/v1" + path);
+    }
+
+    public Call outsideTheApi(String method, String path) {
+        return new Call(method, path);
+    }
+
+    public final class Call {
+
+        private final String method;
+        private final HttpRequest.Builder request;
+        private final StringJoiner cookies = new StringJoiner("; ");
+        private BodyPublisher body = BodyPublishers.noBody();
+
+        private Call(String method, String path) {
+            this.method = method;
+            this.request = HttpRequest.newBuilder(URI.create("http://localhost:" + port.getAsInt() + path));
+        }
+
+        public Call as(Session session) {
+            return header("Authorization", "Bearer " + session.accessToken());
+        }
+
+        public Call header(String name, String value) {
+            request.header(name, value);
+            return this;
+        }
+
+        public Call cookie(String name, String value) {
+            cookies.add(name + "=" + value);
+            return this;
+        }
+
+        /** Any object Jackson can write, usually a map. */
+        public Call json(Object value) {
+            return body("application/json", JSON.writeValueAsString(value));
+        }
+
+        public Call body(String contentType, String content) {
+            body = BodyPublishers.ofString(content);
+            return header("Content-Type", contentType);
+        }
+
+        /** Sends JSON in chunks, without a Content-Length. */
+        public Call chunkedJson(String content) {
+            body = BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(content.getBytes()));
+            return header("Content-Type", "application/json");
+        }
+
+        public ApiResponse send() {
+            if (cookies.length() > 0) {
+                request.header("Cookie", cookies.toString());
+            }
+            try {
+                return ApiResponse.of(http.send(request.method(method, body).build(), BodyHandlers.ofString()));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+}

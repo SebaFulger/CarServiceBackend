@@ -1,0 +1,72 @@
+package com.carservice.support;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.http.HttpHeaders;
+import java.net.http.HttpResponse;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.StreamSupport;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+public record ApiResponse(int status, HttpHeaders headers, String text) {
+
+    private static final JsonMapper JSON = new JsonMapper();
+
+    static ApiResponse of(HttpResponse<String> response) {
+        return new ApiResponse(response.statusCode(), response.headers(), response.body());
+    }
+
+    public JsonNode json() {
+        return JSON.readTree(text);
+    }
+
+    public String header(String name) {
+        return headers.firstValue(name).orElse(null);
+    }
+
+    /** The whole Set-Cookie line, with its attributes. */
+    public Optional<String> setCookie(String name) {
+        return headers.allValues("Set-Cookie").stream()
+                .filter(line -> line.startsWith(name + "="))
+                .findFirst();
+    }
+
+    /** The value of a cookie this response sets. */
+    public String cookie(String name) {
+        String line = setCookie(name).orElseThrow(() -> new AssertionError("The response sets no cookie " + name));
+        return line.substring(name.length() + 1, line.indexOf(';'));
+    }
+
+    public ApiResponse expect(int expectedStatus) {
+        assertThat(status).as(text).isEqualTo(expectedStatus);
+        return this;
+    }
+
+    /**
+     * Checks a refusal and everything the contract promises for all of them.
+     *
+     * @param fieldErrors each as "field CODE", in alphabetical order of the fields
+     */
+    public ApiResponse expectError(int expectedStatus, String code, String... fieldErrors) {
+        assertThat(status).as(text).isEqualTo(expectedStatus);
+        assertThat(header("Content-Type")).isEqualTo("application/json");
+        JsonNode body = json();
+        assertThat(body.propertyNames())
+                .containsExactlyInAnyOrder("status", "code", "message", "fieldErrors", "requestId");
+        assertThat(body.get("status").intValue()).isEqualTo(expectedStatus);
+        assertThat(body.get("code").stringValue()).isEqualTo(code);
+        assertThat(body.get("message").stringValue()).isNotBlank();
+        assertThat(body.get("requestId").stringValue()).isNotBlank().isEqualTo(header("X-Request-Id"));
+        assertThat(fieldErrorsIn(body)).isEqualTo(List.of(fieldErrors));
+        return this;
+    }
+
+    private static List<String> fieldErrorsIn(JsonNode body) {
+        return StreamSupport.stream(body.get("fieldErrors").spliterator(), false)
+                .map(error -> error.get("field").stringValue() + " "
+                        + error.get("code").stringValue())
+                .toList();
+    }
+}

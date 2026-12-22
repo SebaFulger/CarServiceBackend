@@ -1,0 +1,113 @@
+package com.carservice.auth;
+
+import com.carservice.common.error.ApiErrorWriter;
+import com.carservice.common.error.ApiException;
+import com.carservice.common.error.ErrorCode;
+import com.carservice.tenancy.SignedInUser;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import io.github.bucket4j.Bucket;
+import io.github.bucket4j.ConsumptionProbe;
+import io.github.bucket4j.TimeMeter;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.concurrent.TimeUnit;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+/**
+ * Keeps one caller from flooding the API. The address is that of the connection; X-Forwarded-For is easy to forge.
+ * The counters live in memory, so each instance of the API counts on its own.
+ */
+class RateLimitFilter extends OncePerRequestFilter {
+
+    /** A counter nobody touched for the longest period is full again, so it can be forgotten. */
+    private static final Duration LONGEST_PERIOD = Duration.ofHours(1);
+
+    private static final int MAX_COUNTERS = 100_000;
+
+    private enum Kind {
+        REGISTRATION,
+        SIGN_IN,
+        REFRESH,
+        OTHER
+    }
+
+    private record Caller(Kind kind, Object userOrAddress) {}
+
+    private final RateLimitProperties limits;
+    private final ApiErrorWriter errors;
+    private final TimeMeter time;
+    private final Cache<Caller, Bucket> counters = Caffeine.newBuilder()
+            .expireAfterAccess(LONGEST_PERIOD)
+            .maximumSize(MAX_COUNTERS)
+            .build();
+
+    RateLimitFilter(RateLimitProperties limits, ApiErrorWriter errors, Clock clock) {
+        this.limits = limits;
+        this.errors = errors;
+        this.time = new ClockMeter(clock);
+    }
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        ConsumptionProbe attempt =
+                counters.get(callerOf(request), this::newCounter).tryConsumeAndReturnRemaining(1);
+        if (attempt.isConsumed()) {
+            chain.doFilter(request, response);
+        } else {
+            Duration wait = Duration.ofNanos(attempt.getNanosToWaitForRefill());
+            errors.write(request, response, ApiException.tryAgainAfter(ErrorCode.RATE_LIMITED, wait));
+        }
+    }
+
+    private static Caller callerOf(HttpServletRequest request) {
+        Kind kind = PublicEndpoint.of(request)
+                .map(endpoint -> switch (endpoint) {
+                    case REGISTER -> Kind.REGISTRATION;
+                    case LOGIN, MOBILE_LOGIN -> Kind.SIGN_IN;
+                    case REFRESH, MOBILE_REFRESH -> Kind.REFRESH;
+                    case CSRF, LOGOUT, MOBILE_LOGOUT -> Kind.OTHER;
+                })
+                .orElse(Kind.OTHER);
+        Object userOrAddress =
+                SignedInUser.current().<Object>map(SignedInUser::userId).orElseGet(request::getRemoteAddr);
+        return new Caller(kind, userOrAddress);
+    }
+
+    private Bucket newCounter(Caller caller) {
+        return switch (caller.kind()) {
+            case REGISTRATION -> counter(limits.registrationsPerHour(), Duration.ofHours(1));
+            case SIGN_IN -> counter(limits.signInsPerMinute(), Duration.ofMinutes(1));
+            case REFRESH -> counter(limits.refreshesPerMinute(), Duration.ofMinutes(1));
+            case OTHER -> counter(limits.otherPerMinute(), Duration.ofMinutes(1));
+        };
+    }
+
+    private Bucket counter(int requests, Duration period) {
+        return Bucket.builder()
+                .addLimit(limit -> limit.capacity(requests).refillGreedy(requests, period))
+                .withCustomTimePrecision(time)
+                .build();
+    }
+
+    private record ClockMeter(Clock clock) implements TimeMeter {
+
+        @Override
+        public long currentTimeNanos() {
+            Instant now = clock.instant();
+            return TimeUnit.SECONDS.toNanos(now.getEpochSecond()) + now.getNano();
+        }
+
+        @Override
+        public boolean isWallClockBased() {
+            return true;
+        }
+    }
+}

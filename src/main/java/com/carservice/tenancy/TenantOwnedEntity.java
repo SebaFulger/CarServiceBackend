@@ -25,4 +25,8 @@ public abstract class TenantOwnedEntity {
     public UUID getId() {
         return id;
     }
+
+    public UUID getShopId() {
+        return shopId;
+    }
 }

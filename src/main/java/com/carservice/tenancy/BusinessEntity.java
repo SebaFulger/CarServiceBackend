@@ -1,7 +1,6 @@
 package com.carservice.tenancy;
 
-import com.carservice.common.error.ApiException;
-import com.carservice.common.error.ErrorCode;
+import com.carservice.common.Versioned;
 import jakarta.persistence.Column;
 import jakarta.persistence.EntityListeners;
 import jakarta.persistence.MappedSuperclass;
@@ -14,7 +13,7 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 /** Base of the rows people work with: dated, and versioned so that nobody overwrites a change they have not seen. */
 @MappedSuperclass
 @EntityListeners(AuditingEntityListener.class)
-public abstract class BusinessEntity extends TenantOwnedEntity {
+public abstract class BusinessEntity extends TenantOwnedEntity implements Versioned {
 
     @CreatedDate
     @Column(nullable = false, updatable = false)
@@ -27,13 +26,6 @@ public abstract class BusinessEntity extends TenantOwnedEntity {
     @Version
     private Integer version;
 
-    /** For an update based on a version the client has read earlier. */
-    public void requireVersion(int basedOn) {
-        if (version != basedOn) {
-            throw new ApiException(ErrorCode.STALE_VERSION);
-        }
-    }
-
     public Instant getCreatedAt() {
         return createdAt;
     }
@@ -42,6 +34,7 @@ public abstract class BusinessEntity extends TenantOwnedEntity {
         return updatedAt;
     }
 
+    @Override
     public Integer getVersion() {
         return version;
     }

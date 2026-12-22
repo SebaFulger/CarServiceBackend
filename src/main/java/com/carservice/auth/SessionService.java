@@ -1,0 +1,155 @@
+package com.carservice.auth;
+
+import com.carservice.common.error.ApiException;
+import com.carservice.common.error.ErrorCode;
+import com.carservice.shop.Shop;
+import com.carservice.shop.ShopRepository;
+import com.carservice.tenancy.SignedInUser;
+import com.carservice.user.Credentials;
+import com.carservice.user.CurrentUserResponse;
+import com.carservice.user.User;
+import com.carservice.user.UserRepository;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Starts, renews and ends sessions (ADR 0002). The caller has already opened the shop's tenant scope.
+ *
+ * <p>Several of these can run at the same moment for one user, so each method first locks the row that decides, and
+ * only then reads what it acts on.
+ */
+@Service
+class SessionService {
+
+    private final UserSessionRepository sessions;
+    private final RefreshTokenRepository tokens;
+    private final UserRepository users;
+    private final ShopRepository shops;
+    private final AccessTokens accessTokens;
+    private final SessionProperties settings;
+    private final Clock clock;
+
+    SessionService(
+            UserSessionRepository sessions,
+            RefreshTokenRepository tokens,
+            UserRepository users,
+            ShopRepository shops,
+            AccessTokens accessTokens,
+            SessionProperties settings,
+            Clock clock) {
+        this.sessions = sessions;
+        this.tokens = tokens;
+        this.users = users;
+        this.shops = shops;
+        this.accessTokens = accessTokens;
+        this.settings = settings;
+        this.clock = clock;
+    }
+
+    /**
+     * Signs in someone whose password was just checked. That took a while and happened outside this transaction, so
+     * the password may have changed since. The lock keeps it from changing until the session exists.
+     */
+    @Transactional
+    IssuedSession start(Credentials proven, SessionClient client) {
+        User user = users.findAndLockShared(proven.userId())
+                .filter(found -> found.getPasswordHash().equals(proven.passwordHash()))
+                .orElseThrow(() -> new ApiException(ErrorCode.INVALID_CREDENTIALS));
+        if (!user.isActive()) {
+            throw new ApiException(ErrorCode.ACCOUNT_DISABLED);
+        }
+        Shop shop = shops.findById(user.getShopId()).orElseThrow();
+        if (!shop.isActive()) {
+            throw new ApiException(ErrorCode.SHOP_SUSPENDED);
+        }
+        Instant now = clock.instant();
+        UserSession session = sessions.save(new UserSession(user.getId(), client, now, now.plus(settings.maxAge())));
+        return issue(session, null, user, shop, now);
+    }
+
+    /**
+     * Exchanges a refresh token for the next one. A token that was exchanged before has probably been stolen, so its
+     * session ends. That has to be committed even though the answer is a refusal, hence no rollback.
+     */
+    @Transactional(noRollbackFor = ApiException.class)
+    IssuedSession exchange(String tokenHash, SessionClient client) {
+        Instant now = clock.instant();
+        UserSession session = tokens.findSessionId(tokenHash)
+                .flatMap(sessions::findAndLock)
+                .filter(found -> found.isOpen(now) && found.belongsTo(client))
+                .orElseThrow(SessionService::ended);
+        User user = users.find(session.getUserId()).filter(User::isActive).orElseThrow(SessionService::ended);
+        Shop shop = shops.findById(session.getShopId()).filter(Shop::isActive).orElseThrow(SessionService::ended);
+
+        RefreshToken presented = tokens.findByTokenHash(tokenHash).orElseThrow();
+        if (presented.isCurrent()) {
+            if (presented.isExpired(now)) {
+                throw ended();
+            }
+            presented.use(now);
+        } else {
+            RefreshToken current = tokens.findCurrent(session.getId()).orElseThrow();
+            if (!presented.mayBeRetried(current, settings.refreshRetryWindow(), now)) {
+                session.revoke(now);
+                throw ended();
+            }
+            current.retire(now);
+        }
+        // Hibernate would write the new token first, and the database allows only one current token per session.
+        tokens.flush();
+        return issue(session, presented.getId(), user, shop, now);
+    }
+
+    /** Any token of the session will do: after a lost response an old one is all the client has. */
+    @Transactional
+    void end(String tokenHash, SessionClient client) {
+        tokens.findSessionId(tokenHash)
+                .flatMap(sessions::findAndLock)
+                .filter(session -> session.belongsTo(client))
+                .ifPresent(session -> session.revoke(clock.instant()));
+    }
+
+    /**
+     * Stores a new password and ends every session but the one it was changed from.
+     *
+     * @return false if the checked password is no longer the current one
+     */
+    @Transactional
+    boolean replacePassword(SignedInUser me, String provenHash, String newHash) {
+        Optional<User> user = users.findAndLock(me.userId())
+                .filter(found -> found.getPasswordHash().equals(provenHash));
+        user.ifPresent(found -> {
+            found.changePassword(newHash);
+            sessions.revokeOthers(me.userId(), me.sessionId(), clock.instant());
+        });
+        return user.isPresent();
+    }
+
+    @Transactional
+    int deleteExpired() {
+        return sessions.deleteExpired(clock.instant());
+    }
+
+    private IssuedSession issue(UserSession session, @Nullable UUID parentId, User user, Shop shop, Instant now) {
+        RefreshTokenValue next = RefreshTokenValue.generate(shop.getId());
+        Instant ifUnused = now.plus(settings.idleTimeout());
+        Instant expiresAt = ifUnused.isBefore(session.getExpiresAt()) ? ifUnused : session.getExpiresAt();
+        tokens.save(new RefreshToken(session.getId(), parentId, next.hash(), now, expiresAt));
+        return new IssuedSession(
+                accessTokens.issue(user.getId(), shop.getId(), session.getId()),
+                accessTokens.lifetime(),
+                next.text(),
+                Duration.between(now, expiresAt),
+                CurrentUserResponse.from(user, shop));
+    }
+
+    private static ApiException ended() {
+        return new ApiException(ErrorCode.SESSION_ENDED);
+    }
+}

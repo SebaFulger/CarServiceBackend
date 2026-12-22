@@ -57,5 +57,36 @@ springdoc:
     enabled: false
 
 logging:
+  level:
+    # Hibernate reports every refused statement here, a taken plate included. What is unexpected is logged once, by us.
+    org.hibernate.orm.jdbc.error: "off"
+    # Would log the path of every unknown URL, whatever a client put in it.
+    org.springframework.web.servlet.PageNotFound: error
   pattern:
     correlation: "[%X{requestId:-}] "
+
+app:
+  jwt:
+    # The keys come from the environment: APP_JWT_KEYS_0_ID and APP_JWT_KEYS_0_SECRET.
+    issuer: carservice
+    access-token-lifetime: 15m
+  session:
+    idle-timeout: 14d
+    max-age: 90d
+    refresh-retry-window: 30s
+    secure-cookies: true
+    cleanup-cron: "0 30 3 * * *"
+  login-throttle:
+    max-attempts: 5
+    lock-duration: 15m
+  breached-passwords:
+    enabled: true
+    url: https://api.pwnedpasswords.com
+    timeout: 2s
+  request:
+    max-body-size: 64KB
+  rate-limits:
+    registrations-per-hour: 10
+    sign-ins-per-minute: 20
+    refreshes-per-minute: 60
+    other-per-minute: 600
