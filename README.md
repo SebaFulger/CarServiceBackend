@@ -1,0 +1,95 @@
+# CarService API
+
+The backend of CarService, a platform for small auto repair shops. Each shop has its own team, its vehicles and the
+work done on them, and never sees another shop's data.
+
+Spring Boot 4 on Java 21, with PostgreSQL 16. The contract with the web and mobile clients is `openapi.yaml`.
+
+## Run it locally
+
+You need Java 21 and an empty PostgreSQL 16 database. On a server of your own:
+
+```bash
+createdb carservice_dev
+```
+
+Or in Docker:
+
+```bash
+docker run -d --name carservice-db -p 127.0.0.1:5432:5432 \
+  -e POSTGRES_USER="$USER" -e POSTGRES_DB=carservice_dev -e POSTGRES_HOST_AUTH_METHOD=trust \
+  postgres:16-alpine
+```
+
+Then start the API:
+
+```bash
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+```
+
+It listens on http://localhost:8080/api/v1, with Swagger UI at http://localhost:8080/swagger-ui.html. If the database is
+somewhere else, set `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD`.
+
+The `local` profile adds two demo shops. Every account has the password `cheie-dinamometrica`, so without this profile
+the API refuses to start on a database that has them.
+
+| Shop | Owner | Mechanic | Read-only |
+|---|---|---|---|
+| Atelier Nord | `owner@nord.test` | `mechanic@nord.test` | `readonly@nord.test` |
+| Service Auto Sud | `owner@sud.test` | `mechanic@sud.test` | `readonly@sud.test` |
+
+## Configuration
+
+Without the `local` profile, these have no default and come from the environment:
+
+| Variable | What it is |
+|---|---|
+| `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | The database, such as `jdbc:postgresql://db:5432/carservice` |
+| `APP_JWT_KEYS_0_ID` | A name for the key that signs access tokens, such as `2026-12` |
+| `APP_JWT_KEYS_0_SECRET` | At least 256 random bits in Base64: `openssl rand -base64 32` |
+
+To replace the key, move the old one to `APP_JWT_KEYS_1_ID` and `APP_JWT_KEYS_1_SECRET`, and put the new one in its
+place. The first key signs and all of them verify, so nobody is signed out. After 15 minutes the old one can go.
+
+The rest is in `src/main/resources/application.yml`. As an environment variable, a name is in capitals, with `_` for
+each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `app.jwt.access-token-lifetime` | `15m` | How long an access token is valid |
+| `app.session.idle-timeout` | `14d` | Ends a session that is not used |
+| `app.session.max-age` | `90d` | Ends every session |
+| `app.session.refresh-retry-window` | `30s` | How long a refresh can be repeated after a lost response |
+| `app.session.secure-cookies` | `true` | Cookies only over HTTPS. Off in `local` |
+| `app.session.cleanup-cron` | `0 30 3 * * *` | When expired sessions are deleted |
+| `app.login-throttle.max-attempts` | `5` | Wrong passwords before an email is locked |
+| `app.login-throttle.lock-duration` | `15m` | How long the lock lasts |
+| `app.breached-passwords.enabled` | `true` | Refuses passwords from known leaks. Sends five characters of a hash to `app.breached-passwords.url` |
+| `app.breached-passwords.timeout` | `2s` | After this, the password is accepted without the check |
+| `app.request.max-body-size` | `64KB` | Larger requests are refused |
+| `app.rate-limits.registrations-per-hour` | `10` | Per IP address |
+| `app.rate-limits.sign-ins-per-minute` | `20` | Per IP address |
+| `app.rate-limits.refreshes-per-minute` | `60` | Per IP address |
+| `app.rate-limits.other-per-minute` | `600` | Per signed-in user |
+| `springdoc.api-docs.enabled`, `springdoc.swagger-ui.enabled` | `false` | The generated API document and Swagger UI. On in `local` |
+
+## Tests
+
+```bash
+./mvnw test             # unit tests, no Docker needed
+./mvnw verify           # adds integration tests on PostgreSQL in Docker, coverage and the format check
+./mvnw spotless:apply   # formats the code
+```
+
+One of the integration tests compares the running code with `openapi.yaml`. To run it alone and see every difference,
+with what the contract says and what the code does:
+
+```bash
+./mvnw verify -Dit.test=ContractIT -Dtest=NONE -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip
+```
+
+## Database changes
+
+Flyway applies `src/main/resources/db/migration` when the application starts. A migration that is on `main` is never
+edited: add the next one, and a script of the same name in `db/rollback` that undoes it. Rollback scripts are run by
+hand, the newest first. They bring back the structure, not deleted data.

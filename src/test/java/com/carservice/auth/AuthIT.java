@@ -60,6 +60,11 @@ class AuthIT {
     }
 
     @Test
+    void knowsTheDemoAccountsOnlyInTheLocalProfile() {
+        login("owner@nord.test", "cheie-dinamometrica").expectError(401, "INVALID_CREDENTIALS");
+    }
+
+    @Test
     void refusesAnEmailThatHasAnAccountInAnyShop() {
         Session owner = shops.registerOwner();
 
