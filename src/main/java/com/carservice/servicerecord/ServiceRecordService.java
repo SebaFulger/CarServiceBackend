@@ -21,6 +21,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class ServiceRecordService {
 
+    /** Any earlier day is a slip, such as 0026 for 2026. */
+    private static final LocalDate FIRST_DAY = LocalDate.of(1950, 1, 1);
+
     private final ServiceRecordRepository records;
     private final ServiceRecordQueries queries;
     private final VehicleRepository vehicles;
@@ -58,7 +61,7 @@ class ServiceRecordService {
 
     @Transactional
     ServiceRecordResponse create(SignedInUser me, CreateServiceRecordRequest request) {
-        requireNotInFuture(me, request.serviceDate());
+        requirePossibleDay(me, request.serviceDate());
         requireOwnerToName(me, request.mechanicId(), me.userId());
         vehicles.findAndLockShared(request.vehicleId())
                 .orElseThrow(() -> new ApiException(ErrorCode.VEHICLE_NOT_FOUND));
@@ -69,7 +72,7 @@ class ServiceRecordService {
 
     @Transactional
     ServiceRecordResponse update(SignedInUser me, UUID id, UpdateServiceRecordRequest request) {
-        requireNotInFuture(me, request.serviceDate());
+        requirePossibleDay(me, request.serviceDate());
         ServiceRecord record = records.findById(id).orElseThrow(ServiceRecordService::notFound);
         record.requireVersion(request.version());
         requireOwnerToName(me, request.mechanicId(), record.getMechanicId());
@@ -105,7 +108,10 @@ class ServiceRecordService {
         users.find(id).orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND));
     }
 
-    private void requireNotInFuture(SignedInUser me, LocalDate serviceDate) {
+    private void requirePossibleDay(SignedInUser me, LocalDate serviceDate) {
+        if (serviceDate.isBefore(FIRST_DAY)) {
+            throw ApiException.invalidField("serviceDate", FieldErrorCode.OUT_OF_RANGE);
+        }
         LocalDate today = shops.findById(me.shopId()).orElseThrow().today(clock);
         if (serviceDate.isAfter(today)) {
             throw ApiException.invalidField("serviceDate", FieldErrorCode.IN_FUTURE);

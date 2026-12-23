@@ -92,6 +92,20 @@ class ServiceRecordServiceTest {
     }
 
     @Test
+    void refusesADayBeforeNineteenFifty() {
+        LocalDate first = LocalDate.parse("1950-01-01");
+        LocalDate dayBefore = LocalDate.parse("1949-12-31");
+
+        assertThat(service.create(OWNER, work(COLLEAGUE, first))).isNotNull();
+        assertInvalid(
+                "serviceDate", FieldErrorCode.OUT_OF_RANGE, () -> service.create(OWNER, work(COLLEAGUE, dayBefore)));
+        assertInvalid(
+                "serviceDate",
+                FieldErrorCode.OUT_OF_RANGE,
+                () -> service.update(OWNER, RECORD, correction(FORMER_COLLEAGUE, dayBefore, 2)));
+    }
+
+    @Test
     void letsAnOwnerNameAnyoneInTheShop() {
         assertThat(service.create(OWNER, work(COLLEAGUE, TODAY))).isNotNull();
         assertRefused(ErrorCode.USER_NOT_FOUND, () -> service.create(OWNER, work(FORMER_COLLEAGUE, TODAY)));
