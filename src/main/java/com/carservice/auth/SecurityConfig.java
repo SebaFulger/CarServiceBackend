@@ -19,6 +19,7 @@ import org.springframework.security.oauth2.server.resource.web.BearerTokenResolv
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.session.NullAuthenticatedSessionStrategy;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
@@ -45,7 +46,9 @@ class SecurityConfig {
                 .requestCache(AbstractHttpConfigurer::disable)
                 .csrf(csrf -> csrf.requireCsrfProtectionMatcher(PublicEndpoint::needsCsrfToken)
                         .csrfTokenRepository(csrfCookie(sessions.secureCookies()))
-                        .csrfTokenRequestHandler(new HeaderOnlyCsrfToken()))
+                        .csrfTokenRequestHandler(new HeaderOnlyCsrfToken())
+                        // The default deletes the cookie at every authentication, and each bearer token is one.
+                        .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy()))
                 .oauth2ResourceServer(bearer -> bearer.bearerTokenResolver(ignoringPublicEndpoints())
                         .authenticationEntryPoint(securityErrors)
                         .jwt(jwt -> jwt.decoder(accessTokens).jwtAuthenticationConverter(accountCheck::authenticate)))
