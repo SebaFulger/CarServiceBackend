@@ -70,7 +70,7 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.rate-limits.registrations-per-hour` | `10` | Per IP address |
 | `app.rate-limits.sign-ins-per-minute` | `20` | Per IP address |
 | `app.rate-limits.refreshes-per-minute` | `60` | Per IP address |
-| `app.rate-limits.other-per-minute` | `600` | Per signed-in user |
+| `app.rate-limits.other-per-minute` | `600` | Per signed-in user, or per IP address when nobody is signed in |
 | `springdoc.api-docs.enabled`, `springdoc.swagger-ui.enabled` | `false` | The generated API document and Swagger UI. On in `local` |
 
 ## Tests
