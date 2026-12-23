@@ -51,6 +51,19 @@ class JsonInputTest {
         assertThatThrownBy(() -> read("{\"" + field + "\": \"a\\u0000b\"}")).isInstanceOf(StreamReadException.class);
     }
 
+    /** What is left of an emoji when a text is cut in the middle of it. */
+    @ParameterizedTest
+    @ValueSource(strings = {"\\ud83d", "\\ude97", "\\ude97\\ud83d"})
+    void refusesHalfOfASurrogatePair(String half) {
+        assertThatThrownBy(() -> read("{\"text\": \"a" + half + "b\"}")).isInstanceOf(StreamReadException.class);
+        assertThatThrownBy(() -> read("{\"password\": \"a" + half + "\"}")).isInstanceOf(StreamReadException.class);
+    }
+
+    @Test
+    void acceptsAWholeSurrogatePair() {
+        assertThat(read("{\"text\": \"a\\ud83d\\ude97b\"}").text()).isEqualTo("a🚗b");
+    }
+
     @ParameterizedTest
     @ValueSource(
             strings = {
