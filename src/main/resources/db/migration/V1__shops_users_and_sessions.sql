@@ -11,7 +11,6 @@ CREATE TABLE shops (
     version    integer      NOT NULL,
     created_at timestamptz  NOT NULL,
     updated_at timestamptz  NOT NULL,
-    deleted_at timestamptz,
     CONSTRAINT pk_shops PRIMARY KEY (id),
     CONSTRAINT ck_shops_status CHECK (status IN ('ACTIVE', 'SUSPENDED'))
 );
