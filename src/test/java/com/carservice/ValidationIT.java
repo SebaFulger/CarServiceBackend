@@ -1,0 +1,489 @@
+package com.carservice;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.Arguments.argumentSet;
+
+import com.carservice.support.ApiClient;
+import com.carservice.support.ApiDescription;
+import com.carservice.support.ApiResponse;
+import com.carservice.support.Bodies;
+import com.carservice.support.IntegrationTest;
+import com.carservice.support.LeakedPasswordService;
+import com.carservice.support.Session;
+import com.carservice.support.ShopRows;
+import com.carservice.support.TestClock;
+import com.carservice.support.TestShops;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * Every field of every request body, held against the rules openapi.yaml gives it. The cases are made from that file,
+ * so a new field or endpoint is tested without anyone thinking of it.
+ */
+@IntegrationTest
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class ValidationIT {
+
+    private static final Object LEFT_OUT = new Object();
+    private static final Pattern FACT = Pattern.compile("(\\S+ \\S+), body application/json \\.(\\w+): (\\w+)");
+
+    @Autowired
+    private ApiClient api;
+
+    @Autowired
+    private TestShops shops;
+
+    @Autowired
+    private ShopRows rows;
+
+    @Autowired
+    private TestClock clock;
+
+    private Session owner;
+    private Map<String, Request> requests;
+    private List<String> before;
+
+    /** A valid request. The tests change one thing about it. */
+    private record Request(String path, Map<String, Object> body, int status) {}
+
+    /** One property of a request body, with its keywords from the contract. */
+    private record Field(String endpoint, String name, Map<String, String> rules) {
+
+        boolean isRequired() {
+            return rules.containsKey("required");
+        }
+
+        boolean is(String keyword, String value) {
+            return value.equals(rules.get(keyword));
+        }
+
+        /** Text without a form of its own. */
+        boolean isPlainText() {
+            return is("type", "string")
+                    && Stream.of("format", "pattern", "enum").noneMatch(rules::containsKey);
+        }
+    }
+
+    @BeforeAll
+    void openAShop() {
+        owner = shops.registerOwner();
+        requests = requestsOf(owner);
+        before = rows.of(owner.shopId());
+    }
+
+    @AfterAll
+    void hasChangedNothing() {
+        assertThat(rows.of(owner.shopId())).isEqualTo(before);
+    }
+
+    @AfterEach
+    void resetClock() {
+        clock.reset();
+    }
+
+    @ParameterizedTest
+    @MethodSource("wrongValues")
+    void namesTheFieldThatIsWrong(String endpoint, String field, Object value, String code) {
+        Map<String, Object> body = Bodies.with(requests.get(endpoint).body(), field, value);
+        if (value == LEFT_OUT) {
+            body.remove(field);
+        }
+
+        ApiResponse answer =
+                call(owner, endpoint, requests.get(endpoint)).json(body).send();
+
+        assertThat(answer.status())
+                .as("%s: %s = %s gave %s", endpoint, field, shown(value), answer.text())
+                .isEqualTo(400);
+        if (code.equals("MALFORMED_REQUEST")) {
+            answer.expectError(400, code);
+        } else {
+            answer.expectError(400, "VALIDATION_FAILED", field + " " + code);
+        }
+    }
+
+    private static Stream<Arguments> wrongValues() {
+        return fields().stream()
+                .flatMap(field -> wrongValuesOf(field).entrySet().stream()
+                        .map(wrong -> argumentSet(
+                                "%s: %s = %s".formatted(field.endpoint(), field.name(), shown(wrong.getKey())),
+                                field.endpoint(),
+                                field.name(),
+                                wrong.getKey(),
+                                wrong.getValue())));
+    }
+
+    private static Map<Object, String> wrongValuesOf(Field field) {
+        Map<Object, String> wrong = new LinkedHashMap<>();
+        if (field.isRequired()) {
+            wrong.put(LEFT_OUT, "REQUIRED");
+            wrong.put(null, "REQUIRED");
+        }
+        switch (field.rules().get("type")) {
+            case "string" -> {
+                if (field.isRequired()) {
+                    wrong.put(" \t", "REQUIRED");
+                }
+                Stream.of(5, true, List.of("x"), Map.of("x", 1)).forEach(value -> wrong.put(value, "INVALID_FORMAT"));
+            }
+            case "integer" -> {
+                Stream.of("5", 5.5, true, List.of(5)).forEach(value -> wrong.put(value, "INVALID_FORMAT"));
+                wrong.put(2_147_483_648L, "MALFORMED_REQUEST");
+            }
+            case "number" -> Stream.of("5.50", true, List.of(5)).forEach(value -> wrong.put(value, "INVALID_FORMAT"));
+            case "boolean" -> Stream.of("true", 1).forEach(value -> wrong.put(value, "INVALID_FORMAT"));
+            default -> throw new IllegalStateException("No wrong values for " + field);
+        }
+        if (field.isPlainText()) {
+            wrong.put("a\0b", "MALFORMED_REQUEST");
+        }
+        wrong.putAll(wrongByTheTextOfTheContract(field));
+        field.rules().forEach((rule, limit) -> {
+            switch (rule) {
+                case "maxLength" -> wrong.put("x".repeat(Integer.parseInt(limit) + 1), "TOO_LONG");
+                case "minLength" -> {
+                    if (!limit.equals("1")) {
+                        wrong.put("x".repeat(Integer.parseInt(limit) - 1), "TOO_SHORT");
+                    }
+                }
+                case "minimum" -> wrong.put(new BigDecimal(limit).subtract(BigDecimal.ONE), "OUT_OF_RANGE");
+                case "maximum" -> wrong.put(new BigDecimal(limit).add(BigDecimal.ONE), "OUT_OF_RANGE");
+                case "enum" -> Stream.of("NOBODY", "owner").forEach(value -> wrong.put(value, "INVALID_VALUE"));
+                case "pattern" ->
+                    Stream.of("sună-mă", "1234", "0".repeat(31)).forEach(value -> wrong.put(value, "INVALID_FORMAT"));
+                case "format" -> malformed(limit).forEach(value -> wrong.put(value, "INVALID_FORMAT"));
+                default -> {}
+            }
+        });
+        return wrong;
+    }
+
+    /** Rules the contract can only describe. By name, so that they hold for every request that has the field. */
+    private static Map<Object, String> wrongByTheTextOfTheContract(Field field) {
+        return switch (field.name()) {
+            // Short enough as sent, but not a plate or a VIN once the spaces and hyphens are gone.
+            case "licensePlate" -> Map.of("-", "INVALID_FORMAT", "CJ 12 345 678 901", "INVALID_FORMAT");
+            case "vin" ->
+                Map.of(
+                        "UU1KSD0A65800000", "INVALID_FORMAT",
+                        "UU1KSD0A6580000012", "INVALID_FORMAT",
+                        "OU1KSD0A658000001", "INVALID_FORMAT");
+            case "total" -> Map.of(new BigDecimal("5.005"), "TOO_MANY_DECIMALS");
+            case "year" -> Map.of(3000, "OUT_OF_RANGE");
+            case "serviceDate" -> Map.of("9999-12-31", "IN_FUTURE");
+            case "password", "newPassword" ->
+                field.is("minLength", "12")
+                        ? Map.of("ș".repeat(36) + "a", "TOO_LONG", LeakedPasswordService.LEAKED, "BREACHED_PASSWORD")
+                        : Map.of();
+            default -> Map.of();
+        };
+    }
+
+    private static List<String> malformed(String format) {
+        return switch (format) {
+            // Java reads the second one as an id.
+            case "uuid" -> List.of("nord", "1-2-3-4-5");
+            case "date" -> List.of("2026-02-29", "31.12.2025", "2026-1-5", "2026-01-05T00:00:00Z");
+            case "email" -> List.of("ana", "ana@", "ana pop@shop.test", "ana@shop.test, dan@shop.test");
+            default -> List.of();
+        };
+    }
+
+    @ParameterizedTest
+    @MethodSource("endpoints")
+    void readsNothingButAJsonObject(String endpoint) {
+        for (String body : List.of("", "[]", "{")) {
+            call(owner, endpoint, requests.get(endpoint))
+                    .body("application/json", body)
+                    .send()
+                    .expectError(400, "MALFORMED_REQUEST");
+        }
+        call(owner, endpoint, requests.get(endpoint))
+                .body("text/plain", "{}")
+                .send()
+                .expectError(415, "UNSUPPORTED_MEDIA_TYPE");
+    }
+
+    private static Stream<String> endpoints() {
+        return fields().stream().map(Field::endpoint).distinct();
+    }
+
+    /** Unknown properties are ignored, so nobody can send along what the server decides. */
+    @Test
+    void ignoresWhatTheContractDoesNotOffer() {
+        Session caller = shops.registerOwner();
+        Map<String, Object> extras = new HashMap<>(Map.of(
+                "id", "0193f0a1-dead-7000-8000-000000000001",
+                "shopId", owner.shopId(),
+                "role", "READ_ONLY",
+                "active", false,
+                "status", "SUSPENDED",
+                "currency", "XTS",
+                "timeZone", "Pacific/Chatham",
+                "createdAt", "2001-01-01T00:00:00Z",
+                "deletedAt", "2001-01-01T00:00:00Z",
+                "version", 41));
+        extras.put("email", "someone-else@shop.test");
+        List<String> stored = new ArrayList<>();
+
+        requestsOf(caller).forEach((endpoint, request) -> {
+            Map<String, Object> body = new HashMap<>(extras);
+            body.putAll(request.body());
+            ApiResponse answer = call(caller, endpoint, request).json(body).send();
+            assertThat(answer.status()).as(endpoint + answer.text()).isEqualTo(request.status());
+            if (endpoint.equals("POST /auth/register")) {
+                stored.addAll(
+                        rows.of(UUID.fromString(answer.json().get("shopId").stringValue())));
+            }
+        });
+
+        stored.addAll(rows.of(caller.shopId()));
+        assertThat(stored)
+                .hasSizeGreaterThan(10)
+                .allSatisfy(row -> assertThat(row)
+                        .doesNotContain(
+                                "dead", owner.shopId().toString(), "READ_ONLY", "\"active\": false", "SUSPENDED")
+                        .doesNotContain("XTS", "Chatham", "2001-01-01", "\"version\": 41", "someone-else"));
+    }
+
+    /** What is at the limit is inside it, and a letter counts once however many bytes it needs. */
+    @ParameterizedTest
+    @ValueSource(strings = {"maximum", "minimum"})
+    void acceptsEveryFieldAtItsLimit(String limit) {
+        Session caller = shops.registerOwner();
+        requestsOf(caller).forEach((endpoint, request) -> {
+            Map<String, Object> atTheLimit = new HashMap<>();
+            for (Field field : fields()) {
+                if (!field.endpoint().equals(endpoint)) {
+                    continue;
+                }
+                if (field.rules().containsKey(limit)) {
+                    atTheLimit.put(field.name(), new BigDecimal(field.rules().get(limit)));
+                } else if (limit.equals("maximum") && field.isPlainText() && !isSecretOrIdentifier(field)) {
+                    int length = Integer.parseInt(field.rules().get("maxLength"));
+                    atTheLimit.put(field.name(), "ș".repeat(length));
+                }
+            }
+            Map<String, Object> body = new HashMap<>(request.body());
+            body.putAll(atTheLimit);
+
+            ApiResponse answer = call(caller, endpoint, request).json(body).send();
+
+            assertThat(answer.status()).as(endpoint + answer.text()).isEqualTo(request.status());
+            atTheLimit.forEach((name, value) -> {
+                JsonNode shown = answer.text().isEmpty() ? null : answer.json().get(name);
+                if (shown != null && shown.isNumber()) {
+                    assertThat(shown.decimalValue()).isEqualByComparingTo((BigDecimal) value);
+                } else if (shown != null) {
+                    assertThat(shown.stringValue()).isEqualTo(value);
+                }
+            });
+        });
+    }
+
+    /** These have their own rules, which other tests are about. */
+    private static boolean isSecretOrIdentifier(Field field) {
+        return Set.of("licensePlate", "vin", "email", "password", "currentPassword", "newPassword", "refreshToken")
+                .contains(field.name());
+    }
+
+    @Test
+    void measuresTheLengthOfAPasswordInLettersAndItsLimitInBytes() {
+        String longest = "ș".repeat(35) + "ab";
+        String email = register(longest, 201);
+        register("ș".repeat(12), 201);
+
+        signIn(email, longest).expect(200);
+        signIn(email, longest.substring(0, 36)).expectError(401, "INVALID_CREDENTIALS");
+        for (var wrong : Map.of("ș".repeat(11), "TOO_SHORT", "ș".repeat(36) + "a", "TOO_LONG")
+                .entrySet()) {
+            api.post("/auth/register")
+                    .json(Bodies.with(Bodies.registration(newEmail()), "password", wrong.getKey()))
+                    .send()
+                    .expectError(400, "VALIDATION_FAILED", "password " + wrong.getValue());
+        }
+    }
+
+    /** The one text that is not trimmed. Losing a space would lock its owner out of every client that keeps it. */
+    @Test
+    void takesPasswordsExactlyAsTyped() {
+        String typed = "  cheie dinamometrică ";
+        String email = register(typed, 201);
+        assertSignsInOnlyWith(email, typed);
+
+        Session caller = shops.signIn(email, typed);
+        String colleague = newEmail();
+        api.post("/users")
+                .as(caller)
+                .json(Bodies.with(Bodies.newColleague(colleague), "password", typed))
+                .send()
+                .expect(201);
+        assertSignsInOnlyWith(colleague, typed);
+
+        String next = " altă cheie dinamometrică  ";
+        changePassword(caller, typed.strip(), next)
+                .expectError(400, "VALIDATION_FAILED", "currentPassword INCORRECT_PASSWORD");
+        changePassword(caller, typed, next).expect(204);
+        assertSignsInOnlyWith(email, next);
+    }
+
+    @Test
+    void takesTheYearFromTheCalendarOfTheShop() {
+        clock.moveTo(Instant.parse("2026-12-31T21:58:00Z"));
+        Session caller = shops.registerOwner();
+        carOf(caller, 2028).expectError(400, "VALIDATION_FAILED", "year OUT_OF_RANGE");
+
+        // A minute into 2027 in Bucharest. In UTC it is still 2026.
+        clock.moveTo(Instant.parse("2026-12-31T22:01:00Z"));
+        carOf(caller, 2028).expect(201);
+        carOf(caller, 2029).expectError(400, "VALIDATION_FAILED", "year OUT_OF_RANGE");
+    }
+
+    @Test
+    void keepsTextAsItWasTyped() {
+        Session caller = shops.registerOwner();
+        String text = "Plăcuțe față 🚗, \"OE\" \\ <b>½</b> 100%_\n\t– gata; 'ok'";
+        Map<String, Object> work = Bodies.newWork(shops.addVehicle(caller), caller.userId());
+
+        UUID id = api.post("/service-records")
+                .as(caller)
+                .json(Bodies.with(work, "description", "  " + text + "\n"))
+                .send()
+                .expect(201)
+                .id();
+
+        JsonNode stored =
+                api.get("/service-records/" + id).as(caller).send().expect(200).json();
+        assertThat(stored.get("description").stringValue()).isEqualTo(text);
+    }
+
+    /** In an order in which each one still works after those before it. */
+    private Map<String, Request> requestsOf(Session caller) {
+        UUID colleague = shops.addColleague(caller, "MECHANIC").userId();
+        UUID vehicle = shops.addVehicle(caller);
+        UUID work = shops.addWork(caller, vehicle);
+        String refreshed =
+                shops.signInOnMobile(caller.email(), caller.password()).refreshToken();
+        String signedOut =
+                shops.signInOnMobile(caller.email(), caller.password()).refreshToken();
+        var signIn = Bodies.signIn(caller.email(), caller.password());
+
+        Map<String, Request> valid = new LinkedHashMap<>();
+        valid.put("POST /auth/register", new Request("/auth/register", Bodies.registration(newEmail()), 201));
+        valid.put("POST /auth/login", new Request("/auth/login", signIn, 200));
+        valid.put("POST /auth/mobile/login", new Request("/auth/mobile/login", signIn, 200));
+        valid.put("POST /auth/mobile/refresh", new Request("/auth/mobile/refresh", Bodies.refresh(refreshed), 200));
+        valid.put("POST /auth/mobile/logout", new Request("/auth/mobile/logout", Bodies.refresh(signedOut), 204));
+        valid.put("POST /users", new Request("/users", Bodies.newColleague(newEmail()), 201));
+        valid.put("PUT /users/{id}", new Request("/users/" + colleague, Bodies.colleagueChange(0), 200));
+        valid.put("PUT /shop", new Request("/shop", Bodies.shopChange(0), 200));
+        valid.put("POST /vehicles", new Request("/vehicles", Bodies.newVehicle(), 201));
+        valid.put("PUT /vehicles/{id}", new Request("/vehicles/" + vehicle, Bodies.vehicleChange(0), 200));
+        valid.put(
+                "POST /service-records",
+                new Request("/service-records", Bodies.newWork(vehicle, caller.userId()), 201));
+        valid.put(
+                "PUT /service-records/{id}",
+                new Request("/service-records/" + work, Bodies.workChange(caller.userId(), 0), 200));
+        valid.put(
+                "PUT /users/me/password",
+                new Request(
+                        "/users/me/password",
+                        Bodies.passwordChange(caller.password(), "alta-cheie-dinamometrica"),
+                        204));
+        return valid;
+    }
+
+    private static List<Field> fields() {
+        Map<String, Field> fields = new TreeMap<>();
+        contract().forEach((place, value) -> {
+            Matcher fact = FACT.matcher(place);
+            if (fact.matches()) {
+                fields.computeIfAbsent(
+                                fact.group(1) + " " + fact.group(2),
+                                key -> new Field(fact.group(1), fact.group(2), new TreeMap<>()))
+                        .rules()
+                        .put(fact.group(3), value);
+            }
+        });
+        return List.copyOf(fields.values());
+    }
+
+    private static Map<String, String> contract() {
+        try {
+            return ApiDescription.facts(Files.readString(Path.of("openapi.yaml")));
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private ApiClient.Call call(Session caller, String endpoint, Request request) {
+        return api.call(endpoint.split(" ")[0], request.path()).as(caller);
+    }
+
+    private void assertSignsInOnlyWith(String email, String password) {
+        signIn(email, password).expect(200);
+        signIn(email, password.strip()).expectError(401, "INVALID_CREDENTIALS");
+    }
+
+    private ApiResponse changePassword(Session caller, String current, String next) {
+        return api.put("/users/me/password")
+                .as(caller)
+                .json(Bodies.passwordChange(current, next))
+                .send();
+    }
+
+    private ApiResponse carOf(Session caller, int year) {
+        return api.post("/vehicles")
+                .as(caller)
+                .json(Bodies.with(Bodies.newVehicle(), "year", year))
+                .send();
+    }
+
+    private String register(String password, int status) {
+        String email = newEmail();
+        api.post("/auth/register")
+                .json(Bodies.with(Bodies.registration(email), "password", password))
+                .send()
+                .expect(status);
+        return email;
+    }
+
+    private ApiResponse signIn(String email, String password) {
+        return api.post("/auth/login").json(Bodies.signIn(email, password)).send();
+    }
+
+    private static String newEmail() {
+        return "new-" + UUID.randomUUID() + "@shop.test";
+    }
+
+    private static String shown(Object value) {
+        String text = value == LEFT_OUT ? "left out" : String.valueOf(value).replace("\0", "NUL");
+        return text.length() > 40 ? text.length() + " letters" : text;
+    }
+}
