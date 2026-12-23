@@ -19,6 +19,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.web.firewall.RequestRejectedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingPathVariableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
@@ -90,6 +91,17 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     protected ResponseEntity<Object> handleTypeMismatch(
             TypeMismatchException e, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
         return answer(ErrorCode.VALIDATION_FAILED, List.of(FieldErrors.in(e)), headers, request);
+    }
+
+    /** Blank text counts as left out, which an id in the path cannot be. */
+    @Override
+    protected ResponseEntity<Object> handleMissingPathVariable(
+            MissingPathVariableException e, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        if (!e.isMissingAfterConversion()) {
+            return handleUnexpected(e, request);
+        }
+        var blank = new ApiFieldError(e.getVariableName(), FieldErrorCode.INVALID_FORMAT);
+        return answer(ErrorCode.VALIDATION_FAILED, List.of(blank), headers, request);
     }
 
     @Override
