@@ -45,13 +45,29 @@ class SessionCleanupIT {
         clock.advance(Duration.ofDays(90));
         Session recent = shops.signIn(one.email(), one.password());
 
-        cleanup.deleteExpired();
+        cleanup.deleteEnded();
 
         assertThat(sessionsOf(one.shopId())).isEqualTo(1);
         assertThat(tokensOf(one.shopId())).isEqualTo(1);
         assertThat(sessionsOf(other.shopId())).isZero();
         assertThat(tokensOf(other.shopId())).isZero();
         api.get("/shop").as(recent).send().expect(200);
+    }
+
+    @Test
+    void deletesASessionThatWasSignedOutAndKeepsTheOpenOne() {
+        Session open = shops.registerOwner();
+        Session signedOut = shops.signInOnMobile(open.email(), open.password());
+        Map<String, String> oldToken = Map.of("refreshToken", signedOut.refreshToken());
+        api.post("/auth/mobile/logout").json(oldToken).send().expect(204);
+
+        cleanup.deleteEnded();
+
+        assertThat(sessionsOf(open.shopId())).isEqualTo(1);
+        assertThat(tokensOf(open.shopId())).isEqualTo(1);
+        api.get("/shop").as(open).send().expect(200);
+        api.get("/shop").as(signedOut).send().expectError(401, "UNAUTHENTICATED");
+        api.post("/auth/mobile/refresh").json(oldToken).send().expectError(401, "SESSION_ENDED");
     }
 
     @Test
@@ -64,11 +80,11 @@ class SessionCleanupIT {
         assertThat(countersOf(email)).isEqualTo(1);
 
         clock.advance(Duration.ofMinutes(14));
-        cleanup.deleteExpired();
+        cleanup.deleteEnded();
         assertThat(countersOf(email)).isEqualTo(1);
 
         clock.advance(Duration.ofMinutes(1));
-        cleanup.deleteExpired();
+        cleanup.deleteEnded();
         assertThat(countersOf(email)).isZero();
     }
 

@@ -140,8 +140,8 @@ class SessionService {
     }
 
     @Transactional
-    int deleteExpired() {
-        return sessions.deleteExpired(clock.instant());
+    int deleteEnded() {
+        return sessions.deleteEnded(clock.instant());
     }
 
     private IssuedSession issue(UserSession session, @Nullable UUID parentId, User user, Shop shop, Instant now) {

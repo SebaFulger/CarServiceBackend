@@ -52,7 +52,6 @@ CREATE TABLE user_sessions (
 );
 
 CREATE INDEX ix_user_sessions_user ON user_sessions (shop_id, user_id);
-CREATE INDEX ix_user_sessions_expires_at ON user_sessions (expires_at);
 
 CREATE TABLE refresh_tokens (
     id         uuid        NOT NULL,

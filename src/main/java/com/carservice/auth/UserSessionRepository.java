@@ -41,6 +41,6 @@ interface UserSessionRepository extends Repository<UserSession, UUID> {
 
     /** The database deletes the refresh tokens with their session. */
     @Modifying
-    @Query("delete from UserSession s where s.expiresAt <= :now")
-    int deleteExpired(Instant now);
+    @Query("delete from UserSession s where s.expiresAt <= :now or s.revokedAt is not null")
+    int deleteEnded(Instant now);
 }

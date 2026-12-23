@@ -6,7 +6,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Deletes what has expired in every shop. Nothing depends on it running: expired rows no longer give access. */
+/** Deletes what has ended in every shop. Nothing depends on it running: an ended session no longer gives access. */
 @Component
 class SessionCleanup {
 
@@ -21,9 +21,9 @@ class SessionCleanup {
     }
 
     @Scheduled(cron = "${app.session.cleanup-cron}")
-    void deleteExpired() {
-        int endedSessions = TenantScope.inSystem(sessions::deleteExpired);
+    void deleteEnded() {
+        int endedSessions = TenantScope.inSystem(sessions::deleteEnded);
         int endedLocks = throttle.deleteExpired();
-        log.info("Deleted {} expired sessions and {} expired sign-in counters", endedSessions, endedLocks);
+        log.info("Deleted {} ended sessions and {} expired sign-in counters", endedSessions, endedLocks);
     }
 }
