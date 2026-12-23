@@ -11,6 +11,9 @@ import com.carservice.support.Session;
 import com.carservice.support.ShopRows;
 import com.carservice.support.TestClock;
 import com.carservice.support.TestShops;
+import java.io.IOException;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.Collections;
@@ -24,7 +27,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * What the database keeps of a session, and what happens when two requests meet at one. All through the phone's
@@ -34,6 +39,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 class SessionIT {
 
     private static final String NEW_PASSWORD = "alta-cheie-dinamometrica";
+
+    @LocalServerPort
+    private int port;
 
     @Autowired
     private ApiClient api;
@@ -166,6 +174,34 @@ class SessionIT {
 
         assertThat(openPhoneSessions()).isEmpty();
         assertNoAccess(inTime.getFirst().expect(200));
+    }
+
+    /** A slow or patient sender must not get more time than anyone else: the rest of the body comes too late. */
+    @Test
+    void refusesARequestWhoseSenderLosesAccessWhileItIsArriving() throws Exception {
+        String body = new JsonMapper().writeValueAsString(Bodies.newVehicle());
+        String head = "POST /api/v1/vehicles HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n"
+                + "Content-Type: application/json\r\nContent-Length: " + body.length() + "\r\n"
+                + "Authorization: Bearer " + mechanic.accessToken() + "\r\n\r\n";
+        try (var socket = new Socket("localhost", port)) {
+            socket.setSoTimeout(10_000);
+            send(socket, head + body.substring(0, body.length() / 2));
+            // As far as the server gets with half a body. There is no sign of it from outside.
+            Thread.sleep(500);
+            endAccess("deactivation");
+            List<String> before = rows.of(owner.shopId());
+
+            send(socket, body.substring(body.length() / 2));
+            String answer = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+
+            assertThat(answer).startsWith("HTTP/1.1 401").contains("\"code\":\"UNAUTHENTICATED\"");
+            assertThat(rows.of(owner.shopId())).isEqualTo(before);
+        }
+    }
+
+    private static void send(Socket socket, String text) throws IOException {
+        socket.getOutputStream().write(text.getBytes(StandardCharsets.US_ASCII));
+        socket.getOutputStream().flush();
     }
 
     @Test

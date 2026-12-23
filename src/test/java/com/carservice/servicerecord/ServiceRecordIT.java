@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carservice.support.ApiClient;
 import com.carservice.support.ApiResponse;
+import com.carservice.support.Bodies;
 import com.carservice.support.IntegrationTest;
 import com.carservice.support.Race;
 import com.carservice.support.Session;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.JsonNode;
@@ -123,6 +125,47 @@ class ServiceRecordIT {
         // Two minutes later it is past midnight in Romania, while UTC is still on the last day of January.
         clock.moveTo(Instant.parse("2027-01-31T22:01:00Z"));
         create(owner, firstOfFebruary).expect(201);
+    }
+
+    /** A slip such as 0026 for 2026. The last two are also days that Java and PostgreSQL count differently. */
+    @ParameterizedTest
+    @ValueSource(strings = {"1949-12-31", "0026-01-15", "1582-10-10", "0000-01-01"})
+    void refusesADayBeforeNineteenFifty(String day) {
+        Session owner = shops.registerOwner();
+        UUID vehicle = shops.addVehicle(owner);
+        UUID work = shops.addWork(owner, vehicle);
+
+        api.post("/service-records")
+                .as(owner)
+                .json(Bodies.with(Bodies.newWork(vehicle, owner.userId()), "serviceDate", day))
+                .send()
+                .expectError(400, "VALIDATION_FAILED", "serviceDate OUT_OF_RANGE");
+        api.put("/service-records/" + work)
+                .as(owner)
+                .json(Bodies.with(Bodies.workChange(owner.userId(), 0), "serviceDate", day))
+                .send()
+                .expectError(400, "VALIDATION_FAILED", "serviceDate OUT_OF_RANGE");
+    }
+
+    @Test
+    void acceptsTheFirstDayOfNineteenFifty() {
+        Session owner = shops.registerOwner();
+        UUID vehicle = shops.addVehicle(owner);
+        UUID work = shops.addWork(owner, vehicle);
+
+        ApiResponse created = api.post("/service-records")
+                .as(owner)
+                .json(Bodies.with(Bodies.newWork(vehicle, owner.userId()), "serviceDate", "1950-01-01"))
+                .send()
+                .expect(201);
+        ApiResponse changed = api.put("/service-records/" + work)
+                .as(owner)
+                .json(Bodies.with(Bodies.workChange(owner.userId(), 0), "serviceDate", "1950-01-01"))
+                .send()
+                .expect(200);
+
+        assertThat(created.json().get("serviceDate").stringValue()).isEqualTo("1950-01-01");
+        assertThat(changed.json().get("serviceDate").stringValue()).isEqualTo("1950-01-01");
     }
 
     @Test

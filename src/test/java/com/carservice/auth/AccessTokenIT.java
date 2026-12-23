@@ -5,6 +5,7 @@ import static org.junit.jupiter.params.provider.Arguments.argumentSet;
 
 import com.carservice.support.ApiClient;
 import com.carservice.support.ApiResponse;
+import com.carservice.support.Bodies;
 import com.carservice.support.IntegrationTest;
 import com.carservice.support.Session;
 import com.carservice.support.TestShops;
@@ -144,6 +145,22 @@ class AccessTokenIT {
                 .header("Authorization", "Bearer " + signed(claims("exp", 1)))
                 .send()
                 .expect(200);
+    }
+
+    /** The next refresh needs that cookie, and an access token has nothing to do with it. */
+    @Test
+    void leavesTheCsrfCookieAlone() {
+        ApiResponse read =
+                api.get("/shop").as(owner).cookie("XSRF-TOKEN", XSRF).send().expect(200);
+        ApiResponse write = api.post("/vehicles")
+                .as(owner)
+                .cookie("XSRF-TOKEN", XSRF)
+                .json(Bodies.newVehicle())
+                .send()
+                .expect(201);
+
+        assertThat(read.setCookie("XSRF-TOKEN")).isEmpty();
+        assertThat(write.setCookie("XSRF-TOKEN")).isEmpty();
     }
 
     private ApiResponse sendTo(String path, String token) {

@@ -104,6 +104,8 @@ class ErrorResponsesIT {
                 "null",
                 "{\"email\": \"a@shop.test\", \"email\": \"b@shop.test\", \"password\": \"parola\"}",
                 "{\"email\": \"a@shop.test\", \"password\": \"par\\u0000ola\"}",
+                "{\"email\": \"a@shop.test\", \"password\": \"half a pair \\ud83d\"}",
+                "{\"email\": \"a@shop.test\", \"password\": \"\\ude97 the other half\"}",
                 "{\"email\": \"a@shop.test\", \"password\": \"parola\"} {}"
             })
     void refusesABodyItCannotRead(String body) {
@@ -138,6 +140,12 @@ class ErrorResponsesIT {
     @ValueSource(strings = {"/api/v1//shop", "/api/v1/shop;a=b", "/api/v1/users/..%2Fshop", "/api/v1/users/%00"})
     void refusesAUrlThatCouldMeanTwoThings(String path) {
         api.outsideTheApi("GET", path).send().expectError(400, "MALFORMED_REQUEST");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/users/%20", "/vehicles/%20", "/service-records/%20"})
+    void namesABlankIdInThePath(String path) {
+        api.get(path).as(shops.registerOwner()).send().expectError(400, "VALIDATION_FAILED", "id INVALID_FORMAT");
     }
 
     /** What an ordinary client would not even send. Tomcat refuses most of these before our filters see them. */
