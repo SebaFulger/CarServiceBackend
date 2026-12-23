@@ -19,18 +19,23 @@ import java.util.Arrays;
 import java.util.List;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springdoc.core.customizers.OperationCustomizer;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.method.HandlerMethod;
 
 /**
  * Adds to the generated document what springdoc cannot see in the code. ContractIT compares the result with
- * openapi.yaml.
+ * openapi.yaml. Only the local profile switches the document and Swagger UI on, and the jar has no springdoc at all.
  */
 @Configuration(proxyBeanMethods = false)
+@ConditionalOnClass(OpenApiCustomizer.class)
 @ConditionalOnProperty("springdoc.api-docs.enabled")
 class OpenApiConfig {
 
@@ -38,6 +43,15 @@ class OpenApiConfig {
     private static final String BEARER = "bearerAuth";
     private static final String REFRESH_COOKIE = "refreshCookie";
     private static final String CSRF_TOKEN = "csrfToken";
+
+    /** The API itself refuses every path outside its own. */
+    @Bean
+    @Order(1)
+    SecurityFilterChain documentation(HttpSecurity http) {
+        return http.securityMatcher("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
+                .authorizeHttpRequests(requests -> requests.anyRequest().permitAll())
+                .build();
+    }
 
     @Bean
     OpenAPI description() {

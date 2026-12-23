@@ -27,8 +27,9 @@ Then start the API:
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
-It listens on http://localhost:8080/api/v1, with Swagger UI at http://localhost:8080/swagger-ui.html. If the database is
-somewhere else, set `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD`.
+It listens on http://localhost:8080/api/v1, with Swagger UI at http://localhost:8080/swagger-ui.html. The jar has no
+Swagger UI, whatever the profile. If the database is somewhere else, set `SPRING_DATASOURCE_URL`,
+`SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD`.
 
 The `local` profile adds two demo shops. Every account has the password `cheie-dinamometrica`, so without this profile
 the API refuses to start on a database that has them.
@@ -71,7 +72,7 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.rate-limits.sign-ins-per-minute` | `20` | Per IP address |
 | `app.rate-limits.refreshes-per-minute` | `60` | Per IP address |
 | `app.rate-limits.other-per-minute` | `600` | Per signed-in user, or per IP address when nobody is signed in |
-| `springdoc.api-docs.enabled`, `springdoc.swagger-ui.enabled` | `false` | The generated API document and Swagger UI. On in `local` |
+| `springdoc.api-docs.enabled`, `springdoc.swagger-ui.enabled` | `false` | The generated API document and Swagger UI. On in `local`, but never in the jar, which is built without them |
 
 ## Tests
 
