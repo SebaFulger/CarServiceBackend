@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
 import org.apache.tomcat.util.http.InvalidParameterException;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.TypeMismatchException;
@@ -16,6 +17,7 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.http.converter.HttpMessageNotWritableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.web.firewall.RequestRejectedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -26,6 +28,7 @@ import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import org.springframework.web.util.DisconnectedClientHelper;
 import tools.jackson.databind.exc.MismatchedInputException;
 
 /** The one place where a failure inside Spring MVC becomes an answer. The base class covers MVC's own exceptions. */
@@ -112,6 +115,13 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return wrongField
                 .map(field -> answer(ErrorCode.VALIDATION_FAILED, List.of(field), headers, request))
                 .orElseGet(() -> answer(ErrorCode.MALFORMED_REQUEST, List.of(), headers, request));
+    }
+
+    /** A client that hangs up is not our error. Only asked here, because a lost database connection looks the same. */
+    @Override
+    protected @Nullable ResponseEntity<Object> handleHttpMessageNotWritable(
+            HttpMessageNotWritableException e, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        return DisconnectedClientHelper.isClientDisconnectedException(e) ? null : handleUnexpected(e, request);
     }
 
     /** What the base class handles by status alone: unknown route, wrong method, wrong media type and the like. */

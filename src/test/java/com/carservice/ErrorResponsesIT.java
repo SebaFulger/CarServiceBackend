@@ -159,6 +159,7 @@ class ErrorResponsesIT {
                 "GET /../../etc HTTP/1.1\nHost: localhost",
                 "POST /api/v1/auth/login HTTP/1.1\nHost: localhost\nTransfer-Encoding: unknown",
                 "POST /api/v1/auth/login HTTP/1.1\nHost: localhost\nContent-Length: many",
+                "POST /api/v1/auth/login HTTP/1.1\nHost: localhost\nContent-Length: 100\n\nonly half of it",
                 "POST /api/v1/auth/login HTTP/1.1\nHost: localhost\nTransfer-Encoding: chunked\n\nbroken"
             })
     void answersEvenAnUnreadableRequestWithTheCommonBody(String request, CapturedOutput log) throws IOException {
