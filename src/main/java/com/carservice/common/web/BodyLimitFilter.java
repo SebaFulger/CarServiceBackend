@@ -16,7 +16,11 @@ import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/** Refuses large bodies before anything reads them, also those sent in chunks without saying how long they are. */
+/**
+ * Reads the whole body before the session is checked. Otherwise someone who loses access while their request is arriving
+ * could send the rest and have it carried out. Refuses large bodies, also those sent in chunks without saying how long
+ * they are.
+ */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 2)
 class BodyLimitFilter extends OncePerRequestFilter {
@@ -32,11 +36,8 @@ class BodyLimitFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        long announced = request.getContentLengthLong();
-        if (announced > maxBytes) {
+        if (request.getContentLengthLong() > maxBytes) {
             errors.write(request, response, ErrorCode.PAYLOAD_TOO_LARGE);
-        } else if (announced >= 0) {
-            chain.doFilter(request, response);
         } else {
             byte[] body = request.getInputStream().readNBytes(maxBytes + 1);
             if (body.length > maxBytes) {
