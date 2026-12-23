@@ -33,6 +33,23 @@ class SchemaIT {
         assertThat(tables(database)).isEqualTo(migrated);
     }
 
+    /** Not only the tables: a rollback that forgets a function or an index stops the next migration. */
+    @Test
+    void leavesNothingBehindAfterARollbackAndBuildsTheSameSchemaAgain() {
+        DataSource database = SharedPostgres.createDatabase("rollback_catalogue");
+        Flyway flyway = migrate(database, MIGRATIONS);
+        List<String> migrated = catalogue(database);
+
+        for (MigrationInfo migration : List.of(flyway.info().applied()).reversed()) {
+            run("db/rollback/" + migration.getScript(), database);
+        }
+        assertThat(catalogue(database)).isEqualTo(catalogue(SharedPostgres.createDatabase("empty")));
+
+        flyway.migrate();
+        assertThat(migrated).hasSizeGreaterThan(80);
+        assertThat(catalogue(database)).isEqualTo(migrated);
+    }
+
     @Test
     void keepsDemoDataOutOfTheMigrations() {
         DataSource database = SharedPostgres.createDatabase("no_demo");
@@ -78,6 +95,12 @@ class SchemaIT {
                     .as("tables with a foreign key that can point into another shop")
                     .isEmpty();
             schema.assertThat(tablesWhere(database, """
+                    EXISTS (SELECT FROM pg_attribute a WHERE attrelid = t.oid AND attname LIKE '%\\_id'
+                            AND NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid = t.oid AND contype = 'f'
+                                            AND a.attnum = ANY (conkey)))"""))
+                    .as("tables with an id of something else that no foreign key checks")
+                    .isEmpty();
+            schema.assertThat(tablesWhere(database, """
                     EXISTS (SELECT FROM pg_attribute WHERE attrelid = t.oid AND attname = 'deleted_at')
                     AND EXISTS (SELECT FROM pg_index WHERE indrelid = t.oid AND indisunique AND NOT indisprimary
                                 AND indpred IS NULL AND pg_get_indexdef(indexrelid) NOT LIKE '%(shop_id, id)')"""))
@@ -114,6 +137,32 @@ class SchemaIT {
                 .sql("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename")
                 .query(String.class)
                 .list();
+    }
+
+    /**
+     * One line for everything a migration can create, except Flyway's own table and the unaccent extension, which may
+     * have been there before.
+     */
+    private static List<String> catalogue(DataSource database) {
+        return JdbcClient.create(database).sql("""
+                        SELECT line FROM (
+                          SELECT 'column ' || attrelid::regclass || '.' || attname || ' '
+                                 || format_type(atttypid, atttypmod) || ' ' || attcollation::regcollation || ' '
+                                 || attnotnull || ' ' || coalesce(pg_get_expr(adbin, adrelid), '') AS line
+                          FROM pg_class t JOIN pg_attribute ON attrelid = t.oid AND attnum > 0 AND NOT attisdropped
+                          LEFT JOIN pg_attrdef ON adrelid = attrelid AND adnum = attnum
+                          WHERE relkind IN ('r', 'v', 'S') AND relnamespace = 'public'::regnamespace
+                          UNION ALL SELECT 'constraint ' || conrelid::regclass || ' ' || conname || ' '
+                                 || pg_get_constraintdef(oid)
+                          FROM pg_constraint WHERE connamespace = 'public'::regnamespace
+                          UNION ALL SELECT 'index ' || indexdef FROM pg_indexes WHERE schemaname = 'public'
+                          UNION ALL SELECT 'function ' || oid::regprocedure
+                          FROM pg_proc f WHERE pronamespace = 'public'::regnamespace
+                            AND NOT EXISTS (SELECT FROM pg_depend WHERE objid = f.oid AND deptype = 'e')
+                          UNION ALL SELECT 'collation ' || collname
+                          FROM pg_collation WHERE collnamespace = 'public'::regnamespace
+                          UNION ALL SELECT 'trigger ' || tgname FROM pg_trigger WHERE NOT tgisinternal
+                        ) found WHERE line NOT LIKE '%flyway_schema_history%' ORDER BY line""").query(String.class).list();
     }
 
     private static long count(DataSource database, String table) {

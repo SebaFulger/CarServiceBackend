@@ -1,6 +1,7 @@
 package com.carservice.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 import com.carservice.support.ApiClient;
 import com.carservice.support.ApiResponse;
@@ -28,6 +29,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -124,6 +126,16 @@ class SessionIT {
                 .isEqualTo(1);
         refresh(tokenIn(answers.getLast())).expect(200);
         refresh(tokenIn(answers.getFirst())).expectError(401, "SESSION_ENDED");
+    }
+
+    /** The last guard, should the application ever forget to lock. */
+    @Test
+    void cannotStoreASecondCurrentTokenForASession() {
+        assertThatExceptionOfType(DuplicateKeyException.class)
+                .isThrownBy(() -> jdbc.sql("""
+                        INSERT INTO refresh_tokens (id, shop_id, session_id, token_hash, created_at, expires_at)
+                        SELECT gen_random_uuid(), shop_id, session_id, 'another', created_at, expires_at
+                        FROM refresh_tokens WHERE session_id = ?""").param(phoneSession()).update());
     }
 
     @ParameterizedTest
