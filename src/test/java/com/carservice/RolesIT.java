@@ -1,0 +1,230 @@
+package com.carservice;
+
+import static com.carservice.support.Bodies.colleagueChange;
+import static com.carservice.support.Bodies.newColleague;
+import static com.carservice.support.Bodies.newVehicle;
+import static com.carservice.support.Bodies.newWork;
+import static com.carservice.support.Bodies.passwordChange;
+import static com.carservice.support.Bodies.refresh;
+import static com.carservice.support.Bodies.registration;
+import static com.carservice.support.Bodies.shopChange;
+import static com.carservice.support.Bodies.signIn;
+import static com.carservice.support.Bodies.vehicleChange;
+import static com.carservice.support.Bodies.workChange;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.carservice.support.ApiClient;
+import com.carservice.support.ApiClient.Call;
+import com.carservice.support.ApiResponse;
+import com.carservice.support.IntegrationTest;
+import com.carservice.support.RegisteredEndpoints;
+import com.carservice.support.Session;
+import com.carservice.support.ShopRows;
+import com.carservice.support.Team;
+import com.carservice.support.TestShops;
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.TestInstance.Lifecycle;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+
+/**
+ * The table of roles in docs/architecture.md, cell by cell. Every request is valid and aims at something that
+ * exists, so only the caller decides. An endpoint that is not in the table fails the build.
+ */
+@IntegrationTest
+@TestInstance(Lifecycle.PER_CLASS)
+class RolesIT {
+
+    private static final String CSRF = "3f0c4a52-8c0e-4d1a-9d2f-6b1f5f6a7c11";
+    private static final List<String> CALLERS = List.of("OWNER", "MECHANIC", "READ_ONLY", "ANONYMOUS");
+
+    /** The status each caller gets, in the order above. */
+    private static final String TABLE = """
+            POST /auth/register           | 201 201 201 201
+            GET /auth/csrf                | 204 204 204 204
+            POST /auth/login              | 200 200 200 200
+            POST /auth/mobile/login       | 200 200 200 200
+            POST /auth/refresh            | 200 200 200 401
+            POST /auth/logout             | 204 204 204 204
+            POST /auth/mobile/refresh     | 200 200 200 401
+            POST /auth/mobile/logout      | 204 204 204 204
+            GET /users/me                 | 200 200 200 401
+            PUT /users/me/password        | 204 204 204 401
+            GET /users                    | 200 403 403 401
+            POST /users                   | 201 403 403 401
+            GET /users/{id}               | 200 403 403 401
+            PUT /users/{id}               | 200 403 403 401
+            DELETE /users/{id}            | 204 403 403 401
+            GET /shop                     | 200 200 200 401
+            PUT /shop                     | 200 403 403 401
+            GET /vehicles                 | 200 200 200 401
+            POST /vehicles                | 201 201 403 401
+            GET /vehicles/{id}            | 200 200 200 401
+            PUT /vehicles/{id}            | 200 200 403 401
+            DELETE /vehicles/{id}         | 204 403 403 401
+            GET /service-records          | 200 200 200 401
+            POST /service-records         | 201 201 403 401
+            GET /service-records/{id}     | 200 200 200 401
+            PUT /service-records/{id}     | 200 200 403 401
+            DELETE /service-records/{id}  | 204 403 403 401
+            """;
+
+    private record Cell(String endpoint, String caller, int status) {}
+
+    @Autowired
+    private ApiClient api;
+
+    @Autowired
+    private TestShops shops;
+
+    @Autowired
+    private ShopRows rows;
+
+    @Autowired
+    private RegisteredEndpoints endpoints;
+
+    private Team team;
+
+    @BeforeAll
+    void registerTeam() {
+        team = shops.registerTeam();
+    }
+
+    @ParameterizedTest
+    @MethodSource("cells")
+    void givesEachCallerWhatTheTableSays(Cell cell) {
+        Call request = validRequest(cell);
+        List<String> before = rows.of(team.owner().shopId());
+
+        ApiResponse answer = request.send();
+
+        switch (cell.status()) {
+            case 401 -> answer.expectError(401, isRefresh(cell) ? "SESSION_ENDED" : "UNAUTHENTICATED");
+            case 403 -> answer.expectError(403, "FORBIDDEN");
+            default -> answer.expect(cell.status());
+        }
+        if (cell.status() >= 400) {
+            assertThat(rows.of(team.owner().shopId())).isEqualTo(before);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"OWNER", "MECHANIC", "READ_ONLY"})
+    void keepsThePlatformAreaClosedToEveryRole(String role) {
+        for (String path : List.of("/admin", "/admin/shops", "/admin/shops/" + UUID.randomUUID())) {
+            for (String method : List.of("GET", "POST", "PUT", "DELETE")) {
+                api.call(method, path).as(team.withRole(role)).send().expectError(403, "FORBIDDEN");
+            }
+        }
+    }
+
+    @Test
+    void hasALineForEveryEndpoint() {
+        assertThat(cells().map(Cell::endpoint).distinct()).containsExactlyInAnyOrderElementsOf(endpoints.names());
+    }
+
+    private static Stream<Cell> cells() {
+        return TABLE.lines().flatMap(line -> {
+            String[] parts = line.split(" *\\| ");
+            String[] statuses = parts[1].split(" ");
+            return Stream.of(0, 1, 2, 3).map(i -> new Cell(parts[0], CALLERS.get(i), Integer.parseInt(statuses[i])));
+        });
+    }
+
+    private static boolean isRefresh(Cell cell) {
+        return cell.endpoint().endsWith("/refresh");
+    }
+
+    /** Creates what the request aims at first, so that it would work if the role allowed it. */
+    private Call validRequest(Cell cell) {
+        boolean anonymous = cell.caller().equals("ANONYMOUS");
+        Session caller = anonymous ? team.owner() : team.withRole(cell.caller());
+        Call request = switch (cell.endpoint()) {
+            case "POST /auth/register" -> api.post("/auth/register").json(registration(newEmail()));
+            case "GET /auth/csrf" -> api.get("/auth/csrf");
+            case "POST /auth/login" -> api.post("/auth/login").json(signIn(caller.email(), caller.password()));
+            case "POST /auth/mobile/login" ->
+                api.post("/auth/mobile/login").json(signIn(caller.email(), caller.password()));
+            case "POST /auth/refresh", "POST /auth/logout" -> withCsrf(cell, anonymous ? null : caller);
+            case "POST /auth/mobile/refresh", "POST /auth/mobile/logout" ->
+                api.post(pathOf(cell)).json(refresh(anonymous ? "unknown" : phoneOf(caller)));
+            case "GET /users/me", "GET /users", "GET /shop", "GET /vehicles", "GET /service-records" ->
+                api.get(pathOf(cell));
+            case "PUT /users/me/password" ->
+                api.put("/users/me/password").json(passwordChange(caller.password(), caller.password()));
+            case "POST /users" -> api.post("/users").json(newColleague(newEmail()));
+            case "GET /users/{id}" -> api.get("/users/" + team.mechanic().userId());
+            case "PUT /users/{id}" -> api.put("/users/" + addColleague()).json(colleagueChange(0));
+            case "DELETE /users/{id}" -> api.delete("/users/" + addColleague());
+            case "PUT /shop" -> api.put("/shop").json(shopChange(versionOfTheShop()));
+            case "POST /vehicles" -> api.post("/vehicles").json(newVehicle());
+            case "GET /vehicles/{id}" -> api.get("/vehicles/" + addVehicle());
+            case "PUT /vehicles/{id}" -> api.put("/vehicles/" + addVehicle()).json(vehicleChange(0));
+            case "DELETE /vehicles/{id}" -> api.delete("/vehicles/" + addVehicle());
+            case "POST /service-records" -> api.post("/service-records").json(newWork(addVehicle(), caller.userId()));
+            case "GET /service-records/{id}" -> api.get("/service-records/" + addWork());
+            case "PUT /service-records/{id}" ->
+                api.put("/service-records/" + addWork())
+                        .json(workChange(team.owner().userId(), 0));
+            case "DELETE /service-records/{id}" -> api.delete("/service-records/" + addWork());
+            default -> throw new AssertionError("No request for " + cell.endpoint());
+        };
+        return anonymous ? request : request.as(caller);
+    }
+
+    private static String pathOf(Cell cell) {
+        return cell.endpoint().substring(cell.endpoint().indexOf(' ') + 1);
+    }
+
+    /** With a session of its own, because refreshing and signing out use it up. */
+    private Call withCsrf(Cell cell, Session caller) {
+        Call request = api.post(pathOf(cell)).cookie("XSRF-TOKEN", CSRF).header("X-XSRF-TOKEN", CSRF);
+        return caller == null
+                ? request
+                : request.cookie(
+                        "refresh_token",
+                        shops.signIn(caller.email(), caller.password()).refreshToken());
+    }
+
+    private String phoneOf(Session caller) {
+        return shops.signInOnMobile(caller.email(), caller.password()).refreshToken();
+    }
+
+    private UUID addColleague() {
+        return api.post("/users")
+                .as(team.owner())
+                .json(newColleague(newEmail()))
+                .send()
+                .expect(201)
+                .id();
+    }
+
+    private UUID addVehicle() {
+        return shops.addVehicle(team.owner());
+    }
+
+    private UUID addWork() {
+        return shops.addWork(team.owner(), addVehicle());
+    }
+
+    private int versionOfTheShop() {
+        return api.get("/shop")
+                .as(team.owner())
+                .send()
+                .expect(200)
+                .json()
+                .get("version")
+                .intValue();
+    }
+
+    private static String newEmail() {
+        return "coleg-" + UUID.randomUUID() + "@shop.test";
+    }
+}
