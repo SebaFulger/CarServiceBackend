@@ -62,7 +62,9 @@ paths:
       tags: [auth]
       operationId: issueCsrfToken
       summary: Set the readable XSRF-TOKEN cookie
-      description: Web only. Needed before the first refresh or logout when the cookie is missing.
+      description: |
+        Web only. Needed before the first refresh or logout when the cookie is missing.
+        The cookie has `Path=/`, so that a page can read it.
       security: []
       responses:
         "204": { description: Cookie set }

@@ -230,7 +230,7 @@ class AuthIT {
         ApiResponse response = api.get("/auth/csrf").send().expect(204);
 
         assertThat(response.setCookie("XSRF-TOKEN").orElseThrow())
-                .contains("Path=/", "Secure", "SameSite=Strict")
+                .contains("Path=/;", "Secure", "SameSite=Strict")
                 .doesNotContain("HttpOnly");
     }
 
