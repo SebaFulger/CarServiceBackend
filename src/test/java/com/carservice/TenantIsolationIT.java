@@ -1,0 +1,357 @@
+package com.carservice;
+
+import static com.carservice.support.Bodies.colleagueChange;
+import static com.carservice.support.Bodies.newColleague;
+import static com.carservice.support.Bodies.newVehicle;
+import static com.carservice.support.Bodies.newWork;
+import static com.carservice.support.Bodies.passwordChange;
+import static com.carservice.support.Bodies.refresh;
+import static com.carservice.support.Bodies.shopChange;
+import static com.carservice.support.Bodies.vehicleChange;
+import static com.carservice.support.Bodies.with;
+import static com.carservice.support.Bodies.workChange;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+
+import com.carservice.support.ApiClient;
+import com.carservice.support.ApiClient.Call;
+import com.carservice.support.ApiResponse;
+import com.carservice.support.IntegrationTest;
+import com.carservice.support.RegisteredEndpoints;
+import com.carservice.support.Session;
+import com.carservice.support.ShopRows;
+import com.carservice.support.TestShops;
+import com.carservice.tenancy.Role;
+import com.carservice.user.User;
+import com.carservice.user.UserRepository;
+import com.carservice.vehicle.VehicleRepository;
+import java.nio.ByteBuffer;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.SortedMap;
+import java.util.SortedSet;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.regex.MatchResult;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.TestInstance.Lifecycle;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
+
+/**
+ * Works in one shop with everything another shop has: its ids, its plate, the names of its customers. The answer has
+ * to be the one for something that does not exist, and no row of the other shop may change. An endpoint without a
+ * case, or an id it accepts without one, fails the build.
+ */
+@IntegrationTest
+@TestInstance(Lifecycle.PER_CLASS)
+class TenantIsolationIT {
+
+    private static final String CSRF = "3f0c4a52-8c0e-4d1a-9d2f-6b1f5f6a7c11";
+    private static final Pattern ID = Pattern.compile("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
+
+    /** Endpoints that take nothing a shop owns, and why that is enough. */
+    private static final Map<String, String> NOTHING_TO_BORROW = Map.of(
+            "GET /auth/csrf", "sets a random cookie and reads no data",
+            "POST /auth/register", "always creates a shop of its own",
+            "POST /auth/login", "the shop follows from the account whose password is proven",
+            "POST /auth/mobile/login", "the shop follows from the account whose password is proven");
+
+    /** What a request can borrow from a shop. */
+    private record Belongings(
+            UUID shop, UUID user, UUID vehicle, UUID work, String plate, String vin, String customer) {}
+
+    /** @param id the input that holds an id of the other shop, or null if it is something else of theirs */
+    private record Borrowing(String endpoint, String id, String answer, Function<Belongings, Call> request) {
+
+        @Override
+        public String toString() {
+            return endpoint + (id == null ? "" : ", their " + id);
+        }
+    }
+
+    /** A request that has to work, and only on the caller's own data. */
+    private record Own(String endpoint, int status, Function<Mine, Call> request) {
+
+        @Override
+        public String toString() {
+            return endpoint;
+        }
+    }
+
+    private record Mine(Session owner, UUID vehicle, UUID work) {}
+
+    @Autowired
+    private ApiClient api;
+
+    @Autowired
+    private TestShops shops;
+
+    @Autowired
+    private ShopRows rows;
+
+    @Autowired
+    private RegisteredEndpoints endpoints;
+
+    @Autowired
+    private VehicleRepository vehicles;
+
+    @Autowired
+    private UserRepository users;
+
+    private final Belongings nobodys = new Belongings(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            "B99NIM",
+            "WVWZZZ1KZAW000999",
+            "Nimeni");
+
+    private Belongings theirs;
+    private Mine mine;
+    private Session myPhone;
+
+    @BeforeAll
+    void openTwoShops() {
+        Session stranger = shops.registerOwner();
+        Session theirMechanic = shops.addColleague(stranger, "MECHANIC");
+        Map<String, Object> car = with(newVehicle(), "customerName", "Străinescu Pavel");
+        UUID vehicle =
+                api.post("/vehicles").as(stranger).json(car).send().expect(201).id();
+        theirs = new Belongings(
+                stranger.shopId(),
+                theirMechanic.userId(),
+                vehicle,
+                shops.addWork(theirMechanic, vehicle),
+                car.get("licensePlate").toString().replace(" ", ""),
+                car.get("vin").toString(),
+                "Pavel");
+        mine = openShop();
+        myPhone = shops.signInOnMobile(mine.owner().email(), mine.owner().password());
+    }
+
+    /** Work first and people last: if a deletion ever gets through, it must not hide what the next cases look for. */
+    private List<Borrowing> borrowings() {
+        return List.of(
+                new Borrowing(
+                        "GET /service-records/{id}",
+                        "id",
+                        "SERVICE_RECORD_NOT_FOUND",
+                        their -> api.get("/service-records/" + their.work())),
+                new Borrowing(
+                        "PUT /service-records/{id}",
+                        "id",
+                        "SERVICE_RECORD_NOT_FOUND",
+                        their -> api.put("/service-records/" + their.work())
+                                .json(workChange(mine.owner().userId(), 0))),
+                new Borrowing(
+                        "PUT /service-records/{id}",
+                        "mechanicId",
+                        "USER_NOT_FOUND",
+                        their -> api.put("/service-records/" + mine.work()).json(workChange(their.user(), 0))),
+                new Borrowing(
+                        "DELETE /service-records/{id}",
+                        "id",
+                        "SERVICE_RECORD_NOT_FOUND",
+                        their -> api.delete("/service-records/" + their.work())),
+                new Borrowing(
+                        "POST /service-records",
+                        "vehicleId",
+                        "VEHICLE_NOT_FOUND",
+                        their -> api.post("/service-records")
+                                .json(newWork(their.vehicle(), mine.owner().userId()))),
+                new Borrowing(
+                        "POST /service-records",
+                        "mechanicId",
+                        "USER_NOT_FOUND",
+                        their -> api.post("/service-records").json(newWork(mine.vehicle(), their.user()))),
+                new Borrowing(
+                        "GET /service-records",
+                        "vehicleId",
+                        "empty page",
+                        their -> api.get("/service-records?vehicleId=" + their.vehicle())),
+                new Borrowing(
+                        "GET /service-records",
+                        "mechanicId",
+                        "empty page",
+                        their -> api.get("/service-records?mechanicId=" + their.user())),
+                new Borrowing(
+                        "GET /service-records",
+                        null,
+                        "empty page",
+                        their -> api.get("/service-records?q=" + their.customer())),
+                new Borrowing(
+                        "GET /vehicles/{id}",
+                        "id",
+                        "VEHICLE_NOT_FOUND",
+                        their -> api.get("/vehicles/" + their.vehicle())),
+                new Borrowing(
+                        "PUT /vehicles/{id}",
+                        "id",
+                        "VEHICLE_NOT_FOUND",
+                        their -> api.put("/vehicles/" + their.vehicle()).json(vehicleChange(0))),
+                new Borrowing(
+                        "DELETE /vehicles/{id}",
+                        "id",
+                        "VEHICLE_NOT_FOUND",
+                        their -> api.delete("/vehicles/" + their.vehicle())),
+                new Borrowing("GET /vehicles", null, "empty page", their -> api.get("/vehicles?q=" + their.customer())),
+                new Borrowing("GET /vehicles", null, "empty page", their -> api.get("/vehicles?q=" + their.plate())),
+                new Borrowing("GET /users/{id}", "id", "USER_NOT_FOUND", their -> api.get("/users/" + their.user())),
+                new Borrowing(
+                        "PUT /users/{id}",
+                        "id",
+                        "USER_NOT_FOUND",
+                        their -> api.put("/users/" + their.user()).json(colleagueChange(0))),
+                new Borrowing(
+                        "DELETE /users/{id}", "id", "USER_NOT_FOUND", their -> api.delete("/users/" + their.user())),
+                new Borrowing(
+                        "POST /auth/refresh",
+                        null,
+                        "SESSION_ENDED",
+                        their -> withCookie(api.post("/auth/refresh"), movedTo(their.shop(), mine.owner()))),
+                new Borrowing(
+                        "POST /auth/logout",
+                        null,
+                        "nothing",
+                        their -> withCookie(api.post("/auth/logout"), movedTo(their.shop(), mine.owner()))),
+                new Borrowing(
+                        "POST /auth/mobile/refresh",
+                        null,
+                        "SESSION_ENDED",
+                        their -> api.post("/auth/mobile/refresh").json(refresh(movedTo(their.shop(), myPhone)))),
+                new Borrowing(
+                        "POST /auth/mobile/logout",
+                        null,
+                        "nothing",
+                        their -> api.post("/auth/mobile/logout").json(refresh(movedTo(their.shop(), myPhone)))));
+    }
+
+    @ParameterizedTest
+    @MethodSource("borrowings")
+    void answersAsIfItDidNotExist(Borrowing borrowing) {
+        List<String> before = allRows();
+
+        ApiResponse answer = send(borrowing, theirs);
+
+        switch (borrowing.answer()) {
+            case "nothing" -> answer.expect(204);
+            case "empty page" -> assertThat(answer.expect(200).text()).contains("\"items\":[]", "\"totalItems\":0");
+            case "SESSION_ENDED" -> answer.expectError(401, "SESSION_ENDED");
+            default -> answer.expectError(404, borrowing.answer());
+        }
+        assertThat(answer.textWithoutRequestId())
+                .isEqualTo(send(borrowing, nobodys).textWithoutRequestId());
+        assertThat(allRows()).isEqualTo(before);
+    }
+
+    private List<Own> own() {
+        return List.of(
+                new Own("GET /users/me", 200, me -> api.get("/users/me")),
+                new Own(
+                        "PUT /users/me/password",
+                        204,
+                        me -> api.put("/users/me/password")
+                                .json(passwordChange(me.owner().password(), "alta-cheie-dinamometrica"))),
+                new Own("GET /users", 200, me -> api.get("/users")),
+                new Own(
+                        "POST /users",
+                        201,
+                        me -> api.post("/users").json(newColleague("coleg-" + UUID.randomUUID() + "@shop.test"))),
+                new Own("GET /shop", 200, me -> api.get("/shop")),
+                new Own("PUT /shop", 200, me -> api.put("/shop").json(shopChange(0))),
+                new Own("GET /vehicles", 200, me -> api.get("/vehicles")),
+                // A plate or VIN of another shop is free here.
+                new Own("POST /vehicles", 201, me -> api.post("/vehicles").json(theirCar(newVehicle()))),
+                new Own(
+                        "PUT /vehicles/{id}",
+                        200,
+                        me -> api.put("/vehicles/" + me.vehicle()).json(theirCar(vehicleChange(0)))),
+                new Own("GET /service-records", 200, me -> api.get("/service-records")));
+    }
+
+    @ParameterizedTest
+    @MethodSource("own")
+    void showsAndChangesOnlyTheShopOfTheSession(Own request) {
+        Mine me = openShop();
+        List<String> before = rows.of(theirs.shop());
+
+        ApiResponse answer = request.request().apply(me).as(me.owner()).send().expect(request.status());
+
+        String myRows = String.join("\n", rows.of(me.owner().shopId()));
+        assertThat(ID.matcher(answer.text()).results().map(MatchResult::group)).allMatch(myRows::contains);
+        if (answer.text().contains("totalItems")) {
+            assertThat(answer.json().get("totalItems").longValue()).isEqualTo(1);
+        }
+        assertThat(rows.of(theirs.shop())).isEqualTo(before);
+    }
+
+    /** This thread has neither a session nor a scope, like work handed to another thread or a job that forgot it. */
+    @Test
+    void findsAndStoresNothingWithoutAShop() {
+        var someone = new User("nimeni-" + UUID.randomUUID() + "@shop.test", "Nimeni", "hash", Role.OWNER);
+
+        assertThat(vehicles.findById(theirs.vehicle())).isEmpty();
+        assertThatExceptionOfType(DataIntegrityViolationException.class)
+                .isThrownBy(() -> users.save(someone))
+                .withMessageContaining("fk_users_shop");
+    }
+
+    @Test
+    void hasACaseForEveryEndpointAndEveryIdItAccepts() {
+        SortedMap<String, SortedSet<String>> covered = new TreeMap<>();
+        Stream.concat(NOTHING_TO_BORROW.keySet().stream(), own().stream().map(Own::endpoint))
+                .forEach(endpoint -> covered.put(endpoint, new TreeSet<>()));
+        for (Borrowing borrowing : borrowings()) {
+            SortedSet<String> ids = covered.computeIfAbsent(borrowing.endpoint(), endpoint -> new TreeSet<>());
+            if (borrowing.id() != null) {
+                ids.add(borrowing.id());
+            }
+        }
+
+        assertThat(covered).isEqualTo(endpoints.ids());
+    }
+
+    private ApiResponse send(Borrowing borrowing, Belongings from) {
+        return borrowing.request().apply(from).as(mine.owner()).send();
+    }
+
+    private List<String> allRows() {
+        return Stream.concat(
+                        rows.of(theirs.shop()).stream(), rows.of(mine.owner().shopId()).stream())
+                .toList();
+    }
+
+    private Mine openShop() {
+        Session owner = shops.registerOwner();
+        UUID vehicle = shops.addVehicle(owner);
+        return new Mine(owner, vehicle, shops.addWork(owner, vehicle));
+    }
+
+    private Map<String, Object> theirCar(Map<String, Object> body) {
+        return with(with(body, "licensePlate", theirs.plate()), "vin", theirs.vin());
+    }
+
+    /** The first 16 bytes of a refresh token name the shop it is looked up in. */
+    private static String movedTo(UUID shop, Session session) {
+        ByteBuffer token = ByteBuffer.wrap(Base64.getUrlDecoder().decode(session.refreshToken()));
+        token.putLong(shop.getMostSignificantBits()).putLong(shop.getLeastSignificantBits());
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(token.array());
+    }
+
+    private static Call withCookie(Call call, String refreshToken) {
+        return call.cookie("refresh_token", refreshToken)
+                .cookie("XSRF-TOKEN", CSRF)
+                .header("X-XSRF-TOKEN", CSRF);
+    }
+}

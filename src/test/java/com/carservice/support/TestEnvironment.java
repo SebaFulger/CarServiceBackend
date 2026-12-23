@@ -1,11 +1,14 @@
 package com.carservice.support;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.env.Environment;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistrar;
+import org.springframework.web.servlet.mvc.method.RequestMappingInfoHandlerMapping;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @TestConfiguration(proxyBeanMethods = false)
@@ -41,5 +44,15 @@ class TestEnvironment {
     @Bean
     TestShops testShops(ApiClient api) {
         return new TestShops(api);
+    }
+
+    @Bean
+    ShopRows shopRows(JdbcClient jdbc) {
+        return new ShopRows(jdbc);
+    }
+
+    @Bean
+    RegisteredEndpoints registeredEndpoints(ObjectProvider<RequestMappingInfoHandlerMapping> mappings) {
+        return new RegisteredEndpoints(mappings.stream().toList());
     }
 }

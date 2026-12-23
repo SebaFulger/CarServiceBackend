@@ -1,0 +1,114 @@
+package com.carservice.support;
+
+import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/** A valid body for every request that has one, optional fields included. A test changes only what it is about. */
+public final class Bodies {
+
+    private static final AtomicInteger CARS = new AtomicInteger();
+
+    private Bodies() {}
+
+    public static Map<String, Object> registration(String email) {
+        return new HashMap<>(Map.of(
+                "shopName",
+                "Atelier Nord",
+                "fullName",
+                "Ștefan Moldovan",
+                "email",
+                email,
+                "password",
+                TestShops.PASSWORD));
+    }
+
+    public static Map<String, Object> signIn(String email, String password) {
+        return new HashMap<>(Map.of("email", email, "password", password));
+    }
+
+    public static Map<String, Object> refresh(String refreshToken) {
+        return new HashMap<>(Map.of("refreshToken", refreshToken));
+    }
+
+    public static Map<String, Object> passwordChange(String current, String next) {
+        return new HashMap<>(Map.of("currentPassword", current, "newPassword", next));
+    }
+
+    public static Map<String, Object> newColleague(String email) {
+        return new HashMap<>(
+                Map.of("fullName", "Ioana Rusu", "email", email, "role", "MECHANIC", "password", TestShops.PASSWORD));
+    }
+
+    public static Map<String, Object> colleagueChange(int version) {
+        return new HashMap<>(
+                Map.of("fullName", "Ioana Rusu-Pop", "role", "MECHANIC", "active", true, "version", version));
+    }
+
+    public static Map<String, Object> shopChange(int version) {
+        return new HashMap<>(Map.of(
+                "name", "Atelier Nord Plus",
+                "taxId", "RO12345678",
+                "phone", "0700 000 100",
+                "address", "Strada Fabricii 12",
+                "city", "Cluj-Napoca",
+                "version", version));
+    }
+
+    /** With a plate and a VIN that no other body has. */
+    public static Map<String, Object> newVehicle() {
+        int number = CARS.incrementAndGet();
+        return new HashMap<>(Map.of(
+                "licensePlate", "CJ " + number + " TST",
+                "vin", "UU1KSD0A658%06d".formatted(number),
+                "brand", "Dacia",
+                "model", "Logan",
+                "year", 2018,
+                "customerName", "Ana Pop",
+                "customerPhone", "0700 000 102"));
+    }
+
+    public static Map<String, Object> vehicleChange(int version) {
+        return with(newVehicle(), "version", version);
+    }
+
+    public static Map<String, Object> newWork(UUID vehicle, UUID mechanic) {
+        return new HashMap<>(Map.of(
+                "vehicleId",
+                vehicle,
+                "mechanicId",
+                mechanic,
+                "serviceDate",
+                "2026-01-15",
+                "mileageKm",
+                125_000,
+                "description",
+                "Înlocuit distribuția",
+                "total",
+                new BigDecimal("1980.50")));
+    }
+
+    public static Map<String, Object> workChange(UUID mechanic, int version) {
+        return new HashMap<>(Map.of(
+                "mechanicId",
+                mechanic,
+                "serviceDate",
+                "2026-01-16",
+                "mileageKm",
+                125_010,
+                "description",
+                "Înlocuit distribuția și pompa de apă",
+                "total",
+                new BigDecimal("2230.00"),
+                "version",
+                version));
+    }
+
+    public static Map<String, Object> with(Map<String, Object> body, String field, Object value) {
+        Map<String, Object> changed = new HashMap<>(body);
+        changed.put(field, value);
+        return changed;
+    }
+}

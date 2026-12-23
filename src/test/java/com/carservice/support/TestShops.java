@@ -49,6 +49,25 @@ public final class TestShops {
         return signIn(email, PASSWORD);
     }
 
+    public UUID addVehicle(Session caller) {
+        return api.post("/vehicles")
+                .as(caller)
+                .json(Bodies.newVehicle())
+                .send()
+                .expect(201)
+                .id();
+    }
+
+    /** Done by the caller. */
+    public UUID addWork(Session caller, UUID vehicle) {
+        return api.post("/service-records")
+                .as(caller)
+                .json(Bodies.newWork(vehicle, caller.userId()))
+                .send()
+                .expect(201)
+                .id();
+    }
+
     public Session signIn(String email, String password) {
         ApiResponse response = api.post("/auth/login")
                 .json(Map.of("email", email, "password", password))
