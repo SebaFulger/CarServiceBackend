@@ -1,5 +1,6 @@
 package com.carservice.support;
 
+import javax.sql.DataSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -49,6 +50,11 @@ class TestEnvironment {
     @Bean
     ShopRows shopRows(JdbcClient jdbc) {
         return new ShopRows(jdbc);
+    }
+
+    @Bean
+    RowQueue rowQueue(DataSource dataSource) {
+        return new RowQueue(dataSource);
     }
 
     @Bean

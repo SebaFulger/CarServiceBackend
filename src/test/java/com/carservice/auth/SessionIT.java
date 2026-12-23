@@ -1,0 +1,260 @@
+package com.carservice.auth;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.carservice.support.ApiClient;
+import com.carservice.support.ApiResponse;
+import com.carservice.support.Bodies;
+import com.carservice.support.IntegrationTest;
+import com.carservice.support.RowQueue;
+import com.carservice.support.Session;
+import com.carservice.support.ShopRows;
+import com.carservice.support.TestClock;
+import com.carservice.support.TestShops;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Supplier;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+/**
+ * What the database keeps of a session, and what happens when two requests meet at one. All through the phone's
+ * endpoints, because {@link AuthIT} takes the web's.
+ */
+@IntegrationTest
+class SessionIT {
+
+    private static final String NEW_PASSWORD = "alta-cheie-dinamometrica";
+
+    @Autowired
+    private ApiClient api;
+
+    @Autowired
+    private TestShops shops;
+
+    @Autowired
+    private TestClock clock;
+
+    @Autowired
+    private RowQueue queue;
+
+    @Autowired
+    private ShopRows rows;
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    private Session owner;
+    private Session mechanic;
+    private Session phone;
+
+    @BeforeEach
+    void signInOnThePhone() {
+        owner = shops.registerOwner();
+        mechanic = shops.addColleague(owner, "MECHANIC");
+        phone = shops.signInOnMobile(mechanic.email(), mechanic.password());
+    }
+
+    @AfterEach
+    void resetClock() {
+        clock.reset();
+    }
+
+    @Test
+    void endsTheSessionForGoodWhenAnOldTokenComesBack() {
+        ApiResponse renewed = refresh(phone.refreshToken()).expect(200);
+        clock.advance(Duration.ofSeconds(31));
+
+        refresh(phone.refreshToken()).expectError(401, "SESSION_ENDED");
+
+        assertThat(openPhoneSessions()).isEmpty();
+        refresh(tokenIn(renewed)).expectError(401, "SESSION_ENDED");
+        assertNoAccess(renewed);
+    }
+
+    @Test
+    void countsTheTimeForARetryFromTheFirstUse() {
+        refresh(phone.refreshToken()).expect(200);
+        clock.advance(Duration.ofSeconds(20));
+        refresh(phone.refreshToken()).expect(200);
+        clock.advance(Duration.ofSeconds(11));
+
+        refresh(phone.refreshToken()).expectError(401, "SESSION_ENDED");
+
+        assertThat(openPhoneSessions()).isEmpty();
+    }
+
+    @Test
+    void endsTheSessionWhenATokenFromTwoRefreshesAgoComesBackAtOnce() {
+        ApiResponse second = refresh(phone.refreshToken()).expect(200);
+        ApiResponse third = refresh(tokenIn(second)).expect(200);
+
+        refresh(phone.refreshToken()).expectError(401, "SESSION_ENDED");
+
+        assertThat(openPhoneSessions()).isEmpty();
+        assertNoAccess(third);
+    }
+
+    @Test
+    void leavesOnlyTheLastOfManyRefreshesUsable() {
+        List<ApiResponse> answers = atTheSession(
+                Collections.nCopies(6, () -> refresh(phone.refreshToken()).expect(200)));
+
+        assertThat(answers).extracting(SessionIT::tokenIn).doesNotHaveDuplicates();
+        assertThat(jdbc.sql("""
+                        SELECT count(*) FROM refresh_tokens
+                        WHERE session_id = ? AND used_at IS NULL AND retired_at IS NULL""").param(phoneSession()).query(Long.class).single())
+                .isEqualTo(1);
+        refresh(tokenIn(answers.getLast())).expect(200);
+        refresh(tokenIn(answers.getFirst())).expectError(401, "SESSION_ENDED");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void staysSignedOutWhenARefreshMeetsTheSignOut(boolean refreshFirst) {
+        Supplier<ApiResponse> refresh = () -> refresh(phone.refreshToken());
+        Supplier<ApiResponse> signOut = () -> signOut().expect(204);
+
+        List<ApiResponse> answers = atTheSession(refreshFirst ? List.of(refresh, signOut) : List.of(signOut, refresh));
+
+        assertThat(openPhoneSessions()).isEmpty();
+        if (refreshFirst) {
+            assertNoAccess(answers.getFirst().expect(200));
+        } else {
+            answers.getLast().expectError(401, "SESSION_ENDED");
+        }
+        signOut().expect(204);
+    }
+
+    /** The password is checked before the row is locked, so both orders have to end without a way in. */
+    @ParameterizedTest
+    @CsvSource({
+        "a new password, 401, INVALID_CREDENTIALS",
+        "deactivation,   403, ACCOUNT_DISABLED",
+        "removal,        401, INVALID_CREDENTIALS"
+    })
+    void leavesNoSessionWhenSomeoneSignsInWhileTheirAccessEnds(String end, int status, String code) {
+        Supplier<ApiResponse> signIn = () -> api.post("/auth/mobile/login")
+                .json(Bodies.signIn(mechanic.email(), mechanic.password()))
+                .send();
+        Supplier<ApiResponse> loseAccess = () -> endAccess(end);
+
+        List<ApiResponse> tooLate = queue.at("users", mechanic.userId(), List.of(loseAccess, signIn));
+
+        tooLate.getLast().expectError(status, code);
+        assertThat(openPhoneSessions()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a new password", "deactivation", "removal"})
+    void endsTheSessionOfSomeoneWhoSignedInJustBeforeTheirAccessEnded(String end) {
+        Supplier<ApiResponse> signIn = () -> api.post("/auth/mobile/login")
+                .json(Bodies.signIn(mechanic.email(), mechanic.password()))
+                .send();
+        Supplier<ApiResponse> loseAccess = () -> endAccess(end);
+
+        List<ApiResponse> inTime = queue.at("users", mechanic.userId(), List.of(signIn, loseAccess));
+
+        assertThat(openPhoneSessions()).isEmpty();
+        assertNoAccess(inTime.getFirst().expect(200));
+    }
+
+    @Test
+    void changesNothingWhenTheShopIsSuspended() {
+        setStatusOfShop("SUSPENDED");
+        List<String> before = rows.of(owner.shopId());
+
+        refresh(phone.refreshToken()).expectError(401, "SESSION_ENDED");
+
+        assertThat(rows.of(owner.shopId())).isEqualTo(before);
+        setStatusOfShop("ACTIVE");
+        refresh(phone.refreshToken()).expect(200);
+    }
+
+    /** The first part of a refresh token names the shop, and anyone can change it. */
+    @Test
+    void doesNotFindATokenInAnotherShop() {
+        Session stranger = shops.registerOwner();
+        byte[] theirs = Base64.getUrlDecoder().decode(stranger.refreshToken());
+        byte[] mine = Base64.getUrlDecoder().decode(phone.refreshToken());
+        System.arraycopy(theirs, 0, mine, 0, 16);
+        List<String> before = rows.of(owner.shopId());
+
+        refresh(Base64.getUrlEncoder().withoutPadding().encodeToString(mine)).expectError(401, "SESSION_ENDED");
+
+        assertThat(rows.of(owner.shopId())).isEqualTo(before);
+    }
+
+    private ApiResponse endAccess(String how) {
+        return switch (how) {
+            case "a new password" ->
+                api.put("/users/me/password")
+                        .as(mechanic)
+                        .json(Bodies.passwordChange(mechanic.password(), NEW_PASSWORD))
+                        .send()
+                        .expect(204);
+            case "deactivation" ->
+                api.put("/users/" + mechanic.userId())
+                        .as(owner)
+                        .json(Bodies.with(Bodies.colleagueChange(0), "active", false))
+                        .send()
+                        .expect(200);
+            case "removal" ->
+                api.delete("/users/" + mechanic.userId()).as(owner).send().expect(204);
+            default -> throw new IllegalArgumentException(how);
+        };
+    }
+
+    private List<ApiResponse> atTheSession(List<Supplier<ApiResponse>> requests) {
+        return queue.at("user_sessions", phoneSession(), requests);
+    }
+
+    private UUID phoneSession() {
+        return openPhoneSessions().getFirst();
+    }
+
+    private List<UUID> openPhoneSessions() {
+        return jdbc.sql("SELECT id FROM user_sessions WHERE user_id = ? AND client = 'MOBILE' AND revoked_at IS NULL")
+                .param(mechanic.userId())
+                .query(UUID.class)
+                .list();
+    }
+
+    private void setStatusOfShop(String status) {
+        jdbc.sql("UPDATE shops SET status = ? WHERE id = ?")
+                .params(status, owner.shopId())
+                .update();
+    }
+
+    private ApiResponse refresh(String token) {
+        return api.post("/auth/mobile/refresh").json(Bodies.refresh(token)).send();
+    }
+
+    private ApiResponse signOut() {
+        return api.post("/auth/mobile/logout")
+                .json(Bodies.refresh(phone.refreshToken()))
+                .send();
+    }
+
+    private void assertNoAccess(ApiResponse signedIn) {
+        api.get("/shop")
+                .header(
+                        "Authorization",
+                        "Bearer " + signedIn.json().get("accessToken").stringValue())
+                .send()
+                .expectError(401, "UNAUTHENTICATED");
+    }
+
+    private static String tokenIn(ApiResponse answer) {
+        return answer.json().get("refreshToken").stringValue();
+    }
+}

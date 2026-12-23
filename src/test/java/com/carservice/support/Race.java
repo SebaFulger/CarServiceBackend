@@ -37,7 +37,7 @@ public final class Race {
         }
     }
 
-    private static ApiResponse answer(Future<ApiResponse> future) {
+    static ApiResponse answer(Future<ApiResponse> future) {
         try {
             return future.get();
         } catch (ExecutionException e) {
