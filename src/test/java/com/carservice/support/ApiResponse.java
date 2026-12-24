@@ -11,12 +11,15 @@ import java.util.stream.StreamSupport;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-public record ApiResponse(int status, HttpHeaders headers, String text) {
+/** @param request the method and path it answers, for the message of a failure */
+public record ApiResponse(String request, int status, HttpHeaders headers, String text) {
 
     private static final JsonMapper JSON = new JsonMapper();
 
     static ApiResponse of(HttpResponse<String> response) {
-        return new ApiResponse(response.statusCode(), response.headers(), response.body());
+        String request =
+                response.request().method() + " " + response.request().uri().getPath();
+        return new ApiResponse(request, response.statusCode(), response.headers(), response.body());
     }
 
     public JsonNode json() {
@@ -57,7 +60,7 @@ public record ApiResponse(int status, HttpHeaders headers, String text) {
     }
 
     public ApiResponse expect(int expectedStatus) {
-        assertThat(status).as(text).isEqualTo(expectedStatus);
+        assertThat(status).as("%s gave %s", request, text).isEqualTo(expectedStatus);
         return this;
     }
 
@@ -67,13 +70,13 @@ public record ApiResponse(int status, HttpHeaders headers, String text) {
      * @param fieldErrors each as "field CODE", in alphabetical order of the fields
      */
     public ApiResponse expectError(int expectedStatus, String code, String... fieldErrors) {
-        assertThat(status).as(text).isEqualTo(expectedStatus);
+        expect(expectedStatus);
         assertThat(header("Content-Type")).isEqualTo("application/json");
         JsonNode body = json();
         assertThat(body.propertyNames())
                 .containsExactlyInAnyOrder("status", "code", "message", "fieldErrors", "requestId");
         assertThat(body.get("status").intValue()).isEqualTo(expectedStatus);
-        assertThat(body.get("code").stringValue()).isEqualTo(code);
+        assertThat(body.get("code").stringValue()).as(request).isEqualTo(code);
         assertThat(body.get("message").stringValue()).isNotBlank();
         assertThat(body.get("requestId").stringValue()).isNotBlank().isEqualTo(header("X-Request-Id"));
         assertThat(fieldErrorsIn(body)).isEqualTo(List.of(fieldErrors));

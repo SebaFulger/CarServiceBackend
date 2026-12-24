@@ -117,9 +117,6 @@ class ValidationIT {
         ApiResponse answer =
                 call(owner, endpoint, requests.get(endpoint)).json(body).send();
 
-        assertThat(answer.status())
-                .as("%s: %s = %s gave %s", endpoint, field, shown(value), answer.text())
-                .isEqualTo(400);
         if (code.equals("MALFORMED_REQUEST")) {
             answer.expectError(400, code);
         } else {
