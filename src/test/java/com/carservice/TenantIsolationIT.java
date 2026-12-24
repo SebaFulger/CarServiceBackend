@@ -246,7 +246,8 @@ class TenantIsolationIT {
 
         switch (borrowing.answer()) {
             case "nothing" -> answer.expect(204);
-            case "empty page" -> assertThat(answer.expect(200).text()).contains("\"items\":[]", "\"totalItems\":0");
+            case "empty page" ->
+                assertThat(answer.expect(200).text()).as(answer.request()).contains("\"items\":[]", "\"totalItems\":0");
             case "SESSION_ENDED" -> answer.expectError(401, "SESSION_ENDED");
             default -> answer.expectError(404, borrowing.answer());
         }

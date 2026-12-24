@@ -11,14 +11,13 @@ import java.util.stream.StreamSupport;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** @param request the method and path it answers, for the message of a failure */
+/** @param request the method and address it answers, for the message of a failure */
 public record ApiResponse(String request, int status, HttpHeaders headers, String text) {
 
     private static final JsonMapper JSON = new JsonMapper();
 
     static ApiResponse of(HttpResponse<String> response) {
-        String request =
-                response.request().method() + " " + response.request().uri().getPath();
+        String request = response.request().method() + " " + response.request().uri();
         return new ApiResponse(request, response.statusCode(), response.headers(), response.body());
     }
 
