@@ -1,7 +1,6 @@
 package com.carservice.auth;
 
 import com.carservice.common.openapi.Refuses;
-import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.annotation.security.PermitAll;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -43,7 +42,7 @@ class AuthController {
     @PermitAll
     @GetMapping("/csrf")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void issueCsrfToken(@Parameter(hidden = true) CsrfToken token) {
+    void issueCsrfToken(CsrfToken token) {
         // Spring Security sets the cookie the first time the token is read.
         token.getToken();
     }

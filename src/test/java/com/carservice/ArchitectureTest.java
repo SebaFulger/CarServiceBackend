@@ -193,6 +193,19 @@ class ArchitectureTest {
             .orShould()
             .callMethod(System.class, "currentTimeMillis");
 
+    /** The compiler and the tests have springdoc and what it brings. The jar does not, so other code would fail there. */
+    @ArchTest
+    static final ArchRule onlyTheApiDescriptionUsesWhatTheJarLeavesOut = noClasses()
+            .that()
+            .resideOutsideOfPackage("com.carservice.common.openapi")
+            .should()
+            .dependOnClassesThat()
+            .resideInAnyPackage(
+                    "org.springdoc..",
+                    "io.swagger..",
+                    "org.webjars..",
+                    "com.fasterxml.jackson.[core|databind|dataformat|datatype]..");
+
     @ArchTest
     static final ArchRule dependenciesComeThroughTheConstructor = NO_CLASSES_SHOULD_USE_FIELD_INJECTION;
 }
