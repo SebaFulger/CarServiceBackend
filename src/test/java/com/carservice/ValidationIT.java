@@ -109,13 +109,13 @@ class ValidationIT {
     @ParameterizedTest
     @MethodSource("wrongValues")
     void namesTheFieldThatIsWrong(String endpoint, String field, Object value, String code) {
-        Map<String, Object> body = Bodies.with(requests.get(endpoint).body(), field, value);
+        Request valid = requestFor(endpoint);
+        Map<String, Object> body = Bodies.with(valid.body(), field, value);
         if (value == LEFT_OUT) {
             body.remove(field);
         }
 
-        ApiResponse answer =
-                call(owner, endpoint, requests.get(endpoint)).json(body).send();
+        ApiResponse answer = call(owner, endpoint, valid).json(body).send();
 
         if (code.equals("MALFORMED_REQUEST")) {
             answer.expectError(400, code);
@@ -214,16 +214,11 @@ class ValidationIT {
     @ParameterizedTest
     @MethodSource("endpoints")
     void readsNothingButAJsonObject(String endpoint) {
+        Request valid = requestFor(endpoint);
         for (String body : List.of("", "[]", "{")) {
-            call(owner, endpoint, requests.get(endpoint))
-                    .body("application/json", body)
-                    .send()
-                    .expectError(400, "MALFORMED_REQUEST");
+            call(owner, endpoint, valid).body("application/json", body).send().expectError(400, "MALFORMED_REQUEST");
         }
-        call(owner, endpoint, requests.get(endpoint))
-                .body("text/plain", "{}")
-                .send()
-                .expectError(415, "UNSUPPORTED_MEDIA_TYPE");
+        call(owner, endpoint, valid).body("text/plain", "{}").send().expectError(415, "UNSUPPORTED_MEDIA_TYPE");
     }
 
     private static Stream<String> endpoints() {
@@ -442,6 +437,12 @@ class ValidationIT {
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    private Request requestFor(String endpoint) {
+        Request request = requests.get(endpoint);
+        assertThat(request).as("No request for " + endpoint).isNotNull();
+        return request;
     }
 
     private ApiClient.Call call(Session caller, String endpoint, Request request) {
