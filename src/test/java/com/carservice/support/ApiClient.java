@@ -4,17 +4,22 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublisher;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.charset.StandardCharsets;
 import java.util.StringJoiner;
 import java.util.function.IntSupplier;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Talks to the API as a real client does: over HTTP, and with only the headers and cookies the test asks for. */
 public final class ApiClient {
+
+    /** Any value will do, as long as the cookie and the header agree. */
+    public static final String CSRF_TOKEN = "3f0c4a52-8c0e-4d1a-9d2f-6b1f5f6a7c11";
 
     private static final JsonMapper JSON = new JsonMapper();
 
@@ -51,6 +56,11 @@ public final class ApiClient {
         return new Call(method, path);
     }
 
+    /** Text for a query. */
+    public static String encoded(String text) {
+        return URLEncoder.encode(text, StandardCharsets.UTF_8);
+    }
+
     public final class Call {
 
         private final String method;
@@ -75,6 +85,11 @@ public final class ApiClient {
         public Call cookie(String name, String value) {
             cookies.add(name + "=" + value);
             return this;
+        }
+
+        /** The cookie and the header that the web app sends with a refresh and a sign-out. */
+        public Call csrf() {
+            return cookie("XSRF-TOKEN", CSRF_TOKEN).header("X-XSRF-TOKEN", CSRF_TOKEN);
         }
 
         /** Any object Jackson can write, usually a map. */

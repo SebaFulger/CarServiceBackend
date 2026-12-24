@@ -1,6 +1,10 @@
 package com.carservice.support;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,6 +40,15 @@ public final class ApiDescription {
         map(map(document.get("components")).get("securitySchemes"))
                 .forEach((name, scheme) -> addAll("security scheme " + name, map(scheme)));
         map(document.get("paths")).forEach((path, item) -> addPath(path, map(item)));
+    }
+
+    /** The facts of openapi.yaml. */
+    public static SortedMap<String, String> contract() {
+        try {
+            return facts(Files.readString(Path.of("openapi.yaml")));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     /** Reads YAML and, since JSON is a part of it, JSON. */

@@ -1,5 +1,7 @@
 package com.carservice.vehicle;
 
+import static com.carservice.support.ApiClient.encoded;
+import static com.carservice.support.Bodies.with;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carservice.support.ApiClient;
@@ -7,10 +9,7 @@ import com.carservice.support.ApiResponse;
 import com.carservice.support.IntegrationTest;
 import com.carservice.support.Race;
 import com.carservice.support.Session;
-import com.carservice.support.Team;
 import com.carservice.support.TestShops;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,7 +17,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.JsonNode;
@@ -160,7 +158,7 @@ class VehicleIT {
         create(owner, Map.of("licensePlate", "B 7 XYZ", "brand", "Dacia", "model", "Logan"))
                 .expect(201);
 
-        assertThat(plates(owner, "?q=" + encode(text))).containsExactly(plate);
+        assertThat(plates(owner, "?q=" + encoded(text))).containsExactly(plate);
     }
 
     @Test
@@ -168,11 +166,11 @@ class VehicleIT {
         Session owner = shops.registerOwner();
         create(owner, OCTAVIA).expect(201);
 
-        assertThat(plates(owner, "?q=" + encode("octavia logan"))).isEmpty();
-        assertThat(plates(owner, "?q=" + encode("%"))).isEmpty();
-        assertThat(plates(owner, "?q=" + encode("_"))).isEmpty();
-        assertThat(plates(owner, "?q=" + encode("  "))).hasSize(1);
-        assertThat(plates(owner, "?q=" + encode("octa%via"))).hasSize(1);
+        assertThat(plates(owner, "?q=" + encoded("octavia logan"))).isEmpty();
+        assertThat(plates(owner, "?q=" + encoded("%"))).isEmpty();
+        assertThat(plates(owner, "?q=" + encoded("_"))).isEmpty();
+        assertThat(plates(owner, "?q=" + encoded("  "))).hasSize(1);
+        assertThat(plates(owner, "?q=" + encoded("octa%via"))).hasSize(1);
     }
 
     @Test
@@ -229,40 +227,6 @@ class VehicleIT {
         api.get("/vehicles?q=" + "x".repeat(101)).as(owner).send().expectError(400, "VALIDATION_FAILED", "q TOO_LONG");
     }
 
-    @Test
-    void treatsAVehicleOfAnotherShopAsMissing() {
-        Session stranger = shops.registerOwner();
-        UUID theirs = create(stranger, OCTAVIA).expect(201).id();
-        Session owner = shops.registerOwner();
-
-        assertThat(get(owner, theirs).expectError(404, "VEHICLE_NOT_FOUND").textWithoutRequestId())
-                .isEqualTo(get(owner, UUID.randomUUID()).textWithoutRequestId());
-        update(owner, theirs, with(OCTAVIA, "version", 0)).expectError(404, "VEHICLE_NOT_FOUND");
-        delete(owner, theirs).expectError(404, "VEHICLE_NOT_FOUND");
-        assertThat(plates(owner, "?q=octavia")).isEmpty();
-        assertThat(plates(stranger, "?q=octavia")).hasSize(1);
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"MECHANIC", "READ_ONLY"})
-    void leavesDeletingToOwners(String role) {
-        Team team = shops.registerTeam();
-        UUID id = create(team.owner(), OCTAVIA).expect(201).id();
-
-        delete(team.withRole(role), id).expectError(403, "FORBIDDEN");
-        get(team.withRole(role), id).expect(200);
-    }
-
-    @Test
-    void letsAReadOnlyColleagueLookButNotTouch() {
-        Team team = shops.registerTeam();
-        UUID id = create(team.owner(), OCTAVIA).expect(201).id();
-
-        assertThat(plates(team.readOnly(), "")).hasSize(1);
-        create(team.readOnly(), with(OCTAVIA, "licensePlate", "CJ13STF")).expectError(403, "FORBIDDEN");
-        update(team.readOnly(), id, with(OCTAVIA, "version", 0)).expectError(403, "FORBIDDEN");
-    }
-
     private ApiResponse create(Session caller, Map<String, Object> vehicle) {
         return api.post("/vehicles").as(caller).json(vehicle).send();
     }
@@ -288,15 +252,5 @@ class VehicleIT {
         vehicle.put("year", year);
         vehicle.put("customerName", customerName);
         return vehicle;
-    }
-
-    private static Map<String, Object> with(Map<String, Object> vehicle, String field, Object value) {
-        Map<String, Object> changed = new HashMap<>(vehicle);
-        changed.put(field, value);
-        return changed;
-    }
-
-    private static String encode(String text) {
-        return URLEncoder.encode(text, StandardCharsets.UTF_8);
     }
 }

@@ -1,5 +1,6 @@
 package com.carservice;
 
+import static com.carservice.support.Bodies.newEmail;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.params.provider.Arguments.argumentSet;
 
@@ -13,10 +14,7 @@ import com.carservice.support.Session;
 import com.carservice.support.ShopRows;
 import com.carservice.support.TestClock;
 import com.carservice.support.TestShops;
-import java.io.IOException;
 import java.math.BigDecimal;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -418,7 +416,7 @@ class ValidationIT {
 
     private static List<Field> fields() {
         Map<String, Field> fields = new TreeMap<>();
-        contract().forEach((place, value) -> {
+        ApiDescription.contract().forEach((place, value) -> {
             Matcher fact = FACT.matcher(place);
             if (fact.matches()) {
                 fields.computeIfAbsent(
@@ -429,14 +427,6 @@ class ValidationIT {
             }
         });
         return List.copyOf(fields.values());
-    }
-
-    private static Map<String, String> contract() {
-        try {
-            return ApiDescription.facts(Files.readString(Path.of("openapi.yaml")));
-        } catch (IOException e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     private Request requestFor(String endpoint) {
@@ -479,10 +469,6 @@ class ValidationIT {
 
     private ApiResponse signIn(String email, String password) {
         return api.post("/auth/login").json(Bodies.signIn(email, password)).send();
-    }
-
-    private static String newEmail() {
-        return "new-" + UUID.randomUUID() + "@shop.test";
     }
 
     private static String shown(Object value) {

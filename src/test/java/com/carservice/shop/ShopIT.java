@@ -6,7 +6,6 @@ import com.carservice.support.ApiClient;
 import com.carservice.support.ApiResponse;
 import com.carservice.support.IntegrationTest;
 import com.carservice.support.Session;
-import com.carservice.support.Team;
 import com.carservice.support.TestShops;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -50,16 +49,6 @@ class ShopIT {
                 .json();
         assertThat(cleared.propertyNames())
                 .containsExactlyInAnyOrder("id", "name", "currency", "timeZone", "updatedAt", "version");
-    }
-
-    @Test
-    void letsOnlyOwnersChangeTheDetails() {
-        Team team = shops.registerTeam();
-
-        api.get("/shop").as(team.mechanic()).send().expect(200);
-        api.get("/shop").as(team.readOnly()).send().expect(200);
-        update(team.mechanic(), Map.of("name", "x", "version", 0)).expectError(403, "FORBIDDEN");
-        update(team.readOnly(), Map.of("name", "x", "version", 0)).expectError(403, "FORBIDDEN");
     }
 
     @Test

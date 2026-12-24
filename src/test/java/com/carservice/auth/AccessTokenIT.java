@@ -38,7 +38,6 @@ import tools.jackson.databind.json.JsonMapper;
 class AccessTokenIT {
 
     private static final JsonMapper JSON = new JsonMapper();
-    private static final String XSRF = "3f0c4a52-8c0e-4d1a-9d2f-6b1f5f6a7c11";
 
     /** The prototype kept it in its source code, so anyone who has seen the repository knows it. */
     private static final byte[] PROTOTYPE_KEY =
@@ -134,14 +133,13 @@ class AccessTokenIT {
 
         api.post("/auth/refresh")
                 .cookie("refresh_token", session.refreshToken())
-                .cookie("XSRF-TOKEN", XSRF)
+                .cookie("XSRF-TOKEN", ApiClient.CSRF_TOKEN)
                 .as(session)
                 .send()
                 .expectError(403, "CSRF_FAILED");
         api.post("/auth/refresh")
                 .cookie("refresh_token", session.refreshToken())
-                .cookie("XSRF-TOKEN", XSRF)
-                .header("X-XSRF-TOKEN", XSRF)
+                .csrf()
                 .header("Authorization", "Bearer " + signed(claims("exp", 1)))
                 .send()
                 .expect(200);
@@ -150,11 +148,14 @@ class AccessTokenIT {
     /** The next refresh needs that cookie, and an access token has nothing to do with it. */
     @Test
     void leavesTheCsrfCookieAlone() {
-        ApiResponse read =
-                api.get("/shop").as(owner).cookie("XSRF-TOKEN", XSRF).send().expect(200);
+        ApiResponse read = api.get("/shop")
+                .as(owner)
+                .cookie("XSRF-TOKEN", ApiClient.CSRF_TOKEN)
+                .send()
+                .expect(200);
         ApiResponse write = api.post("/vehicles")
                 .as(owner)
-                .cookie("XSRF-TOKEN", XSRF)
+                .cookie("XSRF-TOKEN", ApiClient.CSRF_TOKEN)
                 .json(Bodies.newVehicle())
                 .send()
                 .expect(201);

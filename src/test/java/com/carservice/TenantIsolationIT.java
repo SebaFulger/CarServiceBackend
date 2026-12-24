@@ -2,6 +2,7 @@ package com.carservice;
 
 import static com.carservice.support.Bodies.colleagueChange;
 import static com.carservice.support.Bodies.newColleague;
+import static com.carservice.support.Bodies.newEmail;
 import static com.carservice.support.Bodies.newVehicle;
 import static com.carservice.support.Bodies.newWork;
 import static com.carservice.support.Bodies.passwordChange;
@@ -56,7 +57,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 @TestInstance(Lifecycle.PER_CLASS)
 class TenantIsolationIT {
 
-    private static final String CSRF = "3f0c4a52-8c0e-4d1a-9d2f-6b1f5f6a7c11";
     private static final Pattern ID = Pattern.compile("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
 
     /** Endpoints that take nothing a shop owns, and why that is enough. */
@@ -140,7 +140,10 @@ class TenantIsolationIT {
         myPhone = shops.signInOnMobile(mine.owner().email(), mine.owner().password());
     }
 
-    /** Work first and people last: if a deletion ever gets through, it must not hide what the next cases look for. */
+    /**
+     * Work first and people last, and of each what reads before what changes: if a change ever gets through, it must
+     * not hide what the next cases look for.
+     */
     private List<Borrowing> borrowings() {
         return List.of(
                 new Borrowing(
@@ -148,6 +151,21 @@ class TenantIsolationIT {
                         "id",
                         "SERVICE_RECORD_NOT_FOUND",
                         their -> api.get("/service-records/" + their.work())),
+                new Borrowing(
+                        "GET /service-records",
+                        "vehicleId",
+                        "empty page",
+                        their -> api.get("/service-records?vehicleId=" + their.vehicle())),
+                new Borrowing(
+                        "GET /service-records",
+                        "mechanicId",
+                        "empty page",
+                        their -> api.get("/service-records?mechanicId=" + their.user())),
+                new Borrowing(
+                        "GET /service-records",
+                        null,
+                        "empty page",
+                        their -> api.get("/service-records?q=" + their.customer())),
                 new Borrowing(
                         "PUT /service-records/{id}",
                         "id",
@@ -176,25 +194,12 @@ class TenantIsolationIT {
                         "USER_NOT_FOUND",
                         their -> api.post("/service-records").json(newWork(mine.vehicle(), their.user()))),
                 new Borrowing(
-                        "GET /service-records",
-                        "vehicleId",
-                        "empty page",
-                        their -> api.get("/service-records?vehicleId=" + their.vehicle())),
-                new Borrowing(
-                        "GET /service-records",
-                        "mechanicId",
-                        "empty page",
-                        their -> api.get("/service-records?mechanicId=" + their.user())),
-                new Borrowing(
-                        "GET /service-records",
-                        null,
-                        "empty page",
-                        their -> api.get("/service-records?q=" + their.customer())),
-                new Borrowing(
                         "GET /vehicles/{id}",
                         "id",
                         "VEHICLE_NOT_FOUND",
                         their -> api.get("/vehicles/" + their.vehicle())),
+                new Borrowing("GET /vehicles", null, "empty page", their -> api.get("/vehicles?q=" + their.customer())),
+                new Borrowing("GET /vehicles", null, "empty page", their -> api.get("/vehicles?q=" + their.plate())),
                 new Borrowing(
                         "PUT /vehicles/{id}",
                         "id",
@@ -205,8 +210,6 @@ class TenantIsolationIT {
                         "id",
                         "VEHICLE_NOT_FOUND",
                         their -> api.delete("/vehicles/" + their.vehicle())),
-                new Borrowing("GET /vehicles", null, "empty page", their -> api.get("/vehicles?q=" + their.customer())),
-                new Borrowing("GET /vehicles", null, "empty page", their -> api.get("/vehicles?q=" + their.plate())),
                 new Borrowing("GET /users/{id}", "id", "USER_NOT_FOUND", their -> api.get("/users/" + their.user())),
                 new Borrowing(
                         "PUT /users/{id}",
@@ -219,12 +222,16 @@ class TenantIsolationIT {
                         "POST /auth/refresh",
                         null,
                         "SESSION_ENDED",
-                        their -> withCookie(api.post("/auth/refresh"), movedTo(their.shop(), mine.owner()))),
+                        their -> api.post("/auth/refresh")
+                                .cookie("refresh_token", movedTo(their.shop(), mine.owner()))
+                                .csrf()),
                 new Borrowing(
                         "POST /auth/logout",
                         null,
                         "nothing",
-                        their -> withCookie(api.post("/auth/logout"), movedTo(their.shop(), mine.owner()))),
+                        their -> api.post("/auth/logout")
+                                .cookie("refresh_token", movedTo(their.shop(), mine.owner()))
+                                .csrf()),
                 new Borrowing(
                         "POST /auth/mobile/refresh",
                         null,
@@ -265,10 +272,7 @@ class TenantIsolationIT {
                         me -> api.put("/users/me/password")
                                 .json(passwordChange(me.owner().password(), "alta-cheie-dinamometrica"))),
                 new Own("GET /users", 200, me -> api.get("/users")),
-                new Own(
-                        "POST /users",
-                        201,
-                        me -> api.post("/users").json(newColleague("coleg-" + UUID.randomUUID() + "@shop.test"))),
+                new Own("POST /users", 201, me -> api.post("/users").json(newColleague(newEmail()))),
                 new Own("GET /shop", 200, me -> api.get("/shop")),
                 new Own("PUT /shop", 200, me -> api.put("/shop").json(shopChange(0))),
                 new Own("GET /vehicles", 200, me -> api.get("/vehicles")),
@@ -300,7 +304,7 @@ class TenantIsolationIT {
     /** This thread has neither a session nor a scope, like work handed to another thread or a job that forgot it. */
     @Test
     void findsAndStoresNothingWithoutAShop() {
-        var someone = new User("nimeni-" + UUID.randomUUID() + "@shop.test", "Nimeni", "hash", Role.OWNER);
+        var someone = new User(newEmail(), "Nimeni", "hash", Role.OWNER);
 
         assertThat(vehicles.findById(theirs.vehicle())).isEmpty();
         assertThatExceptionOfType(DataIntegrityViolationException.class)
@@ -348,11 +352,5 @@ class TenantIsolationIT {
         ByteBuffer token = ByteBuffer.wrap(Base64.getUrlDecoder().decode(session.refreshToken()));
         token.putLong(shop.getMostSignificantBits()).putLong(shop.getLeastSignificantBits());
         return Base64.getUrlEncoder().withoutPadding().encodeToString(token.array());
-    }
-
-    private static Call withCookie(Call call, String refreshToken) {
-        return call.cookie("refresh_token", refreshToken)
-                .cookie("XSRF-TOKEN", CSRF)
-                .header("X-XSRF-TOKEN", CSRF);
     }
 }

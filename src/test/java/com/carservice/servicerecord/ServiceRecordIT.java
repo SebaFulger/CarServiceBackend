@@ -1,5 +1,7 @@
 package com.carservice.servicerecord;
 
+import static com.carservice.support.ApiClient.encoded;
+import static com.carservice.support.Bodies.with;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carservice.support.ApiClient;
@@ -12,10 +14,7 @@ import com.carservice.support.Team;
 import com.carservice.support.TestClock;
 import com.carservice.support.TestShops;
 import java.math.BigDecimal;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -72,7 +71,7 @@ class ServiceRecordIT {
                 .isEqualTo("{\"id\":\"" + vehicle
                         + "\",\"licensePlate\":\"CJ12STF\",\"brand\":\"Dacia\",\"model\":\"Logan\"}");
         assertThat(record.get("mechanic").toString())
-                .isEqualTo("{\"id\":\"" + mechanic.userId() + "\",\"fullName\":\"Vlad Câmpean\"}");
+                .isEqualTo("{\"id\":\"" + mechanic.userId() + "\",\"fullName\":\"Ioana Rusu\"}");
         assertThat(record.get("serviceDate").stringValue()).isEqualTo("2026-01-15");
         assertThat(created.text()).contains("\"total\":1980.50");
         assertThat(get(mechanic, created.id()).expect(200).json()).isEqualTo(record);
@@ -137,12 +136,12 @@ class ServiceRecordIT {
 
         api.post("/service-records")
                 .as(owner)
-                .json(Bodies.with(Bodies.newWork(vehicle, owner.userId()), "serviceDate", day))
+                .json(with(Bodies.newWork(vehicle, owner.userId()), "serviceDate", day))
                 .send()
                 .expectError(400, "VALIDATION_FAILED", "serviceDate OUT_OF_RANGE");
         api.put("/service-records/" + work)
                 .as(owner)
-                .json(Bodies.with(Bodies.workChange(owner.userId(), 0), "serviceDate", day))
+                .json(with(Bodies.workChange(owner.userId(), 0), "serviceDate", day))
                 .send()
                 .expectError(400, "VALIDATION_FAILED", "serviceDate OUT_OF_RANGE");
     }
@@ -155,12 +154,12 @@ class ServiceRecordIT {
 
         ApiResponse created = api.post("/service-records")
                 .as(owner)
-                .json(Bodies.with(Bodies.newWork(vehicle, owner.userId()), "serviceDate", "1950-01-01"))
+                .json(with(Bodies.newWork(vehicle, owner.userId()), "serviceDate", "1950-01-01"))
                 .send()
                 .expect(201);
         ApiResponse changed = api.put("/service-records/" + work)
                 .as(owner)
-                .json(Bodies.with(Bodies.workChange(owner.userId(), 0), "serviceDate", "1950-01-01"))
+                .json(with(Bodies.workChange(owner.userId(), 0), "serviceDate", "1950-01-01"))
                 .send()
                 .expect(200);
 
@@ -196,7 +195,7 @@ class ServiceRecordIT {
                 .expect(200)
                 .json();
 
-        assertThat(corrected.get("mechanic").get("fullName").stringValue()).isEqualTo("Vlad Câmpean");
+        assertThat(corrected.get("mechanic").get("fullName").stringValue()).isEqualTo("Ioana Rusu");
         assertThat(records(owner, "?mechanicId=" + team.mechanic().userId())).containsExactly(id.toString());
         create(owner, work(vehicle, team.mechanic())).expectError(404, "USER_NOT_FOUND");
         update(owner, id, correction(vehicle, owner, 1)).expect(200);
@@ -235,9 +234,9 @@ class ServiceRecordIT {
                 .containsExactly(oil);
         assertThat(records(owner, "?from=2026-01-11&to=2026-01-20")).containsExactly(clutch, oil);
         assertThat(records(owner, "?to=2026-01-10")).containsExactly(brakes);
-        assertThat(records(owner, "?q=" + encode("placute frana"))).containsExactly(brakes);
-        assertThat(records(owner, "?q=" + encode("cj-12-stf ULEI"))).containsExactly(oil);
-        assertThat(records(owner, "?q=" + encode("b7xyz ulei"))).isEmpty();
+        assertThat(records(owner, "?q=" + encoded("placute frana"))).containsExactly(brakes);
+        assertThat(records(owner, "?q=" + encoded("cj-12-stf ULEI"))).containsExactly(oil);
+        assertThat(records(owner, "?q=" + encoded("b7xyz ulei"))).isEmpty();
         assertThat(records(owner, "?sort=MILEAGE_KM&direction=ASC")).containsExactly(brakes, clutch, oil);
         assertThat(records(owner, "?sort=TOTAL")).containsExactly(clutch, brakes, oil);
         assertThat(records(owner, "?size=1&page=2")).containsExactly(brakes);
@@ -310,25 +309,6 @@ class ServiceRecordIT {
     }
 
     @Test
-    void leavesNoWorkOnAVehicleThatIsDeletedMeanwhile() {
-        Session owner = shops.registerOwner();
-        for (int round = 0; round < 10; round++) {
-            UUID vehicle = addVehicle(owner, "CJ 12 STF");
-
-            Race.between(
-                    () -> create(owner, work(vehicle, owner)),
-                    () -> create(owner, work(vehicle, owner)),
-                    () -> api.delete("/vehicles/" + vehicle).as(owner).send().expect(204));
-
-            assertThat(jdbc.sql("SELECT count(*) FROM service_records WHERE vehicle_id = ? AND deleted_at IS NULL")
-                            .param(vehicle)
-                            .query(Long.class)
-                            .single())
-                    .isZero();
-        }
-    }
-
-    @Test
     void deletesARecordOnce() {
         Session owner = shops.registerOwner();
         UUID vehicle = addVehicle(owner, "CJ 12 STF");
@@ -340,42 +320,6 @@ class ServiceRecordIT {
 
         assertThat(answers).containsOnlyOnce(204).containsOnly(204, 404);
         get(owner, id).expectError(404, "SERVICE_RECORD_NOT_FOUND");
-    }
-
-    @Test
-    void treatsWhatBelongsToAnotherShopAsMissing() {
-        Session stranger = shops.registerOwner();
-        UUID theirVehicle = addVehicle(stranger, "CJ 12 STF");
-        UUID theirs = create(stranger, work(theirVehicle, stranger)).expect(201).id();
-        Session owner = shops.registerOwner();
-        UUID mine = addVehicle(owner, "CJ 12 STF");
-
-        assertThat(get(owner, theirs)
-                        .expectError(404, "SERVICE_RECORD_NOT_FOUND")
-                        .textWithoutRequestId())
-                .isEqualTo(get(owner, UUID.randomUUID()).textWithoutRequestId());
-        update(owner, theirs, correction(mine, owner, 0)).expectError(404, "SERVICE_RECORD_NOT_FOUND");
-        delete(owner, theirs).expectError(404, "SERVICE_RECORD_NOT_FOUND");
-        create(owner, work(theirVehicle, owner)).expectError(404, "VEHICLE_NOT_FOUND");
-        create(owner, work(mine, stranger)).expectError(404, "USER_NOT_FOUND");
-        assertThat(records(owner, "")).isEmpty();
-        assertThat(records(owner, "?vehicleId=" + theirVehicle)).isEmpty();
-        get(stranger, theirs).expect(200);
-    }
-
-    @Test
-    void givesEachRoleWhatItMayDo() {
-        Team team = shops.registerTeam();
-        UUID vehicle = addVehicle(team.owner(), "CJ 12 STF");
-        UUID id = create(team.owner(), work(vehicle, team.owner())).expect(201).id();
-
-        get(team.readOnly(), id).expect(200);
-        assertThat(records(team.readOnly(), "")).hasSize(1);
-        create(team.readOnly(), work(vehicle, team.readOnly())).expectError(403, "FORBIDDEN");
-        update(team.readOnly(), id, correction(vehicle, team.owner(), 0)).expectError(403, "FORBIDDEN");
-        delete(team.readOnly(), id).expectError(403, "FORBIDDEN");
-        delete(team.mechanic(), id).expectError(403, "FORBIDDEN");
-        delete(team.owner(), id).expect(204);
     }
 
     private UUID addVehicle(Session caller, String plate) {
@@ -430,19 +374,7 @@ class ServiceRecordIT {
     }
 
     private static Map<String, Object> work(UUID vehicle, Session mechanic) {
-        return Map.of(
-                "vehicleId",
-                vehicle,
-                "mechanicId",
-                mechanic.userId(),
-                "serviceDate",
-                "2026-01-15",
-                "mileageKm",
-                125_000,
-                "description",
-                "Înlocuit distribuția",
-                "total",
-                new BigDecimal("1980.50"));
+        return Bodies.newWork(vehicle, mechanic.userId());
     }
 
     /** Always differs from what is stored: an update that changes nothing keeps its version. */
@@ -455,15 +387,5 @@ class ServiceRecordIT {
     private static String body(UUID vehicle, Session mechanic, String total) {
         return """
                 {"vehicleId":"%s","mechanicId":"%s","serviceDate":"2026-01-15","mileageKm":1,"description":"x","total":%s}""".formatted(vehicle, mechanic.userId(), total);
-    }
-
-    private static Map<String, Object> with(Map<String, Object> work, String field, Object value) {
-        Map<String, Object> changed = new HashMap<>(work);
-        changed.put(field, value);
-        return changed;
-    }
-
-    private static String encode(String text) {
-        return URLEncoder.encode(text, StandardCharsets.UTF_8);
     }
 }

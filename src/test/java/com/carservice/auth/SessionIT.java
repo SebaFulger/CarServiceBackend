@@ -16,7 +16,6 @@ import java.io.IOException;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
@@ -226,20 +225,6 @@ class SessionIT {
         assertThat(rows.of(owner.shopId())).isEqualTo(before);
         setStatusOfShop("ACTIVE");
         refresh(phone.refreshToken()).expect(200);
-    }
-
-    /** The first part of a refresh token names the shop, and anyone can change it. */
-    @Test
-    void doesNotFindATokenInAnotherShop() {
-        Session stranger = shops.registerOwner();
-        byte[] theirs = Base64.getUrlDecoder().decode(stranger.refreshToken());
-        byte[] mine = Base64.getUrlDecoder().decode(phone.refreshToken());
-        System.arraycopy(theirs, 0, mine, 0, 16);
-        List<String> before = rows.of(owner.shopId());
-
-        refresh(Base64.getUrlEncoder().withoutPadding().encodeToString(mine)).expectError(401, "SESSION_ENDED");
-
-        assertThat(rows.of(owner.shopId())).isEqualTo(before);
     }
 
     private ApiResponse endAccess(String how) {

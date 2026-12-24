@@ -1,5 +1,6 @@
 package com.carservice.auth;
 
+import static com.carservice.support.Bodies.newEmail;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carservice.support.ApiClient;
@@ -21,8 +22,6 @@ import tools.jackson.databind.JsonNode;
 
 @IntegrationTest
 class AuthIT {
-
-    private static final String XSRF = "3f0c4a52-8c0e-4d1a-9d2f-6b1f5f6a7c11";
 
     @Autowired
     private ApiClient api;
@@ -206,17 +205,17 @@ class AuthIT {
 
         api.post("/auth/refresh")
                 .cookie("refresh_token", owner.refreshToken())
-                .cookie("XSRF-TOKEN", XSRF)
+                .cookie("XSRF-TOKEN", ApiClient.CSRF_TOKEN)
                 .send()
                 .expectError(403, "CSRF_FAILED");
-        api.post("/auth/refresh?_csrf=" + XSRF)
+        api.post("/auth/refresh?_csrf=" + ApiClient.CSRF_TOKEN)
                 .cookie("refresh_token", owner.refreshToken())
-                .cookie("XSRF-TOKEN", XSRF)
+                .cookie("XSRF-TOKEN", ApiClient.CSRF_TOKEN)
                 .send()
                 .expectError(403, "CSRF_FAILED");
         api.post("/auth/logout")
                 .cookie("refresh_token", owner.refreshToken())
-                .cookie("XSRF-TOKEN", XSRF)
+                .cookie("XSRF-TOKEN", ApiClient.CSRF_TOKEN)
                 .header("X-XSRF-TOKEN", UUID.randomUUID().toString())
                 .as(owner)
                 .send()
@@ -361,10 +360,7 @@ class AuthIT {
     }
 
     private ApiClient.Call refreshCall(String token) {
-        return api.post("/auth/refresh")
-                .cookie("refresh_token", token)
-                .cookie("XSRF-TOKEN", XSRF)
-                .header("X-XSRF-TOKEN", XSRF);
+        return api.post("/auth/refresh").cookie("refresh_token", token).csrf();
     }
 
     private ApiResponse mobileRefresh(String token) {
@@ -374,11 +370,7 @@ class AuthIT {
     }
 
     private ApiResponse logout(String token) {
-        return api.post("/auth/logout")
-                .cookie("refresh_token", token)
-                .cookie("XSRF-TOKEN", XSRF)
-                .header("X-XSRF-TOKEN", XSRF)
-                .send();
+        return api.post("/auth/logout").cookie("refresh_token", token).csrf().send();
     }
 
     private ApiResponse changePassword(Session session, String current, String next) {
@@ -401,9 +393,5 @@ class AuthIT {
                 .header("Authorization", "Bearer " + accessToken)
                 .send()
                 .expectError(401, "UNAUTHENTICATED");
-    }
-
-    private static String newEmail() {
-        return "owner-" + UUID.randomUUID() + "@shop.test";
     }
 }

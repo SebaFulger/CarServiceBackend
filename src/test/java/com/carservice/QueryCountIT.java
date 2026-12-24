@@ -9,7 +9,6 @@ import com.carservice.support.Session;
 import com.carservice.support.TestShops;
 import jakarta.persistence.EntityManagerFactory;
 import java.util.List;
-import java.util.UUID;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.Test;
@@ -39,7 +38,7 @@ class QueryCountIT {
             if (i >= team.size()) {
                 api.post("/users")
                         .as(owner)
-                        .json(Bodies.newColleague(UUID.randomUUID() + "@shop.test"))
+                        .json(Bodies.newColleague(Bodies.newEmail()))
                         .send()
                         .expect(201);
             }

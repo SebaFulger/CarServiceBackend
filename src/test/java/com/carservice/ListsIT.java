@@ -1,5 +1,6 @@
 package com.carservice;
 
+import static com.carservice.support.ApiClient.encoded;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carservice.support.ApiClient;
@@ -9,11 +10,6 @@ import com.carservice.support.Bodies;
 import com.carservice.support.IntegrationTest;
 import com.carservice.support.Session;
 import com.carservice.support.TestShops;
-import java.io.IOException;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.text.Normalizer;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -41,7 +37,7 @@ import tools.jackson.databind.JsonNode;
 class ListsIT {
 
     private static final int ROWS = 7;
-    private static final Map<String, String> CONTRACT = contract();
+    private static final Map<String, String> CONTRACT = ApiDescription.contract();
 
     @Autowired
     private ApiClient api;
@@ -74,7 +70,7 @@ class ListsIT {
             create("/service-records", work);
 
             if (i > 1) {
-                Map<String, Object> colleague = Bodies.newColleague("a" + UUID.randomUUID() + "@shop.test");
+                Map<String, Object> colleague = Bodies.newColleague(Bodies.newEmail());
                 colleague.put("fullName", i % 2 == 0 ? "Ana Pop" : "Dan Rus");
                 create("/users", colleague);
             }
@@ -258,17 +254,5 @@ class ListsIT {
 
     private static List<String> ids(List<JsonNode> rows) {
         return rows.stream().map(row -> row.get("id").stringValue()).toList();
-    }
-
-    private static String encoded(String text) {
-        return URLEncoder.encode(text, StandardCharsets.UTF_8);
-    }
-
-    private static Map<String, String> contract() {
-        try {
-            return ApiDescription.facts(Files.readString(Path.of("openapi.yaml")));
-        } catch (IOException e) {
-            throw new IllegalStateException(e);
-        }
     }
 }

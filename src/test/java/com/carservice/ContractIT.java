@@ -5,9 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.carservice.support.ApiClient;
 import com.carservice.support.ApiDescription;
 import com.carservice.support.IntegrationTest;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -25,8 +22,8 @@ class ContractIT {
     private ApiClient api;
 
     @Test
-    void doesWhatTheContractPromises() throws IOException {
-        Map<String, String> contract = ApiDescription.facts(Files.readString(Path.of("openapi.yaml")));
+    void doesWhatTheContractPromises() {
+        Map<String, String> contract = ApiDescription.contract();
         Map<String, String> code = ApiDescription.facts(
                 api.outsideTheApi("GET", "/v3/api-docs").send().expect(200).text());
 

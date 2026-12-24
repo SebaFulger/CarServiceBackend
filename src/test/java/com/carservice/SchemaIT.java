@@ -18,25 +18,10 @@ class SchemaIT {
     private static final String MIGRATIONS = "classpath:db/migration";
     private static final String DEMO = "classpath:db/demo";
 
-    @Test
-    void rollsBackEveryMigrationAndAppliesItAgain() {
-        DataSource database = SharedPostgres.createDatabase("rollback");
-        Flyway flyway = migrate(database, MIGRATIONS);
-        List<String> migrated = tables(database);
-
-        for (MigrationInfo migration : List.of(flyway.info().applied()).reversed()) {
-            run("db/rollback/" + migration.getScript(), database);
-        }
-        assertThat(tables(database)).containsExactly("flyway_schema_history");
-
-        flyway.migrate();
-        assertThat(tables(database)).isEqualTo(migrated);
-    }
-
-    /** Not only the tables: a rollback that forgets a function or an index stops the next migration. */
+    /** A rollback that forgets a function or an index stops the next migration. So does one that takes the history. */
     @Test
     void leavesNothingBehindAfterARollbackAndBuildsTheSameSchemaAgain() {
-        DataSource database = SharedPostgres.createDatabase("rollback_catalogue");
+        DataSource database = SharedPostgres.createDatabase("rollback");
         Flyway flyway = migrate(database, MIGRATIONS);
         List<String> migrated = catalogue(database);
 
@@ -44,6 +29,7 @@ class SchemaIT {
             run("db/rollback/" + migration.getScript(), database);
         }
         assertThat(catalogue(database)).isEqualTo(catalogue(SharedPostgres.createDatabase("empty")));
+        assertThat(count(database, "flyway_schema_history")).isZero();
 
         flyway.migrate();
         assertThat(migrated).hasSizeGreaterThan(80);
@@ -130,13 +116,6 @@ class SchemaIT {
 
     private static void run(String script, DataSource database) {
         new ResourceDatabasePopulator(new ClassPathResource(script)).execute(database);
-    }
-
-    private static List<String> tables(DataSource database) {
-        return JdbcClient.create(database)
-                .sql("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename")
-                .query(String.class)
-                .list();
     }
 
     /**

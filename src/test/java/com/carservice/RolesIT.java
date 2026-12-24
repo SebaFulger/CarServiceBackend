@@ -2,6 +2,7 @@ package com.carservice;
 
 import static com.carservice.support.Bodies.colleagueChange;
 import static com.carservice.support.Bodies.newColleague;
+import static com.carservice.support.Bodies.newEmail;
 import static com.carservice.support.Bodies.newVehicle;
 import static com.carservice.support.Bodies.newWork;
 import static com.carservice.support.Bodies.passwordChange;
@@ -42,7 +43,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 @TestInstance(Lifecycle.PER_CLASS)
 class RolesIT {
 
-    private static final String CSRF = "3f0c4a52-8c0e-4d1a-9d2f-6b1f5f6a7c11";
     private static final List<String> CALLERS = List.of("OWNER", "MECHANIC", "READ_ONLY", "ANONYMOUS");
 
     /** The status each caller gets, in the order above. */
@@ -125,6 +125,21 @@ class RolesIT {
         }
     }
 
+    /** An empty page is a 200 as well. */
+    @ParameterizedTest
+    @ValueSource(strings = {"MECHANIC", "READ_ONLY"})
+    void listsForEveryRoleWhatTheOwnerSees(String role) {
+        addWork();
+        for (String list : List.of("/vehicles", "/service-records")) {
+            String seenByOwner =
+                    api.get(list).as(team.owner()).send().expect(200).text();
+
+            assertThat(api.get(list).as(team.withRole(role)).send().text())
+                    .as(list)
+                    .isEqualTo(seenByOwner);
+        }
+    }
+
     @Test
     void hasALineForEveryEndpoint() {
         assertThat(cells().map(Cell::endpoint).distinct()).containsExactlyInAnyOrderElementsOf(endpoints.names());
@@ -185,7 +200,7 @@ class RolesIT {
 
     /** With a session of its own, because refreshing and signing out use it up. */
     private Call withCsrf(Cell cell, Session caller) {
-        Call request = api.post(pathOf(cell)).cookie("XSRF-TOKEN", CSRF).header("X-XSRF-TOKEN", CSRF);
+        Call request = api.post(pathOf(cell)).csrf();
         return caller == null
                 ? request
                 : request.cookie(
@@ -222,9 +237,5 @@ class RolesIT {
                 .json()
                 .get("version")
                 .intValue();
-    }
-
-    private static String newEmail() {
-        return "coleg-" + UUID.randomUUID() + "@shop.test";
     }
 }

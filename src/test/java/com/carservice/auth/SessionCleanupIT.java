@@ -3,6 +3,7 @@ package com.carservice.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carservice.support.ApiClient;
+import com.carservice.support.Bodies;
 import com.carservice.support.IntegrationTest;
 import com.carservice.support.Session;
 import com.carservice.support.TestClock;
@@ -72,7 +73,7 @@ class SessionCleanupIT {
 
     @Test
     void forgetsSignInAttemptsOnceTheLockIsOver() {
-        String email = "nimeni-" + UUID.randomUUID() + "@shop.test";
+        String email = Bodies.newEmail();
         api.post("/auth/login")
                 .json(Map.of("email", email, "password", "gresit"))
                 .send()

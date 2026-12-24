@@ -1,6 +1,5 @@
 package com.carservice.support;
 
-import java.util.Map;
 import java.util.UUID;
 import tools.jackson.databind.JsonNode;
 
@@ -17,19 +16,8 @@ public final class TestShops {
 
     /** A new shop of its own for the calling test, with its owner signed in on the web. */
     public Session registerOwner() {
-        String email = "owner-" + UUID.randomUUID() + "@shop.test";
-        api.post("/auth/register")
-                .json(Map.of(
-                        "shopName",
-                        "Atelier Nord",
-                        "fullName",
-                        "Ștefan Moldovan",
-                        "email",
-                        email,
-                        "password",
-                        PASSWORD))
-                .send()
-                .expect(201);
+        String email = Bodies.newEmail();
+        api.post("/auth/register").json(Bodies.registration(email)).send().expect(201);
         return signIn(email, PASSWORD);
     }
 
@@ -40,10 +28,10 @@ public final class TestShops {
     }
 
     public Session addColleague(Session owner, String role) {
-        String email = role.toLowerCase().replace('_', '-') + "-" + UUID.randomUUID() + "@shop.test";
+        String email = Bodies.newEmail();
         api.post("/users")
                 .as(owner)
-                .json(Map.of("fullName", "Vlad Câmpean", "email", email, "role", role, "password", PASSWORD))
+                .json(Bodies.with(Bodies.newColleague(email), "role", role))
                 .send()
                 .expect(201);
         return signIn(email, PASSWORD);
@@ -70,7 +58,7 @@ public final class TestShops {
 
     public Session signIn(String email, String password) {
         ApiResponse response = api.post("/auth/login")
-                .json(Map.of("email", email, "password", password))
+                .json(Bodies.signIn(email, password))
                 .send()
                 .expect(200);
         return session(response.json(), email, password, response.cookie("refresh_token"));
@@ -78,7 +66,7 @@ public final class TestShops {
 
     public Session signInOnMobile(String email, String password) {
         JsonNode body = api.post("/auth/mobile/login")
-                .json(Map.of("email", email, "password", password))
+                .json(Bodies.signIn(email, password))
                 .send()
                 .expect(200)
                 .json();

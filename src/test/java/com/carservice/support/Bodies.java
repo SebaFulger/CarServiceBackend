@@ -13,6 +13,11 @@ public final class Bodies {
 
     private Bodies() {}
 
+    /** An address that no account has. */
+    public static String newEmail() {
+        return "new-" + UUID.randomUUID() + "@shop.test";
+    }
+
     public static Map<String, Object> registration(String email) {
         return new HashMap<>(Map.of(
                 "shopName",

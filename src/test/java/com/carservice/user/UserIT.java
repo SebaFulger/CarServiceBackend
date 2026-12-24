@@ -1,5 +1,6 @@
 package com.carservice.user;
 
+import static com.carservice.support.Bodies.newEmail;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carservice.support.ApiClient;
@@ -12,7 +13,6 @@ import com.carservice.support.Team;
 import com.carservice.support.TestShops;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -200,32 +200,13 @@ class UserIT {
         assertThat(answers).containsOnlyOnce(200).containsOnly(200, 409);
     }
 
-    @Test
-    void treatsAColleagueOfAnotherShopAsMissing() {
-        Session stranger = shops.registerTeam().mechanic();
-        Session owner = shops.registerOwner();
-        String missing = UUID.randomUUID().toString();
-
-        assertThat(get(owner, stranger.userId().toString())
-                        .expectError(404, "USER_NOT_FOUND")
-                        .textWithoutRequestId())
-                .isEqualTo(get(owner, missing).textWithoutRequestId());
-        update(owner, stranger, "READ_ONLY", false, 0).expectError(404, "USER_NOT_FOUND");
-        delete(owner, stranger).expectError(404, "USER_NOT_FOUND");
-        api.get("/shop").as(stranger).send().expect(200);
-    }
-
+    /** RolesIT aims at someone else, and would miss an exception for one's own account. */
     @ParameterizedTest
     @ValueSource(strings = {"MECHANIC", "READ_ONLY"})
-    void leavesTheTeamToOwners(String role) {
-        Team team = shops.registerTeam();
-        Session caller = team.withRole(role);
+    void letsNobodyMakeThemselvesAnOwner(String role) {
+        Session caller = shops.registerTeam().withRole(role);
 
-        api.get("/users").as(caller).send().expectError(403, "FORBIDDEN");
-        create(caller, "Ana Pop", newEmail(), "OWNER").expectError(403, "FORBIDDEN");
-        get(caller, caller.userId().toString()).expectError(403, "FORBIDDEN");
         update(caller, caller, "OWNER", true, 0).expectError(403, "FORBIDDEN");
-        delete(caller, team.owner()).expectError(403, "FORBIDDEN");
     }
 
     @Test
@@ -304,9 +285,5 @@ class UserIT {
 
     private List<String> names(Session caller, String path) {
         return api.get(path).as(caller).send().expect(200).items("fullName");
-    }
-
-    private static String newEmail() {
-        return "coleg-" + UUID.randomUUID() + "@shop.test";
     }
 }
