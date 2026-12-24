@@ -263,12 +263,17 @@ class ValidationIT {
         });
 
         stored.addAll(rows.of(caller.shopId()));
+        // The rows also hold random ids and hashes, so a text as short as "dead" would turn up by chance.
         assertThat(stored)
                 .hasSizeGreaterThan(10)
                 .allSatisfy(row -> assertThat(row)
                         .doesNotContain(
-                                "dead", owner.shopId().toString(), "READ_ONLY", "\"active\": false", "SUSPENDED")
-                        .doesNotContain("XTS", "Chatham", "2001-01-01", "\"version\": 41", "someone-else"));
+                                "0193f0a1-dead",
+                                owner.shopId().toString(),
+                                "READ_ONLY",
+                                "\"active\": false",
+                                "SUSPENDED")
+                        .doesNotContain("\"XTS\"", "Chatham", "2001-01-01", "\"version\": 41", "someone-else"));
     }
 
     /** What is at the limit is inside it, and a letter counts once however many bytes it needs. */
