@@ -156,7 +156,7 @@ class ArchitectureTest {
     static final ArchRule repositoriesHaveNoNativeQueries =
             noMethods().should().beAnnotatedWith(NATIVE_QUERY).allowEmptyShould(true);
 
-    /** Finding someone by email, and deleting expired sessions, happen before any shop is known. */
+    /** Finding someone by email, and deleting ended sessions, happen before any shop is known. */
     @ArchTest
     static final ArchRule theSystemScopeStaysInTwoClasses = noClasses()
             .that()
