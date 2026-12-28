@@ -21,9 +21,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class RequestIdFilter extends OncePerRequestFilter {
 
     public static final String HEADER = "X-Request-Id";
+    public static final String LOG_KEY = "requestId";
 
     private static final String ATTRIBUTE = RequestIdFilter.class.getName() + ".id";
-    private static final String LOG_KEY = "requestId";
 
     /** The id of this request, new if the request never reached the filter. */
     public static String idOf(HttpServletRequest request) {

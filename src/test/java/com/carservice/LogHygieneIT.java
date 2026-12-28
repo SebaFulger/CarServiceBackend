@@ -9,9 +9,9 @@ import com.carservice.support.ApiResponse;
 import com.carservice.support.Bodies;
 import com.carservice.support.IntegrationTest;
 import com.carservice.support.RunningJar;
+import com.carservice.support.SentryInbox;
 import com.carservice.support.Session;
 import com.carservice.support.TestShops;
-import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -87,18 +87,36 @@ class LogHygieneIT {
         assertClean(log, owner);
     }
 
-    /** Docker does not keep the two streams of a container apart, so any other line would break what reads the log. */
+    /**
+     * Runs the jar as the image does. Docker does not keep the two streams of a container apart, so a line that is not
+     * JSON would break what reads the log. The last variable is one that the Sentry library knows: it sends the log.
+     */
     @Test
-    void writesOnlyJsonAndNamesTheRequestThatFailed() throws IOException {
-        try (var jar = new RunningJar("json_log", Map.of("LOGGING_STRUCTURED_FORMAT_CONSOLE", "logstash"))) {
+    void namesTheRequestThatFailedInTheJsonLogAndInTheErrorReport() throws Exception {
+        try (var sentry = new SentryInbox();
+                var jar = new RunningJar(
+                        "json_log",
+                        Map.of(
+                                "LOGGING_STRUCTURED_FORMAT_CONSOLE",
+                                "logstash",
+                                "SENTRY_DSN",
+                                sentry.dsn(),
+                                "SENTRY_LOGS_ENABLED",
+                                "true"))) {
             Session owner = jar.shops().registerOwner();
             jar.jdbc().sql(FAIL_FOR_THE_VEHICLE).update();
             ApiResponse failed =
                     jar.api().post("/vehicles").as(owner).json(VEHICLE).send().expectError(500, "INTERNAL_ERROR");
             jar.api().get("/vehicles?q=Aurel").as(owner).send().expect(200);
 
+            String report = sentry.next();
             List<String> log = jar.log();
 
+            String requestId = failed.header("X-Request-Id");
+            assertThat(report)
+                    .contains("DataIntegrityViolationException", "\"tags\":{\"requestId\":\"" + requestId + "\"}");
+            assertClean(report, owner);
+            assertThat(sentry.rest()).isEmpty();
             assertClean(String.join("\n", log), owner);
             List<JsonNode> lines = log.stream().map(JSON::readTree).toList();
             assertThat(lines)
@@ -115,7 +133,7 @@ class LogHygieneIT {
                     .filteredOn(line -> line.get("level").stringValue().equals("ERROR"))
                     .singleElement()
                     .satisfies(line -> {
-                        assertThat(line.get("requestId").stringValue()).isEqualTo(failed.header("X-Request-Id"));
+                        assertThat(line.get("requestId").stringValue()).isEqualTo(requestId);
                         assertThat(line.get("stack_trace").stringValue()).contains("ck_vehicles_test");
                     });
         }
