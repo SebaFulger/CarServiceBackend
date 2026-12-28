@@ -15,7 +15,8 @@ info:
     - An update sends back the `version` it was based on, and the answer carries the new one. If someone saved first,
       the answer is 409 `STALE_VERSION`.
     - Lists put equal values in order of `id`, in the same direction as the sort, so pages do not overlap.
-    - Every error has the `ApiError` body, and every response has an `X-Request-Id` header.
+    - Every error has the `ApiError` body, and every response has an `X-Request-Id` header. An answer without
+      them comes from the proxy: the API did not answer (502, 504), or the request could not be read (400, 414).
     - Every 429 has a `Retry-After` header, in seconds.
     - Bodies are JSON only. Any other content type is a 415.
     - Operations without `bearerAuth` ignore the `Authorization` header.
