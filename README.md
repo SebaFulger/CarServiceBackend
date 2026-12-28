@@ -27,9 +27,9 @@ Then start the API:
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
-It listens on http://localhost:8080/api/v1, with Swagger UI at http://localhost:8080/swagger-ui.html. The jar has no
-Swagger UI, whatever the profile. If the database is somewhere else, set `SPRING_DATASOURCE_URL`,
-`SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD`.
+It listens on http://localhost:8080/api/v1, with Swagger UI at http://localhost:8080/swagger-ui.html. The jar is built
+without Swagger UI, the `local` profile and the demo data. If the database is somewhere else, set
+`SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD`.
 
 The `local` profile adds two demo shops. Every account has the password `cheie-dinamometrica`, so without this profile
 the API refuses to start on a database that has them.

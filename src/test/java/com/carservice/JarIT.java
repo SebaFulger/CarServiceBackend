@@ -15,18 +15,24 @@ class JarIT {
 
     @Test
     void leavesSwaggerUiOut() throws IOException {
-        assertThat(libraries())
-                .anyMatch(name -> name.contains("spring-webmvc"))
+        assertThat(files())
+                .anyMatch(name -> name.startsWith("BOOT-INF/lib/spring-webmvc"))
                 .noneMatch(name -> name.contains("springdoc") || name.contains("swagger"));
     }
 
-    private static List<String> libraries() throws IOException {
+    @Test
+    void leavesTheDemoAccountsAndTheLocalProfileOut() throws IOException {
+        assertThat(files())
+                .contains(
+                        "BOOT-INF/classes/application.yml",
+                        "BOOT-INF/classes/db/migration/V1__shops_users_and_sessions.sql")
+                .noneMatch(name -> name.contains("demo") || name.contains("application-"));
+    }
+
+    private static List<String> files() throws IOException {
         try (var built = Files.newDirectoryStream(Path.of("target"), "*.jar");
                 var jar = new JarFile(built.iterator().next().toFile())) {
-            return jar.stream()
-                    .map(ZipEntry::getName)
-                    .filter(name -> name.startsWith("BOOT-INF/lib/"))
-                    .toList();
+            return jar.stream().map(ZipEntry::getName).toList();
         }
     }
 }
