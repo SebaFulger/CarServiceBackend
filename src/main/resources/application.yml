@@ -46,6 +46,34 @@ server:
     include-stacktrace: never
     include-binding-errors: never
 
+management:
+  server:
+    # Its own port, which no rule of the proxy leads to: what is here has no sign-in.
+    port: 8081
+  endpoints:
+    web:
+      discovery:
+        enabled: false
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  observations:
+    enable:
+      # Hundreds of time series about Spring's own filters.
+      spring.security: false
+  metrics:
+    distribution:
+      slo:
+        http.server.requests: 50ms,100ms,300ms,1s,3s
+
 springdoc:
   api-docs:
     enabled: false

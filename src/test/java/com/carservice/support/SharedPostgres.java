@@ -1,6 +1,5 @@
 package com.carservice.support;
 
-import javax.sql.DataSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -17,10 +16,19 @@ public final class SharedPostgres {
     private SharedPostgres() {}
 
     /** A database of its own, for a test that changes the schema. */
-    public static DataSource createDatabase(String name) {
-        var server = new DriverManagerDataSource(SERVER.getJdbcUrl(), SERVER.getUsername(), SERVER.getPassword());
-        JdbcClient.create(server).sql("CREATE DATABASE " + name).update();
+    public static DriverManagerDataSource createDatabase(String name) {
+        server().sql("CREATE DATABASE " + name).update();
         String url = SERVER.getJdbcUrl().replace("/" + SERVER.getDatabaseName(), "/" + name);
         return new DriverManagerDataSource(url, SERVER.getUsername(), SERVER.getPassword());
+    }
+
+    /** Also cuts the connections it still has. */
+    public static void dropDatabase(String name) {
+        server().sql("DROP DATABASE " + name + " WITH (FORCE)").update();
+    }
+
+    private static JdbcClient server() {
+        return JdbcClient.create(
+                new DriverManagerDataSource(SERVER.getJdbcUrl(), SERVER.getUsername(), SERVER.getPassword()));
     }
 }

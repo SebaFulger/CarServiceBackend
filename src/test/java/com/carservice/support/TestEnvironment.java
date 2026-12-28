@@ -39,7 +39,9 @@ class TestEnvironment {
 
     @Bean
     ApiClient apiClient(Environment environment) {
-        return new ApiClient(() -> environment.getRequiredProperty("local.server.port", Integer.class));
+        return new ApiClient(
+                () -> environment.getRequiredProperty("local.server.port", Integer.class),
+                () -> environment.getRequiredProperty("local.management.port", Integer.class));
     }
 
     @Bean

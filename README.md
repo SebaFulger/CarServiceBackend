@@ -31,6 +31,9 @@ It listens on http://localhost:8080/api/v1, with Swagger UI at http://localhost:
 without Swagger UI, the `local` profile and the demo data. If the database is somewhere else, set
 `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD`.
 
+Port 8081 is used too, for health and metrics. A second copy at the same time needs two ports of its own, in
+`SERVER_PORT` and `MANAGEMENT_SERVER_PORT`.
+
 The `local` profile adds two demo shops. Every account has the password `cheie-dinamometrica`, so without this profile
 the API refuses to start on a database that has them.
 
@@ -73,6 +76,17 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.rate-limits.refreshes-per-minute` | `60` | Per IP address |
 | `app.rate-limits.other-per-minute` | `600` | Per signed-in user, or per IP address when nobody is signed in |
 | `springdoc.api-docs.enabled`, `springdoc.swagger-ui.enabled` | `false` | The generated API document and Swagger UI. On in `local`, but never in the jar, which is built without them |
+
+## Health and metrics
+
+Port 8081 answers these three without a sign-in, and refuses everything else. Only the containers next to the API
+should reach it. On port 8080 they are refused.
+
+| Address | What it says |
+|---|---|
+| `/actuator/health/liveness` | 200 while the application works, whatever happens to the database |
+| `/actuator/health/readiness` | 200 if the database answers too, otherwise 503. That can take 30 seconds, because the check waits for a connection like any request |
+| `/actuator/prometheus` | Requests by route, status and time, database connections, memory, logged errors. Never an id, a name or a plate |
 
 ## Tests
 

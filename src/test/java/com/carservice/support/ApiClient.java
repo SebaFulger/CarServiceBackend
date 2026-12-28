@@ -26,9 +26,11 @@ public final class ApiClient {
     private final HttpClient http =
             HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
     private final IntSupplier port;
+    private final IntSupplier managementPort;
 
-    ApiClient(IntSupplier port) {
+    ApiClient(IntSupplier port, IntSupplier managementPort) {
         this.port = port;
+        this.managementPort = managementPort;
     }
 
     public Call get(String path) {
@@ -49,11 +51,16 @@ public final class ApiClient {
 
     /** The path is relative to /api/v1, here and in the methods above. */
     public Call call(String method, String path) {
-        return new Call(method, "/api/v1" + path);
+        return outsideTheApi(method, "/api/v1" + path);
     }
 
     public Call outsideTheApi(String method, String path) {
-        return new Call(method, path);
+        return new Call(method, port, path);
+    }
+
+    /** Where the health checks and the metrics are. */
+    public Call atTheManagementPort(String method, String path) {
+        return new Call(method, managementPort, path);
     }
 
     /** Text for a query. */
@@ -68,7 +75,7 @@ public final class ApiClient {
         private final StringJoiner cookies = new StringJoiner("; ");
         private BodyPublisher body = BodyPublishers.noBody();
 
-        private Call(String method, String path) {
+        private Call(String method, IntSupplier port, String path) {
             this.method = method;
             this.request = HttpRequest.newBuilder(URI.create("http://localhost:" + port.getAsInt() + path));
         }
