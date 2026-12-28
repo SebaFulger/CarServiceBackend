@@ -38,7 +38,7 @@ spring:
       add-mappings: false
 
 server:
-  # Until a known proxy stands in front (Phase 2), anyone could forge X-Forwarded-For.
+  # Behind nginx this has to be native (ADR 0006). Without a proxy in front, anyone could forge X-Forwarded-For.
   forward-headers-strategy: none
   shutdown: graceful
   error:

@@ -77,6 +77,15 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.rate-limits.other-per-minute` | `600` | Per signed-in user, or per IP address when nobody is signed in |
 | `springdoc.api-docs.enabled`, `springdoc.swagger-ui.enabled` | `false` | The generated API document and Swagger UI. On in `local`, but never in the jar, which is built without them |
 
+### Behind a proxy
+
+Set `SERVER_FORWARDHEADERSSTRATEGY=native` if a proxy stands in front that overwrites `X-Forwarded-For`, as nginx does
+here. The limits per IP address then count the address the proxy saw. By default the header is ignored, and everyone
+behind the proxy would share one limit.
+
+**Never set it without such a proxy.** The header is believed from any private address, and connections through Docker
+have one. Anyone could then send a new address with each request, and no limit would stop them.
+
 ## Health and metrics
 
 Port 8081 answers these three without a sign-in, and refuses everything else. Only the containers next to the API

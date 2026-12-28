@@ -21,8 +21,9 @@ import java.util.concurrent.TimeUnit;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Keeps one caller from flooding the API. The address is that of the connection; X-Forwarded-For is easy to forge.
- * The counters live in memory, so each instance of the API counts on its own.
+ * Keeps one caller from flooding the API. The address is that of the connection, or the one nginx saw if
+ * {@code server.forward-headers-strategy} says that nginx is there. The counters live in memory, so each instance of the
+ * API counts on its own.
  */
 class RateLimitFilter extends OncePerRequestFilter {
 
