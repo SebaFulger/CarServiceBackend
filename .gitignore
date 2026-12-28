@@ -33,3 +33,7 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Settings and secrets of one machine ###
+.env
+api.env
