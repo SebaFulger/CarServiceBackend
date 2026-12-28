@@ -82,6 +82,10 @@ springdoc:
     enabled: false
 
 logging:
+  structured:
+    json:
+      # Says nothing: always 1, the level as a number, and markers that nobody sets.
+      exclude: "@version,level_value,tags"
   level:
     # Hibernate reports every refused statement here, a taken plate included. What is unexpected is logged once, by us.
     org.hibernate.orm.jdbc.error: "off"

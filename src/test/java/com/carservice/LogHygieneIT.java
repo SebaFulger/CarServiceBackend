@@ -8,9 +8,12 @@ import com.carservice.support.ApiClient;
 import com.carservice.support.ApiResponse;
 import com.carservice.support.Bodies;
 import com.carservice.support.IntegrationTest;
+import com.carservice.support.RunningJar;
 import com.carservice.support.Session;
 import com.carservice.support.TestShops;
+import java.io.IOException;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -19,6 +22,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Logs carry ids. They never carry what people typed, not even when something goes wrong. */
 @IntegrationTest
@@ -32,6 +37,11 @@ class LogHygieneIT {
             "model", "Jumper",
             "customerName", "Pătrașcu Aurel",
             "customerPhone", "0744 909 808");
+
+    private static final String FAIL_FOR_THE_VEHICLE =
+            "ALTER TABLE vehicles ADD CONSTRAINT ck_vehicles_test CHECK (model <> 'Jumper') NOT VALID";
+
+    private static final JsonMapper JSON = new JsonMapper();
 
     @Autowired
     private ApiClient api;
@@ -66,8 +76,7 @@ class LogHygieneIT {
     @Test
     void keepsTheRowOutOfAnUnexpectedError(CapturedOutput log) {
         Session owner = shops.registerOwner();
-        jdbc.sql("ALTER TABLE vehicles ADD CONSTRAINT ck_vehicles_test CHECK (model <> 'Jumper') NOT VALID")
-                .update();
+        jdbc.sql(FAIL_FOR_THE_VEHICLE).update();
         try {
             api.post("/vehicles").as(owner).json(VEHICLE).send().expectError(500, "INTERNAL_ERROR");
         } finally {
@@ -76,6 +85,40 @@ class LogHygieneIT {
 
         assertThat(log).containsOnlyOnce("Unexpected error").contains("ck_vehicles_test");
         assertClean(log, owner);
+    }
+
+    /** Docker does not keep the two streams of a container apart, so any other line would break what reads the log. */
+    @Test
+    void writesOnlyJsonAndNamesTheRequestThatFailed() throws IOException {
+        try (var jar = new RunningJar("json_log", Map.of("LOGGING_STRUCTURED_FORMAT_CONSOLE", "logstash"))) {
+            Session owner = jar.shops().registerOwner();
+            jar.jdbc().sql(FAIL_FOR_THE_VEHICLE).update();
+            ApiResponse failed =
+                    jar.api().post("/vehicles").as(owner).json(VEHICLE).send().expectError(500, "INTERNAL_ERROR");
+            jar.api().get("/vehicles?q=Aurel").as(owner).send().expect(200);
+
+            List<String> log = jar.log();
+
+            assertClean(String.join("\n", log), owner);
+            List<JsonNode> lines = log.stream().map(JSON::readTree).toList();
+            assertThat(lines)
+                    .allSatisfy(line -> assertThat(line.propertyNames())
+                            .isSubsetOf(
+                                    "@timestamp",
+                                    "level",
+                                    "message",
+                                    "logger_name",
+                                    "thread_name",
+                                    "requestId",
+                                    "stack_trace"));
+            assertThat(lines)
+                    .filteredOn(line -> line.get("level").stringValue().equals("ERROR"))
+                    .singleElement()
+                    .satisfies(line -> {
+                        assertThat(line.get("requestId").stringValue()).isEqualTo(failed.header("X-Request-Id"));
+                        assertThat(line.get("stack_trace").stringValue()).contains("ck_vehicles_test");
+                    });
+        }
     }
 
     private void refuseSignInsAndRegistrations(Session owner) {
@@ -119,7 +162,7 @@ class LogHygieneIT {
         api.post("/vehicles").as(owner).json(wrong).send().expectError(400, "VALIDATION_FAILED", "year INVALID_FORMAT");
     }
 
-    private static void assertClean(CapturedOutput log, Session owner) {
+    private static void assertClean(CharSequence log, Session owner) {
         assertThat(log)
                 .doesNotContain(
                         owner.email(),
