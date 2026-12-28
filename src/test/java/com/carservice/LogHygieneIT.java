@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import com.carservice.support.ApiClient;
+import com.carservice.support.ApiResponse;
+import com.carservice.support.Bodies;
 import com.carservice.support.IntegrationTest;
 import com.carservice.support.Session;
 import com.carservice.support.TestShops;
@@ -48,11 +50,13 @@ class LogHygieneIT {
             Session owner = shops.registerOwner();
             refuseSignInsAndRegistrations(owner);
             refuseVehicles(owner);
+            Session phone = reuseRefreshToken(owner);
             api.get("/vehicles?q=Aurel").as(owner).send().expect(200);
             api.get("/customers/Aurel").as(owner).send().expectError(404, "NOT_FOUND");
 
             assertClean(log, owner);
-            assertThat(log).contains("search_key(?)");
+            assertClean(log, phone);
+            assertThat(log).contains("search_key(?)", "an old refresh token came back");
         } finally {
             sql.setLevel(null);
         }
@@ -83,10 +87,24 @@ class LogHygieneIT {
                 .json(Map.of("shopName", "x", "fullName", "x", "email", owner.email(), "password", "gresit-de-tot"))
                 .send()
                 .expectError(409, "EMAIL_TAKEN", "email TAKEN");
-        api.post("/auth/mobile/refresh")
-                .json(Map.of("refreshToken", owner.refreshToken()))
-                .send()
-                .expectError(401, "SESSION_ENDED");
+        refresh(owner.refreshToken()).expectError(401, "SESSION_ENDED");
+    }
+
+    /** @return the session that ends with it */
+    private Session reuseRefreshToken(Session owner) {
+        Session phone = shops.signInOnMobile(owner.email(), owner.password());
+        String next = refresh(phone.refreshToken())
+                .expect(200)
+                .json()
+                .get("refreshToken")
+                .stringValue();
+        refresh(next).expect(200);
+        refresh(phone.refreshToken()).expectError(401, "SESSION_ENDED");
+        return phone;
+    }
+
+    private ApiResponse refresh(String token) {
+        return api.post("/auth/mobile/refresh").json(Bodies.refresh(token)).send();
     }
 
     private void refuseVehicles(Session owner) {

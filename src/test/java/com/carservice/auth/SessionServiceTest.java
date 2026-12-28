@@ -28,10 +28,14 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.function.Executable;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 /** The table of refresh results in ADR 0002, row by row, and the checks at sign-in. */
+@ExtendWith(OutputCaptureExtension.class)
 class SessionServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-12-22T10:00:00Z");
@@ -171,6 +175,19 @@ class SessionServiceTest {
         store("current", parent, LATER);
 
         assertReuseEndsTheSession();
+    }
+
+    @Test
+    void warnsAboutAReusedTokenWithTheIdsToLookFor(CapturedOutput log) {
+        store(PRESENTED, null, LATER).retire(EARLIER);
+        store("current", null, LATER);
+
+        assertReuseEndsTheSession();
+
+        assertThat(log.getOut())
+                .containsOnlyOnce("WARN")
+                .contains(session.getId().toString(), user.getId().toString())
+                .doesNotContain(PRESENTED);
     }
 
     @Test

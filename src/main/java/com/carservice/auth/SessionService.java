@@ -16,6 +16,8 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +30,8 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 class SessionService {
+
+    private static final Logger log = LoggerFactory.getLogger(SessionService.class);
 
     private final UserSessionRepository sessions;
     private final RefreshTokenRepository tokens;
@@ -99,6 +103,7 @@ class SessionService {
             RefreshToken current = tokens.findCurrent(session.getId()).orElseThrow();
             if (!presented.mayBeRetried(current, settings.refreshRetryWindow(), now)) {
                 session.revoke(now);
+                log.warn("Ended session {} of user {}: an old refresh token came back", session.getId(), user.getId());
                 throw ended();
             }
             current.retire(now);
