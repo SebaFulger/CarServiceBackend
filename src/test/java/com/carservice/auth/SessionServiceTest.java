@@ -85,6 +85,7 @@ class SessionServiceTest {
     void startsASessionForAProvenPassword() {
         IssuedSession started = service.start(proven(HASH), SessionClient.MOBILE);
 
+        assertThat(started.sessionId()).isEqualTo(session.getId());
         assertThat(started.user().email()).isEqualTo("ana@nord.test");
         assertThat(started.accessTokenLifetime()).isEqualTo(Duration.ofMinutes(15));
         assertThat(started.refreshTokenLifetime()).isEqualTo(Duration.ofDays(14));
@@ -227,10 +228,22 @@ class SessionServiceTest {
     void signsOutOnlyTheClientTheTokenWasIssuedFor() {
         store(PRESENTED, null, LATER);
 
-        service.end(PRESENTED, SessionClient.MOBILE);
+        service.end(PRESENTED, SessionClient.MOBILE, null);
         assertThat(session.isOpen(NOW)).isTrue();
 
-        service.end(PRESENTED, SessionClient.WEB);
+        service.end(PRESENTED, SessionClient.WEB, null);
+        assertThat(session.isOpen(NOW)).isFalse();
+    }
+
+    @Test
+    void endsNoOtherSessionThanTheOneThatWasMeant() {
+        store(PRESENTED, null, LATER);
+
+        assertThat(service.end(PRESENTED, SessionClient.WEB, UUID.randomUUID())).isFalse();
+        assertThat(session.isOpen(NOW)).isTrue();
+
+        assertThat(service.end("unknown", SessionClient.WEB, UUID.randomUUID())).isTrue();
+        assertThat(service.end(PRESENTED, SessionClient.WEB, session.getId())).isTrue();
         assertThat(session.isOpen(NOW)).isFalse();
     }
 

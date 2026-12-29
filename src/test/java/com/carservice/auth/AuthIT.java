@@ -46,7 +46,8 @@ class AuthIT {
         ApiResponse signedIn = login(email, "cheie-dinamometrica").expect(200);
 
         JsonNode body = signedIn.json();
-        assertThat(body.propertyNames()).containsExactlyInAnyOrder("accessToken", "expiresInSeconds", "user");
+        assertThat(body.propertyNames())
+                .containsExactlyInAnyOrder("sessionId", "accessToken", "expiresInSeconds", "user");
         assertThat(body.get("expiresInSeconds").intValue()).isEqualTo(900);
         assertThat(body.get("user").toString()).isEqualTo("""
                         {"id":"%s","fullName":"Ștefan Moldovan","email":"%s","role":"OWNER",\
@@ -263,6 +264,36 @@ class AuthIT {
         logout("not-a-token").expect(204);
     }
 
+    /** Ana's sign-out was waiting while Vlad signed in from another tab, so it carries his cookie. */
+    @Test
+    void leavesTheSessionAndTheCookieOfSomeoneElseAlone() {
+        Session ana = shops.registerOwner();
+        ApiResponse vlad = login(ana.email(), ana.password()).expect(200);
+        String vladsCookie = vlad.cookie("refresh_token");
+        String anasSession = sessionOf(refresh(ana.refreshToken()).expect(200));
+
+        ApiResponse late = logout(vladsCookie, anasSession).expect(204);
+
+        assertThat(late.setCookie("refresh_token")).isEmpty();
+        assertGivesAccess(ana.accessToken());
+        ApiResponse renewed = refresh(vladsCookie).expect(200);
+        assertThat(sessionOf(renewed)).isEqualTo(sessionOf(vlad)).isNotEqualTo(anasSession);
+
+        ApiResponse meant =
+                logout(renewed.cookie("refresh_token"), sessionOf(vlad)).expect(204);
+        assertThat(meant.setCookie("refresh_token").orElseThrow()).startsWith("refresh_token=;");
+        refresh(renewed.cookie("refresh_token")).expectError(401, "SESSION_ENDED");
+        assertGivesAccess(ana.accessToken());
+    }
+
+    @Test
+    void clearsACookieThatBelongsToNoSession() {
+        ApiResponse signedOut =
+                logout("not-a-token", UUID.randomUUID().toString()).expect(204);
+
+        assertThat(signedOut.setCookie("refresh_token").orElseThrow()).startsWith("refresh_token=;");
+    }
+
     @Test
     void keepsPhoneSessionsApartFromTheWeb() {
         Session web = shops.registerOwner();
@@ -371,6 +402,17 @@ class AuthIT {
 
     private ApiResponse logout(String token) {
         return api.post("/auth/logout").cookie("refresh_token", token).csrf().send();
+    }
+
+    private ApiResponse logout(String token, String sessionId) {
+        return api.post("/auth/logout?sessionId=" + sessionId)
+                .cookie("refresh_token", token)
+                .csrf()
+                .send();
+    }
+
+    private static String sessionOf(ApiResponse signedIn) {
+        return signedIn.json().get("sessionId").stringValue();
     }
 
     private ApiResponse changePassword(Session session, String current, String next) {

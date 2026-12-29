@@ -7,6 +7,7 @@ import com.carservice.user.Credentials;
 import com.carservice.user.Passwords;
 import com.carservice.user.UserRepository;
 import java.util.Optional;
+import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
@@ -44,8 +45,13 @@ class SignInService {
         return TenantScope.inShop(token.shopId(), () -> sessions.exchange(token.hash(), client));
     }
 
-    void signOut(@Nullable String refreshToken, SessionClient client) {
-        RefreshTokenValue.parse(refreshToken)
-                .ifPresent(token -> TenantScope.inShop(token.shopId(), () -> sessions.end(token.hash(), client)));
+    /**
+     * @param meant the session to end, or null for whichever the token belongs to
+     * @return false if the token belongs to another session than the one that was meant, which then goes on
+     */
+    boolean signOut(@Nullable String refreshToken, SessionClient client, @Nullable UUID meant) {
+        return RefreshTokenValue.parse(refreshToken)
+                .map(token -> TenantScope.inShop(token.shopId(), () -> sessions.end(token.hash(), client, meant)))
+                .orElse(true);
     }
 }

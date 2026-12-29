@@ -113,13 +113,22 @@ class SessionService {
         return issue(session, presented.getId(), user, shop, now);
     }
 
-    /** Any token of the session will do: after a lost response an old one is all the client has. */
+    /**
+     * Any token of the session will do: after a lost response an old one is all the client has.
+     *
+     * @param meant the session the caller wants to end, or null for whichever the token belongs to
+     * @return false if the token belongs to another session than the one that was meant, which then goes on
+     */
     @Transactional
-    void end(String tokenHash, SessionClient client) {
-        tokens.findSessionId(tokenHash)
-                .flatMap(sessions::findAndLock)
+    boolean end(String tokenHash, SessionClient client, @Nullable UUID meant) {
+        Optional<UUID> found = tokens.findSessionId(tokenHash);
+        if (meant != null && found.isPresent() && !found.get().equals(meant)) {
+            return false;
+        }
+        found.flatMap(sessions::findAndLock)
                 .filter(session -> session.belongsTo(client))
                 .ifPresent(session -> session.revoke(clock.instant()));
+        return true;
     }
 
     /** Part of the transaction that takes the access away, which has already locked the user. */
@@ -155,6 +164,7 @@ class SessionService {
         Instant expiresAt = ifUnused.isBefore(session.getExpiresAt()) ? ifUnused : session.getExpiresAt();
         tokens.save(new RefreshToken(session.getId(), parentId, next.hash(), now, expiresAt));
         return new IssuedSession(
+                session.getId(),
                 accessTokens.issue(user.getId(), shop.getId(), session.getId()),
                 accessTokens.lifetime(),
                 next.text(),

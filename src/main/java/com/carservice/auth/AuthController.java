@@ -4,6 +4,7 @@ import com.carservice.common.openapi.Refuses;
 import jakarta.annotation.security.PermitAll;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import java.util.UUID;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -69,9 +71,12 @@ class AuthController {
     @Refuses(403)
     void logout(
             @CookieValue(name = RefreshCookie.NAME, required = false) String refreshToken,
+            @RequestParam(required = false) UUID sessionId,
             HttpServletResponse response) {
-        signIns.signOut(refreshToken, SessionClient.WEB);
-        response.addHeader(HttpHeaders.SET_COOKIE, cookie.cleared());
+        // Otherwise someone else has signed in from another tab in the meantime, and the cookie is theirs.
+        if (signIns.signOut(refreshToken, SessionClient.WEB, sessionId)) {
+            response.addHeader(HttpHeaders.SET_COOKIE, cookie.cleared());
+        }
     }
 
     private SessionResponse withCookie(IssuedSession session, HttpServletResponse response) {

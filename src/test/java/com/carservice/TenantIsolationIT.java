@@ -8,6 +8,7 @@ import static com.carservice.support.Bodies.newWork;
 import static com.carservice.support.Bodies.passwordChange;
 import static com.carservice.support.Bodies.refresh;
 import static com.carservice.support.Bodies.shopChange;
+import static com.carservice.support.Bodies.signIn;
 import static com.carservice.support.Bodies.vehicleChange;
 import static com.carservice.support.Bodies.with;
 import static com.carservice.support.Bodies.workChange;
@@ -68,7 +69,7 @@ class TenantIsolationIT {
 
     /** What a request can borrow from a shop. */
     private record Belongings(
-            UUID shop, UUID user, UUID vehicle, UUID work, String plate, String vin, String customer) {}
+            UUID shop, UUID user, UUID session, UUID vehicle, UUID work, String plate, String vin, String customer) {}
 
     /** @param id the input that holds an id of the other shop, or null if it is something else of theirs */
     private record Borrowing(String endpoint, String id, String answer, Function<Belongings, Call> request) {
@@ -113,6 +114,7 @@ class TenantIsolationIT {
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
+            UUID.randomUUID(),
             "B99NIM",
             "WVWZZZ1KZAW000999",
             "Nimeni");
@@ -131,6 +133,7 @@ class TenantIsolationIT {
         theirs = new Belongings(
                 stranger.shopId(),
                 theirMechanic.userId(),
+                sessionOf(theirMechanic),
                 vehicle,
                 shops.addWork(theirMechanic, vehicle),
                 car.get("licensePlate").toString().replace(" ", ""),
@@ -231,6 +234,13 @@ class TenantIsolationIT {
                         "nothing",
                         their -> api.post("/auth/logout")
                                 .cookie("refresh_token", movedTo(their.shop(), mine.owner()))
+                                .csrf()),
+                new Borrowing(
+                        "POST /auth/logout",
+                        "sessionId",
+                        "nothing",
+                        their -> api.post("/auth/logout?sessionId=" + their.session())
+                                .cookie("refresh_token", mine.owner().refreshToken())
                                 .csrf()),
                 new Borrowing(
                         "POST /auth/mobile/refresh",
@@ -335,6 +345,17 @@ class TenantIsolationIT {
         return Stream.concat(
                         rows.of(theirs.shop()).stream(), rows.of(mine.owner().shopId()).stream())
                 .toList();
+    }
+
+    private UUID sessionOf(Session someone) {
+        String id = api.post("/auth/login")
+                .json(signIn(someone.email(), someone.password()))
+                .send()
+                .expect(200)
+                .json()
+                .get("sessionId")
+                .stringValue();
+        return UUID.fromString(id);
     }
 
     private Mine openShop() {

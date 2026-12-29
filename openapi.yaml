@@ -125,7 +125,13 @@ paths:
       summary: End the web session
       description: |
         Ends the session behind the cookie, even if the token was already used, and clears the cookie.
-        Succeeds even if there is no session left.
+        Succeeds even if there is no session left. If `sessionId` is given and the cookie belongs to another session,
+        nothing happens to either: someone else has signed in from another tab in the meantime.
+      parameters:
+        - name: sessionId
+          in: query
+          description: The session this page means to end.
+          schema: { type: string, format: uuid }
       security:
         - refreshCookie: []
           csrfToken: []
@@ -740,8 +746,9 @@ components:
 
     Session:
       type: object
-      required: [accessToken, expiresInSeconds, user]
+      required: [sessionId, accessToken, expiresInSeconds, user]
       properties:
+        sessionId: { type: string, format: uuid }
         accessToken: { type: string }
         expiresInSeconds: { type: integer, format: int32 }
         user: { $ref: "#/components/schemas/CurrentUser" }

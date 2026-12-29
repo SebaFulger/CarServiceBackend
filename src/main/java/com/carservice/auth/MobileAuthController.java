@@ -40,6 +40,6 @@ class MobileAuthController {
     @PostMapping("/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void mobileLogout(@Valid @RequestBody RefreshRequest request) {
-        signIns.signOut(request.refreshToken(), SessionClient.MOBILE);
+        signIns.signOut(request.refreshToken(), SessionClient.MOBILE, null);
     }
 }
