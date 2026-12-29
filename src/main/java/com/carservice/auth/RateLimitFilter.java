@@ -89,7 +89,9 @@ class RateLimitFilter extends OncePerRequestFilter {
                             RESET_PASSWORD,
                             CONFIRM_EMAIL_CHANGE,
                             LOOK_UP_INVITATION,
-                            ACCEPT_INVITATION -> Kind.LINK;
+                            ACCEPT_INVITATION,
+                            OPEN_SHARE_LINK -> Kind.LINK;
+                    case DOWNLOAD_SHARED_REPORT -> Kind.DOCUMENT;
                     case CSRF, LOGOUT, MOBILE_LOGOUT -> Kind.OTHER;
                 })
                 .orElseGet(() -> DOCUMENTS.matches(request) ? Kind.DOCUMENT : Kind.OTHER);

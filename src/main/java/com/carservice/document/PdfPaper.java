@@ -190,7 +190,7 @@ final class PdfPaper {
         page.setFont(style.font().font(), style.size());
         page.setNonStrokingColor(style.color());
         page.newLineAtOffset(x, HEIGHT - y - style.size());
-        page.showTextWithPositioning(PdfFont.withoutLigatures(cleanLine));
+        page.showText(cleanLine);
         page.endText();
     }
 

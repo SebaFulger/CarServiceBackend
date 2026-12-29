@@ -11,6 +11,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.carservice.audit.AuditAction;
@@ -122,7 +123,8 @@ class VehicleServiceTest {
     void leavesPastWorkWithTheOwnerWhoSoldTheVehicle() {
         serviceAt(BEFORE_MIDNIGHT).changeCustomer(ME, ownedVehicle(), givenTo(CUSTOMER, CustomerChangeMode.TRANSFER));
 
-        verifyNoInteractions(events);
+        verify(events).publishEvent(new VehicleTransferred(ME, ID));
+        verifyNoMoreInteractions(events);
         verifyLogged(AuditAction.CUSTOMER_CHANGED);
     }
 
@@ -131,6 +133,7 @@ class VehicleServiceTest {
         serviceAt(BEFORE_MIDNIGHT).changeCustomer(ME, ownedVehicle(), givenTo(CUSTOMER, CustomerChangeMode.CORRECTION));
 
         verify(events).publishEvent(new PastWorkReassigned(ME, ID, FORMER_CUSTOMER, CUSTOMER));
+        verifyNoMoreInteractions(events);
         verifyLogged(AuditAction.CUSTOMER_CORRECTED);
     }
 
@@ -142,13 +145,13 @@ class VehicleServiceTest {
         verify(events).publishEvent(new PastWorkReassigned(ME, ID, null, CUSTOMER));
     }
 
-    /** Nothing would change, so nobody has a reason to refuse. */
-    @Test
-    void leavesPastWorkAloneWhenACorrectionNamesTheSameCustomer() {
+    /** Nothing would change, so nobody has a reason to refuse and no share link has to stop. */
+    @ParameterizedTest
+    @EnumSource(CustomerChangeMode.class)
+    void changesNothingElseWhenTheCustomerIsTheSame(CustomerChangeMode mode) {
         when(customers.findAndLockShared(FORMER_CUSTOMER)).thenReturn(Optional.of(mock(Customer.class)));
 
-        serviceAt(BEFORE_MIDNIGHT)
-                .changeCustomer(ME, ownedVehicle(), givenTo(FORMER_CUSTOMER, CustomerChangeMode.CORRECTION));
+        serviceAt(BEFORE_MIDNIGHT).changeCustomer(ME, ownedVehicle(), givenTo(FORMER_CUSTOMER, mode));
 
         verifyNoInteractions(events);
     }

@@ -153,7 +153,7 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.rate-limits.account-requests-per-hour` | `10` | Registrations and password resets together, per IP address |
 | `app.rate-limits.sign-ins-per-minute` | `20` | Per IP address |
 | `app.rate-limits.refreshes-per-minute` | `60` | Per IP address |
-| `app.rate-limits.links-per-minute` | `60` | Everything behind a link from an email, per IP address |
+| `app.rate-limits.links-per-minute` | `60` | Everything behind a link from an email, and pages behind a share link, per IP address |
 | `app.rate-limits.documents-per-minute` | `20` | PDF and CSV files together, per signed-in user, or per IP address behind a share link |
 | `app.rate-limits.other-per-minute` | `600` | Per signed-in user, or per IP address when nobody is signed in |
 | `sentry.dsn` | none, so off | The address of a Sentry project. Each error with an exception is reported there: its type, the lines of code and the request's id, without any message |
@@ -195,6 +195,10 @@ nothing is left behind (ADR 0008).
 PDFs are drawn for each request and never stored (ADR 0013). Their words are in `src/main/resources/texts`, the font next
 to its licence in `src/main/resources/fonts`. A letter that the font does not have becomes `?`. The logo is opened by the
 API and only its pixels go into the document, so nothing hidden in the file reaches a customer.
+
+A share link opens the page `/s` of the web app, with its token after `#`. The database keeps a hash. The page and its
+PDF are made from the same record, `ReportForStrangers`, which has no customer and no mechanic. A link that has been
+stopped, for whatever reason, gets the answer of one that never existed.
 
 ## Health and metrics
 

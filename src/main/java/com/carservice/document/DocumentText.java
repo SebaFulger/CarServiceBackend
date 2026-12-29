@@ -44,6 +44,10 @@ enum DocumentText {
     FUEL_ELECTRIC,
     FUEL_OTHER;
 
+    private final String key = StringUtils.uncapitalize(Arrays.stream(name().split("_"))
+            .map(word -> StringUtils.capitalize(word.toLowerCase(Locale.ROOT)))
+            .collect(Collectors.joining()));
+
     /** For the text of a value from a fixed list, such as FUEL_DIESEL for DIESEL. */
     static DocumentText of(String list, Enum<?> value) {
         return valueOf(list + "_" + value.name());
@@ -51,8 +55,6 @@ enum DocumentText {
 
     /** As the files spell it, such as {@code pageOf}. */
     String key() {
-        return StringUtils.uncapitalize(Arrays.stream(name().split("_"))
-                .map(word -> StringUtils.capitalize(word.toLowerCase(Locale.ROOT)))
-                .collect(Collectors.joining()));
+        return key;
     }
 }

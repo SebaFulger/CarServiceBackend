@@ -43,6 +43,10 @@ public final class Bodies {
         return new HashMap<>(Map.of("token", token));
     }
 
+    public static Map<String, Object> newShareLink(UUID vehicle) {
+        return new HashMap<>(Map.of("vehicleId", vehicle, "expiresInDays", 7));
+    }
+
     public static Map<String, Object> passwordReset(String token) {
         return new HashMap<>(Map.of("token", token, "newPassword", "alta-cheie-dinamometrica"));
     }

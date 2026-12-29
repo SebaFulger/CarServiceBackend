@@ -8,6 +8,7 @@ import static com.carservice.support.Bodies.invitation;
 import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.newCustomer;
 import static com.carservice.support.Bodies.newEmail;
+import static com.carservice.support.Bodies.newShareLink;
 import static com.carservice.support.Bodies.newShop;
 import static com.carservice.support.Bodies.newTemplate;
 import static com.carservice.support.Bodies.newVehicle;
@@ -48,6 +49,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import tools.jackson.databind.JsonNode;
 
 /**
  * The table of roles in docs/architecture.md, cell by cell. Every request is valid and aims at something that
@@ -119,6 +121,11 @@ class RolesIT {
             GET /job-templates/{id}       | 200 200 200 401
             PUT /job-templates/{id}       | 200 403 403 401
             DELETE /job-templates/{id}    | 204 403 403 401
+            GET /share-links              | 200 200 403 401
+            POST /share-links             | 201 201 403 401
+            DELETE /share-links/{id}      | 204 204 403 401
+            POST /share/report            | 200 200 200 200
+            POST /share/report.pdf        | 200 200 200 200
             GET /search                   | 200 200 200 401
             GET /audit-log                | 200 403 403 401
             """;
@@ -280,6 +287,11 @@ class RolesIT {
             case "DELETE /service-records/{id}" -> api.delete("/service-records/" + addWork());
             case "GET /vehicles/{id}/report.pdf" -> api.get("/vehicles/" + addVehicle() + "/report.pdf");
             case "GET /service-records/{id}/report.pdf" -> api.get("/service-records/" + addWork() + "/report.pdf");
+            case "GET /share-links" -> api.get("/share-links?vehicleId=" + addVehicle());
+            case "POST /share-links" -> api.post("/share-links").json(newShareLink(addVehicle()));
+            case "DELETE /share-links/{id}" -> api.delete("/share-links/" + addShareLink());
+            case "POST /share/report", "POST /share/report.pdf" ->
+                api.post(pathOf(cell)).json(link(shops.share(team.owner(), addVehicle())));
             case "GET /search" -> api.get("/search?q=dacia");
             case "POST /job-templates" -> api.post("/job-templates").json(newTemplate());
             case "GET /job-templates/{id}" -> api.get("/job-templates/" + addTemplate());
@@ -346,6 +358,16 @@ class RolesIT {
 
     private UUID addWork() {
         return shops.addWork(team.owner(), addVehicle());
+    }
+
+    private UUID addShareLink() {
+        JsonNode created = api.post("/share-links")
+                .as(team.owner())
+                .json(newShareLink(addVehicle()))
+                .send()
+                .expect(201)
+                .json();
+        return UUID.fromString(created.get("link").get("id").stringValue());
     }
 
     private UUID addTemplate() {

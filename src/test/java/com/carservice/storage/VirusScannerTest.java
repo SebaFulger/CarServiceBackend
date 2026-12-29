@@ -20,11 +20,14 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class VirusScannerTest {
 
+    /** Whoever answers at all gets as long as a busy machine needs. */
+    private static final Duration GENEROUS = Duration.ofSeconds(30);
+
     /** Several parts, and more than a connection holds while nobody reads. */
     private static final int LARGE = 8 * 1024 * 1024;
 
     private final FakeClamd clamd = new FakeClamd();
-    private final VirusScanner scanner = scannerAt(clamd.port());
+    private final VirusScanner scanner = scannerAt(clamd.port(), GENEROUS);
 
     @AfterEach
     void stop() {
@@ -65,7 +68,9 @@ class VirusScannerTest {
             assertTimeoutPreemptively(
                     Duration.ofSeconds(5),
                     () -> assertRefused(
-                            ErrorCode.UPLOADS_UNAVAILABLE, scannerAt(hanging.port()), TestFiles.jpegOf(LARGE)));
+                            ErrorCode.UPLOADS_UNAVAILABLE,
+                            scannerAt(hanging.port(), Duration.ofSeconds(1)),
+                            TestFiles.jpegOf(LARGE)));
         }
     }
 
@@ -79,8 +84,8 @@ class VirusScannerTest {
         assertThat(clamd.scanned()).isZero();
     }
 
-    private static VirusScanner scannerAt(int port) {
-        return new VirusScanner(new ScannerProperties(Scanner.CLAMAV, "localhost", port, Duration.ofSeconds(1)));
+    private static VirusScanner scannerAt(int port, Duration timeout) {
+        return new VirusScanner(new ScannerProperties(Scanner.CLAMAV, "localhost", port, timeout));
     }
 
     private static SentFile file(byte[] content) {

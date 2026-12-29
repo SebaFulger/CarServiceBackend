@@ -90,6 +90,20 @@ class SessionCleanupIT {
         assertThat(countersOf(email)).isZero();
     }
 
+    @Test
+    void deletesShareLinksThatNoLongerWork() {
+        Session owner = shops.registerOwner();
+        UUID car = shops.addVehicle(owner);
+        api.post("/share-links").as(owner).json(Bodies.newShareLink(car)).send().expect(201);
+        shops.share(owner, car);
+
+        clock.advance(Duration.ofDays(7));
+        cleanup.deleteEnded();
+
+        assertThat(count("SELECT count(*) FROM share_links WHERE shop_id = ?", owner.shopId()))
+                .isEqualTo(1);
+    }
+
     private long sessionsOf(UUID shop) {
         return count("SELECT count(*) FROM user_sessions WHERE shop_id = ?", shop);
     }

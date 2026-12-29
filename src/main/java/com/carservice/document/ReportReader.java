@@ -5,6 +5,7 @@ import com.carservice.common.error.ErrorCode;
 import com.carservice.servicerecord.WorkLineResponse;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
+import com.carservice.tenancy.ShopToken;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
@@ -27,11 +28,13 @@ class ReportReader {
     private static final int MOST_JOBS = 500;
 
     private final ReportRepository reports;
+    private final ShareLinkRepository links;
     private final ShopRepository shops;
     private final Clock clock;
 
-    ReportReader(ReportRepository reports, ShopRepository shops, Clock clock) {
+    ReportReader(ReportRepository reports, ShareLinkRepository links, ShopRepository shops, Clock clock) {
         this.reports = reports;
+        this.links = links;
         this.shops = shops;
         this.clock = clock;
     }
@@ -59,6 +62,34 @@ class ReportReader {
                 reports.findCar(job.vehicleId()).orElseThrow(),
                 reports.findOwnerAt(serviceRecordId).orElse(null),
                 List.of(job),
+                false);
+    }
+
+    /**
+     * What a share link shows. Whatever has stopped it is asked for in one query, so that no refusal takes longer than
+     * another and tells why.
+     */
+    ReportForStrangers shared(ShopToken token) {
+        ShareLinkDetails link = links.findWorking(token.hash(), clock.instant())
+                .map(ShareLink::details)
+                .orElseThrow(() -> new ApiException(ErrorCode.LINK_NOT_VALID));
+        Report report = link.serviceRecordId() == null
+                ? history(token.shopId(), link.vehicleId())
+                : finishedJob(token.shopId(), link.serviceRecordId());
+        return new ReportForStrangers(report, link.expiresAt());
+    }
+
+    /** Empty until the job is finished. The link may be older than that. */
+    private Report finishedJob(UUID shopId, UUID serviceRecordId) {
+        Report report = job(shopId, serviceRecordId);
+        return new Report(
+                report.title(),
+                report.shop(),
+                report.logoKey(),
+                report.madeOn(),
+                report.car(),
+                report.owner(),
+                report.jobs().stream().filter(Report.Job::finished).toList(),
                 false);
     }
 

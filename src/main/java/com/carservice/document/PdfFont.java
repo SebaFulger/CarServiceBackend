@@ -3,9 +3,7 @@ package com.carservice.document;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.text.Normalizer;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import org.apache.fontbox.ttf.CmapLookup;
 import org.apache.fontbox.ttf.TTFParser;
@@ -28,6 +26,8 @@ final class PdfFont {
     PdfFont(PDDocument document, byte[] file) throws IOException {
         this.letters = new TTFParser().parse(new RandomAccessReadBuffer(file));
         document.registerTrueTypeFontForClosing(letters);
+        // Off, or "ffi" would be drawn as one glyph that the font has no letters for, and nobody could find the word.
+        letters.setEnableGsub(false);
         this.glyphs = letters.getUnicodeCmapLookup();
         this.font = PDType0Font.load(document, letters, true);
     }
@@ -62,21 +62,6 @@ final class PdfFont {
 
     float widthOf(int letter) {
         return widths.computeIfAbsent(letter, this::readWidth);
-    }
-
-    /**
-     * In parts that end after each f. PDFBox would draw "ffi" as one glyph, and nobody could find or copy the word any
-     * more, because the font does not say which letters that glyph stands for.
-     */
-    static Object[] withoutLigatures(String cleanText) {
-        List<Object> parts = new ArrayList<>();
-        int start = 0;
-        for (int f = cleanText.indexOf('f'); f >= 0; f = cleanText.indexOf('f', start)) {
-            parts.add(cleanText.substring(start, f + 1));
-            start = f + 1;
-        }
-        parts.add(cleanText.substring(start));
-        return parts.toArray();
     }
 
     private boolean has(int letter) {

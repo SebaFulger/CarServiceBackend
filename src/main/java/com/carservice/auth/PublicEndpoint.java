@@ -23,7 +23,9 @@ enum PublicEndpoint {
     LOGOUT(HttpMethod.POST, "/api/v1/auth/logout"),
     MOBILE_LOGIN(HttpMethod.POST, "/api/v1/auth/mobile/login"),
     MOBILE_REFRESH(HttpMethod.POST, "/api/v1/auth/mobile/refresh"),
-    MOBILE_LOGOUT(HttpMethod.POST, "/api/v1/auth/mobile/logout");
+    MOBILE_LOGOUT(HttpMethod.POST, "/api/v1/auth/mobile/logout"),
+    OPEN_SHARE_LINK(HttpMethod.POST, "/api/v1/share/report"),
+    DOWNLOAD_SHARED_REPORT(HttpMethod.POST, "/api/v1/share/report.pdf");
 
     private final RequestMatcher matcher;
 

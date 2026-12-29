@@ -8,7 +8,7 @@ import org.springframework.validation.annotation.Validated;
 /** @param url where the web app is. The start of every link, because a request could claim to be anywhere. */
 @Validated
 @ConfigurationProperties("app.site")
-record SiteProperties(
+public record SiteProperties(
         @NotNull(message = HOW_TO_SET_IT) @Pattern(regexp = "https?://[^\\s/]+", message = HOW_TO_SET_IT)
         String url) {
 

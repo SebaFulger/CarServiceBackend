@@ -1268,6 +1268,106 @@ paths:
               schema: { $ref: "#/components/schemas/SearchResults" }
         default: { $ref: "#/components/responses/Error" }
 
+  /share-links:
+    get:
+      tags: [documents]
+      operationId: listShareLinks
+      summary: Share links of a vehicle that still work
+      description: "Roles: OWNER, MECHANIC. Newest first. The address of a link is shown only once, when it is made."
+      parameters:
+        - name: vehicleId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: One page of share links
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShareLinkPage" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [documents]
+      operationId: createShareLink
+      summary: Make a link that shows a vehicle's history, or one job, without an account
+      description: |
+        Roles: OWNER, MECHANIC. 404 `VEHICLE_NOT_FOUND`, or `SERVICE_RECORD_NOT_FOUND` also if the job belongs to another
+        vehicle.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateShareLinkRequest" }
+      responses:
+        "201":
+          description: Share link, with its address
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NewShareLink" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /share-links/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      tags: [documents]
+      operationId: deleteShareLink
+      summary: Stop a share link
+      description: "Roles: OWNER, MECHANIC."
+      responses:
+        "204": { description: The link no longer works }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /share/report:
+    post:
+      tags: [documents]
+      operationId: openShareLink
+      summary: What a share link shows
+      description: |
+        Finished work only. Never the customer, the mechanic, notes or files. 404 `LINK_NOT_VALID` also if the vehicle or
+        the job is gone, the vehicle was transferred, or the shop is suspended or closed.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LinkRequest" }
+      responses:
+        "200":
+          description: Report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SharedReport" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /share/report.pdf:
+    post:
+      tags: [documents]
+      operationId: downloadSharedReport
+      summary: The same as a PDF
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Language"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LinkRequest" }
+      responses:
+        "200":
+          description: PDF
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
   /audit-log:
     get:
       tags: [audit-log]
@@ -1417,6 +1517,7 @@ components:
         - SERVICE_RECORD_NOT_FOUND
         - JOB_TEMPLATE_NOT_FOUND
         - ATTACHMENT_NOT_FOUND
+        - SHARE_LINK_NOT_FOUND
         - USER_NOT_FOUND
         - INVITATION_NOT_FOUND
         - LINK_NOT_VALID
@@ -2222,6 +2323,94 @@ components:
         vehicle: { $ref: "#/components/schemas/VehicleSummary" }
         serviceDate: { type: string, format: date }
         description: { type: string }
+
+    ShareLink:
+      type: object
+      required: [id, vehicleId, createdAt, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        vehicleId: { type: string, format: uuid }
+        serviceRecordId: { type: string, format: uuid, description: "If set, the link shows only this job." }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+
+    ShareLinkPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ShareLink" }
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
+
+    NewShareLink:
+      type: object
+      required: [link, url]
+      properties:
+        link: { $ref: "#/components/schemas/ShareLink" }
+        url: { type: string, description: "Shown this once. The database has only a hash of its token." }
+
+    CreateShareLinkRequest:
+      type: object
+      required: [vehicleId]
+      properties:
+        vehicleId: { type: string, format: uuid }
+        serviceRecordId: { type: string, format: uuid }
+        expiresInDays: { type: integer, format: int32, minimum: 1, maximum: 90, default: 30 }
+
+    SharedReport:
+      type: object
+      required: [shop, vehicle, jobs, currency, language, expiresAt]
+      properties:
+        shop: { $ref: "#/components/schemas/SharedShop" }
+        vehicle: { $ref: "#/components/schemas/SharedVehicle" }
+        jobs:
+          type: array
+          description: Newest first, at most 500.
+          items: { $ref: "#/components/schemas/SharedJob" }
+        currency: { $ref: "#/components/schemas/Currency" }
+        language: { $ref: "#/components/schemas/Language" }
+        expiresAt: { type: string, format: date-time }
+
+    SharedShop:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        phone: { type: string }
+        email: { type: string }
+        website: { type: string }
+        address: { type: string }
+        city: { type: string }
+        logoUrl: { type: string, description: Works for five minutes. }
+
+    SharedVehicle:
+      type: object
+      required: [licensePlate, brand, model]
+      properties:
+        licensePlate: { type: string }
+        vin: { type: string }
+        brand: { type: string }
+        model: { type: string }
+        year: { type: integer, format: int32 }
+        engine: { type: string }
+        fuel: { $ref: "#/components/schemas/Fuel" }
+
+    SharedJob:
+      type: object
+      required: [serviceDate, mileageKm, description, lines, total]
+      properties:
+        serviceDate: { type: string, format: date }
+        mileageKm: { type: integer, format: int32 }
+        description: { type: string }
+        warrantyNote: { type: string }
+        lines:
+          type: array
+          items: { $ref: "#/components/schemas/WorkLine" }
+        total: { type: number }
 
     AuditAction:
       type: string

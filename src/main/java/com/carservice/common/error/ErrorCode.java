@@ -19,6 +19,7 @@ public enum ErrorCode {
     SERVICE_RECORD_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such service record."),
     JOB_TEMPLATE_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such job template."),
     ATTACHMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such file."),
+    SHARE_LINK_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such share link."),
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such user."),
     INVITATION_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such invitation."),
     LINK_NOT_VALID(HttpStatus.NOT_FOUND, "The link does not work, or not any more."),

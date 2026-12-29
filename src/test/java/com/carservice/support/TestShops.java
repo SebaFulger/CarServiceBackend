@@ -124,6 +124,19 @@ public final class TestShops {
                 .id();
     }
 
+    /** @return the token in the address, for the history of the vehicle */
+    public String share(Session caller, UUID vehicle) {
+        String url = api.post("/share-links")
+                .as(caller)
+                .json(Map.of("vehicleId", vehicle))
+                .send()
+                .expect(201)
+                .json()
+                .get("url")
+                .stringValue();
+        return url.substring(url.indexOf('#') + 1);
+    }
+
     /** Of a vehicle, sent by the caller. */
     public UUID addFile(Session caller, UUID vehicle) {
         return api.post("/uploads/attachments?fileName=fata.jpg&vehicleId=" + vehicle)

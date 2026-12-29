@@ -16,6 +16,7 @@ import com.carservice.support.SharedStorage;
 import com.carservice.support.TestFiles;
 import com.carservice.support.TestShops;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -77,6 +78,7 @@ class LogHygieneIT {
             api.get("/customers?q=Aurel").as(owner).send().expect(200);
             api.get("/search?q=Aurel").as(owner).send().expect(200);
             handleFiles(owner);
+            links.addAll(openSharedReports(owner));
             api.get("/clients/Aurel").as(owner).send().expectError(404, "NOT_FOUND");
 
             assertClean(log, owner);
@@ -229,7 +231,18 @@ class LogHygieneIT {
                 .json(Bodies.acceptance(invitation))
                 .send()
                 .expect(204);
-        return List.of(colleague.email(), newEmail, invited, change, reset, invitation);
+        return new ArrayList<>(List.of(colleague.email(), newEmail, invited, change, reset, invitation));
+    }
+
+    /** @return the tokens of the links, one that works and one that does not */
+    private List<String> openSharedReports(Session owner) {
+        String token = shops.share(owner, shops.addVehicle(owner));
+        String unknown = token.substring(0, 40) + "x".repeat(24);
+        for (String page : List.of("/share/report", "/share/report.pdf")) {
+            api.post(page).json(Bodies.link(token)).send().expect(200);
+            api.post(page).json(Bodies.link(unknown)).send().expectError(404, "LINK_NOT_VALID");
+        }
+        return List.of(token, unknown);
     }
 
     private ApiResponse refresh(String token) {

@@ -52,7 +52,7 @@ class ReportService {
     }
 
     /** Also reads the report only when its turn has come, or those that wait could fill the memory. */
-    private byte[] draw(Supplier<Report> source, @Nullable Language language) {
+    byte[] draw(Supplier<Report> source, @Nullable Language language) {
         try (var turn = turns.take()) {
             Report report = source.get();
             Wording words = texts.in(language == null ? report.shop().language() : language);

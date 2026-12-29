@@ -1,5 +1,6 @@
 package com.carservice.auth;
 
+import com.carservice.document.ShareLinkService;
 import com.carservice.tenancy.TenantScope;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,11 +16,14 @@ class SessionCleanup {
     private final SessionService sessions;
     private final LoginThrottle throttle;
     private final Registrations registrations;
+    private final ShareLinkService shareLinks;
 
-    SessionCleanup(SessionService sessions, LoginThrottle throttle, Registrations registrations) {
+    SessionCleanup(
+            SessionService sessions, LoginThrottle throttle, Registrations registrations, ShareLinkService shareLinks) {
         this.sessions = sessions;
         this.throttle = throttle;
         this.registrations = registrations;
+        this.shareLinks = shareLinks;
     }
 
     @Scheduled(cron = "${app.session.cleanup-cron}")
@@ -27,10 +31,12 @@ class SessionCleanup {
         int endedSessions = TenantScope.inSystem(sessions::deleteEnded);
         int endedLocks = throttle.deleteExpired();
         int unconfirmed = registrations.deleteExpired();
+        int expiredShares = TenantScope.inSystem(shareLinks::deleteExpired);
         log.info(
-                "Deleted {} ended sessions, {} expired sign-in counters and {} unconfirmed registrations",
+                "Deleted {} ended sessions, {} expired sign-in counters, {} unconfirmed registrations and {} expired share links",
                 endedSessions,
                 endedLocks,
-                unconfirmed);
+                unconfirmed,
+                expiredShares);
     }
 }

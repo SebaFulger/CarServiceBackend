@@ -93,6 +93,7 @@ class RateLimitFilterTest {
 
         assertRefused("/api/v1/auth/invitations/accept", "10.0.0.1");
         assertRefused("/api/v1/auth/email-change/confirm", "10.0.0.1");
+        assertRefused("/api/v1/share/report", "10.0.0.1");
         assertAllowed(2, REGISTER, "10.0.0.1");
     }
 
@@ -115,6 +116,14 @@ class RateLimitFilterTest {
         assertRefused(car + "/report.pdf", "10.0.0.2");
 
         assertAllowed(5, car, "10.0.0.1");
+    }
+
+    /** Whoever tries out tokens has no account, so the address is all there is to count. */
+    @Test
+    void countsSharedDocumentsByAddress() throws Exception {
+        assertAllowed(3, "/api/v1/share/report.pdf", "10.0.0.1");
+        assertRefused("/api/v1/share/report.pdf", "10.0.0.1");
+        assertAllowed(3, "/api/v1/share/report.pdf", "10.0.0.2");
     }
 
     @Test
@@ -141,7 +150,8 @@ class RateLimitFilterTest {
     }
 
     private MockHttpServletResponse send(String path, String address) throws Exception {
-        var request = new MockHttpServletRequest(path.contains("/auth/") ? "POST" : "GET", path);
+        var request =
+                new MockHttpServletRequest(path.contains("/auth/") || path.contains("/share/") ? "POST" : "GET", path);
         request.setRemoteAddr(address);
         var response = new MockHttpServletResponse();
         filter.doFilter(request, response, (req, res) -> {});

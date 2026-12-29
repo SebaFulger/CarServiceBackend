@@ -528,6 +528,10 @@ class ValidationIT {
         valid.put(
                 "PUT /job-templates/{id}",
                 new Request("/job-templates/" + shops.addTemplate(caller), Bodies.templateChange(0), 200));
+        valid.put("POST /share-links", new Request("/share-links", Bodies.newShareLink(vehicle), 201));
+        String shared = shops.share(caller, vehicle);
+        valid.put("POST /share/report", new Request("/share/report", Bodies.link(shared), 200));
+        valid.put("POST /share/report.pdf", new Request("/share/report.pdf", Bodies.link(shared), 200));
         valid.put(
                 "PUT /users/me/password",
                 new Request(

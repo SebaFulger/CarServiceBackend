@@ -8,6 +8,7 @@ import static com.carservice.support.Bodies.invitation;
 import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.newCustomer;
 import static com.carservice.support.Bodies.newEmail;
+import static com.carservice.support.Bodies.newShareLink;
 import static com.carservice.support.Bodies.newShop;
 import static com.carservice.support.Bodies.newTemplate;
 import static com.carservice.support.Bodies.newVehicle;
@@ -93,6 +94,7 @@ class TenantIsolationIT {
             UUID work,
             UUID template,
             UUID file,
+            UUID shareLink,
             String email,
             String plate,
             String vin,
@@ -119,7 +121,7 @@ class TenantIsolationIT {
     private record Mine(Session owner, UUID customer, UUID vehicle, UUID work) {}
 
     /** From links in emails to us that nobody has used. */
-    private record Tokens(String registration, String password, String email, String invitation) {}
+    private record Tokens(String registration, String password, String email, String invitation, String share) {}
 
     @Autowired
     private ApiClient api;
@@ -143,6 +145,7 @@ class TenantIsolationIT {
     private JdbcClient jdbc;
 
     private final Belongings nobodys = new Belongings(
+            UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
@@ -180,6 +183,7 @@ class TenantIsolationIT {
                 shops.addWork(theirMechanic, vehicle),
                 shops.addTemplate(stranger),
                 shops.addFile(theirMechanic, vehicle),
+                shareLinkOf(stranger, vehicle),
                 theirMechanic.email(),
                 car.get("licensePlate").toString().replace(" ", ""),
                 car.get("vin").toString(),
@@ -190,7 +194,8 @@ class TenantIsolationIT {
                 shops.askForShop(newEmail()),
                 shops.askForNewPassword(mine.owner().email()),
                 shops.askForNewEmail(colleague, newEmail()),
-                shops.invite(mine.owner(), newEmail(), "MECHANIC"));
+                shops.invite(mine.owner(), newEmail(), "MECHANIC"),
+                shops.share(mine.owner(), mine.vehicle()));
         myPhone = shops.signInOnMobile(mine.owner().email(), mine.owner().password());
     }
 
@@ -262,6 +267,37 @@ class TenantIsolationIT {
                         "id",
                         "SERVICE_RECORD_NOT_FOUND",
                         their -> api.get("/service-records/" + their.work() + "/report.pdf")),
+                new Borrowing(
+                        "GET /share-links",
+                        "vehicleId",
+                        "empty page",
+                        their -> api.get("/share-links?vehicleId=" + their.vehicle())),
+                new Borrowing(
+                        "POST /share-links",
+                        "vehicleId",
+                        "VEHICLE_NOT_FOUND",
+                        their -> api.post("/share-links").json(newShareLink(their.vehicle()))),
+                new Borrowing(
+                        "POST /share-links",
+                        "serviceRecordId",
+                        "SERVICE_RECORD_NOT_FOUND",
+                        their -> api.post("/share-links")
+                                .json(with(newShareLink(mine.vehicle()), "serviceRecordId", their.work()))),
+                new Borrowing(
+                        "DELETE /share-links/{id}",
+                        "id",
+                        "SHARE_LINK_NOT_FOUND",
+                        their -> api.delete("/share-links/" + their.shareLink())),
+                new Borrowing(
+                        "POST /share/report",
+                        null,
+                        "LINK_NOT_VALID",
+                        their -> api.post("/share/report").json(link(movedTo(their.shop(), tokens.share())))),
+                new Borrowing(
+                        "POST /share/report.pdf",
+                        null,
+                        "LINK_NOT_VALID",
+                        their -> api.post("/share/report.pdf").json(link(movedTo(their.shop(), tokens.share())))),
                 new Borrowing(
                         "GET /attachments",
                         "vehicleId",
@@ -601,6 +637,19 @@ class TenantIsolationIT {
                 .send()
                 .expect(201)
                 .id();
+    }
+
+    private UUID shareLinkOf(Session owner, UUID vehicle) {
+        String id = api.post("/share-links")
+                .as(owner)
+                .json(newShareLink(vehicle))
+                .send()
+                .expect(201)
+                .json()
+                .get("link")
+                .get("id")
+                .stringValue();
+        return UUID.fromString(id);
     }
 
     private UUID sessionOf(Session someone) {

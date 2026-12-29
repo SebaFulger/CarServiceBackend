@@ -14,6 +14,7 @@ import com.carservice.jobtemplate.WorkLineKind;
 import com.carservice.servicerecord.ServiceRecordStatus;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
+import com.carservice.tenancy.ShopToken;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -32,14 +33,19 @@ class ReportReaderTest {
 
     private static final UUID SHOP = UUID.randomUUID();
     private static final UUID CAR = UUID.randomUUID();
+    private static final ShopToken TOKEN = ShopToken.generate(SHOP);
+
+    /** Half past midnight in Romania, and still the day before in UTC. */
+    private static final Instant NOW = Instant.parse("2026-12-29T22:30:00Z");
+
+    private static final Instant EXPIRY = NOW.plusSeconds(60);
     private static final Report.Owner OF_TODAY = new Report.Owner("Dan Rus", null);
     private static final Report.Owner OF_THEN = new Report.Owner("Ana Pop", null);
 
     private final ReportRepository reports = mock();
+    private final ShareLinkRepository links = mock();
     private final ShopRepository shops = mock();
-    // Half past midnight in Romania, and still the day before in UTC.
-    private final ReportReader reader =
-            new ReportReader(reports, shops, Clock.fixed(Instant.parse("2026-12-29T22:30:00Z"), ZoneOffset.UTC));
+    private final ReportReader reader = new ReportReader(reports, links, shops, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @BeforeEach
     void storeACar() {
@@ -95,10 +101,46 @@ class ReportReaderTest {
         assertThat(report.jobs()).singleElement().matches(only -> !only.finished());
     }
 
+    /** Whoever has the link learns what was done to the car, and nothing about anybody. */
+    @Test
+    void takesEverybodyOutOfASharedReport() {
+        share(null);
+        when(reports.findFinishedJobs(eq(CAR), any())).thenReturn(List.of(job(ServiceRecordStatus.DONE)));
+
+        ReportForStrangers shared = reader.shared(TOKEN);
+
+        assertThat(shared.expiresAt()).isEqualTo(EXPIRY);
+        assertThat(shared.report().owner()).isNull();
+        assertThat(shared.report().shop().taxId()).isNull();
+        assertThat(shared.report().car().mileageKm()).isNull();
+        assertThat(shared.report().jobs()).singleElement().matches(job -> job.mechanic() == null);
+    }
+
+    @Test
+    void sharesASingleJobOnlyOnceItIsFinished() {
+        ReportJob done = job(ServiceRecordStatus.DONE);
+        ReportJob open = job(ServiceRecordStatus.IN_PROGRESS);
+        when(reports.findJob(done.id())).thenReturn(Optional.of(done));
+        when(reports.findJob(open.id())).thenReturn(Optional.of(open));
+
+        share(done.id());
+        assertThat(reader.shared(TOKEN).report().title()).isEqualTo(DocumentText.JOB_REPORT);
+        assertThat(reader.shared(TOKEN).report().jobs()).hasSize(1);
+        share(open.id());
+        assertThat(reader.shared(TOKEN).report().jobs()).isEmpty();
+    }
+
+    private void share(UUID serviceRecordId) {
+        var details = new ShareLinkDetails(CAR, serviceRecordId, EXPIRY);
+        when(links.findWorking(TOKEN.hash(), NOW))
+                .thenReturn(Optional.of(new ShareLink(details, TOKEN.hash(), UUID.randomUUID(), NOW)));
+    }
+
     @Test
     void refusesWhatIsNotThere() {
         assertRefused(ErrorCode.VEHICLE_NOT_FOUND, () -> reader.history(SHOP, UUID.randomUUID()));
         assertRefused(ErrorCode.SERVICE_RECORD_NOT_FOUND, () -> reader.job(SHOP, UUID.randomUUID()));
+        assertRefused(ErrorCode.LINK_NOT_VALID, () -> reader.shared(ShopToken.generate(SHOP)));
     }
 
     private static ReportJob job(ServiceRecordStatus status) {
