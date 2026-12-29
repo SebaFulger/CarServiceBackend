@@ -18,7 +18,8 @@ record CreateServiceRecordRequest(
         @NotBlank @Size(max = 4000) String description,
         @NotNull ServiceRecordStatus status,
         @Size(max = 200) String warrantyNote,
-        @Size(max = 50) List<@NotNull @Valid WorkLineRequest> lines) {
+        @Size(max = 50) List<@NotNull @Valid WorkLineRequest> lines,
+        @Size(min = 3, max = 500) String mileageOverrideReason) {
 
     WorkDetails details() {
         List<LineDetails> stored = lines == null

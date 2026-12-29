@@ -25,9 +25,4 @@ record VehicleDetails(
         licensePlate = VehicleIdentifiers.normalisePlate(licensePlate);
         vin = vin == null ? null : VehicleIdentifiers.normaliseVin(vin);
     }
-
-    /** Not if one of the two is unknown. */
-    boolean hasFewerKilometresThan(VehicleDetails other) {
-        return mileageKm != null && other.mileageKm != null && mileageKm < other.mileageKm;
-    }
 }

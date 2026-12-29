@@ -1,6 +1,7 @@
 package com.carservice.servicerecord;
 
 import jakarta.persistence.LockModeType;
+import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -20,8 +21,23 @@ interface ServiceRecordRepository extends Repository<ServiceRecord, UUID> {
     @Query("select r.vehicleId from ServiceRecord r where r.id = :id")
     Optional<UUID> findVehicleId(UUID id);
 
-    /** The newest work on a vehicle. */
-    Optional<ServiceRecord> findFirstByVehicleIdOrderByServiceDateDescIdDesc(UUID vehicleId);
+    /**
+     * Whether other work on the vehicle was done later. Of work on the same day, what was entered last counts as later.
+     *
+     * @param id of the work in question, null if it is new
+     */
+    @Query("""
+            select count(r) > 0 from ServiceRecord r
+            where r.vehicleId = :vehicleId and (r.serviceDate > :day or r.serviceDate = :day and r.id > :id)""")
+    boolean existsAfter(UUID vehicleId, LocalDate day, @Nullable UUID id);
+
+    /** Whether other work has more kilometres on an earlier day, or fewer on a later one. */
+    @Query("""
+            select count(r) > 0 from ServiceRecord r
+            where r.vehicleId = :vehicleId and r.id is distinct from :id
+              and (r.serviceDate < :day and r.mileageKm > :mileageKm
+                or r.serviceDate > :day and r.mileageKm < :mileageKm)""")
+    boolean existsOutOfOrder(UUID vehicleId, LocalDate day, int mileageKm, @Nullable UUID id);
 
     /** Whether the shop has any work. */
     boolean existsBy();

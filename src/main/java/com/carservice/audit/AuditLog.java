@@ -48,9 +48,13 @@ public class AuditLog {
         }
     }
 
-    /** For a change with a lower mileage that an owner has insisted on. */
+    /**
+     * For a change with a lower mileage that an owner has insisted on.
+     *
+     * @param before null for something new
+     */
     public <T extends Record> void recordMileageOverride(
-            UUID userId, AuditSubject subject, UUID subjectId, T before, T after, String reason) {
+            UUID userId, AuditSubject subject, UUID subjectId, @Nullable T before, T after, String reason) {
         store(userId, AuditAction.MILEAGE_OVERRIDDEN, subject, subjectId, AuditChange.between(before, after), reason);
     }
 

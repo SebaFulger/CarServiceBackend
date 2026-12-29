@@ -173,6 +173,11 @@ class VehicleIT {
 
         update(team.owner(), id, lower).expectError(409, "MILEAGE_CONFLICT", "mileageKm OUT_OF_ORDER");
         update(team.mechanic(), id, lower).expectError(409, "MILEAGE_CONFLICT", "mileageKm OUT_OF_ORDER");
+        Map<String, Object> none = vehicleChange(0);
+        none.remove("mileageKm");
+        update(team.mechanic(), id, none).expectError(409, "MILEAGE_CONFLICT", "mileageKm OUT_OF_ORDER");
+        update(team.mechanic(), id, with(none, "mileageOverrideReason", "Nu se mai citește"))
+                .expectError(403, "FORBIDDEN");
         update(team.mechanic(), id, withReason).expectError(403, "FORBIDDEN");
         update(team.mechanic(), id, vehicleChange(0)).expect(200);
         JsonNode lowered = update(team.owner(), id, with(withReason, "version", 1))
@@ -181,6 +186,11 @@ class VehicleIT {
 
         assertThat(lowered.get("mileageKm").intValue()).isEqualTo(124_999);
         assertThat(lowered.has("mileageOverrideReason")).isFalse();
+        JsonNode unknown = update(
+                        team.owner(), id, with(with(none, "mileageOverrideReason", "Nu se mai citește"), "version", 2))
+                .expect(200)
+                .json();
+        assertThat(unknown.has("mileageKm")).isFalse();
     }
 
     @Test

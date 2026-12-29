@@ -165,6 +165,9 @@ class VehicleServiceTest {
     void refusesALowerMileageWithoutAReason() {
         assertRefused(
                 ErrorCode.MILEAGE_CONFLICT, () -> serviceAt(BEFORE_MIDNIGHT).update(OWNER, ID, driven(124_999, null)));
+        // Otherwise a lower one could be typed in a second step.
+        assertRefused(
+                ErrorCode.MILEAGE_CONFLICT, () -> serviceAt(BEFORE_MIDNIGHT).update(OWNER, ID, driven(null, null)));
         verify(vehicles, never()).saveAndFlush(any());
 
         assertThat(serviceAt(BEFORE_MIDNIGHT)
@@ -189,6 +192,14 @@ class VehicleServiceTest {
                         argThat((VehicleDetails after) -> after.mileageKm() == 90_000),
                         eq("Alt kilometraj la bord"));
         verify(auditLog, never()).recordChange(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void takesAnyMileageWhileNoneIsKnown() {
+        ReflectionTestUtils.setField(vehicles.findById(ID).orElseThrow(), "mileageKm", null);
+
+        assertThat(serviceAt(BEFORE_MIDNIGHT).update(ME, ID, driven(5, null)).mileageKm())
+                .isEqualTo(5);
     }
 
     @Test
@@ -264,7 +275,7 @@ class VehicleServiceTest {
                 "CJ 12 STF", null, "Dacia", "Logan", null, null, null, null, null, null, null, null, null, customer);
     }
 
-    private static UpdateVehicleRequest driven(int mileageKm, String reason) {
+    private static UpdateVehicleRequest driven(Integer mileageKm, String reason) {
         return new UpdateVehicleRequest(
                 "CJ 12 STF",
                 null,

@@ -504,12 +504,7 @@ class ValidationIT {
         valid.put(
                 "POST /vehicles",
                 new Request("/vehicles", Bodies.with(Bodies.newVehicle(), "customerId", customer), 201));
-        valid.put(
-                "PUT /vehicles/{id}",
-                new Request(
-                        "/vehicles/" + vehicle,
-                        Bodies.with(Bodies.vehicleChange(0), "mileageOverrideReason", "Alt kilometraj la bord"),
-                        200));
+        valid.put("PUT /vehicles/{id}", new Request("/vehicles/" + vehicle, withAReason(Bodies.vehicleChange(0)), 200));
         valid.put(
                 "POST /vehicles/vin-check",
                 new Request("/vehicles/vin-check", Bodies.vinCheck("UU1KSD0A658000001"), 200));
@@ -519,10 +514,10 @@ class ValidationIT {
                         "/vehicles/" + soldVehicle + "/customer", Bodies.ownerChange(customer, "TRANSFER", 0), 200));
         valid.put(
                 "POST /service-records",
-                new Request("/service-records", Bodies.newWork(vehicle, caller.userId()), 201));
+                new Request("/service-records", withAReason(Bodies.newWork(vehicle, caller.userId())), 201));
         valid.put(
                 "PUT /service-records/{id}",
-                new Request("/service-records/" + work, Bodies.workChange(caller.userId(), 0), 200));
+                new Request("/service-records/" + work, withAReason(Bodies.workChange(caller.userId(), 0)), 200));
         valid.put("POST /job-templates", new Request("/job-templates", Bodies.newTemplate(), 201));
         valid.put(
                 "PUT /job-templates/{id}",
@@ -534,6 +529,11 @@ class ValidationIT {
                         Bodies.passwordChange(caller.password(), "alta-cheie-dinamometrica"),
                         204));
         return valid;
+    }
+
+    /** So that every mileage within the limits can be saved. */
+    private static Map<String, Object> withAReason(Map<String, Object> body) {
+        return Bodies.with(body, "mileageOverrideReason", "Alt kilometraj la bord");
     }
 
     private static List<Field> fields() {

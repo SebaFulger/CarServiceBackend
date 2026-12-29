@@ -62,6 +62,7 @@ class ListsIT {
                 car.remove("customerId");
                 car.remove("year");
             }
+            car.remove("mileageKm");
             vehicle = create("/vehicles", car);
 
             Map<String, Object> work = Bodies.newWork(vehicle, owner.userId());

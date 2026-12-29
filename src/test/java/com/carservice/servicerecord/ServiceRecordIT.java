@@ -32,6 +32,8 @@ import tools.jackson.databind.JsonNode;
 @IntegrationTest
 class ServiceRecordIT {
 
+    private static final String CONFLICT = "mileageKm OUT_OF_ORDER";
+
     @Autowired
     private ApiClient api;
 
@@ -142,6 +144,90 @@ class ServiceRecordIT {
                 .expect(200);
 
         assertThat(mileageOf(owner, vehicle)).isEqualTo(125_001);
+    }
+
+    /** Every way to lower the mileage of a vehicle that is open to a mechanic, and what an owner has to do for it. */
+    @Test
+    void letsOnlyAnOwnerWithAReasonLowerTheMileageOfAVehicle() {
+        Team team = shops.registerTeam();
+        Session owner = team.owner();
+        Session mechanic = team.mechanic();
+        UUID vehicle = addVehicle(owner, "CJ 12 STF");
+        String first = add(mechanic, vehicle, mechanic, "2026-01-10", "Frâne", 3000, "450");
+        String second = add(mechanic, vehicle, mechanic, "2026-01-20", "Schimb ulei", 5000, "390.50");
+
+        Map<String, Object> laterDay = work(vehicle, mechanic, "2026-01-21", 4999);
+        Map<String, Object> sameDay = work(vehicle, mechanic, "2026-01-20", 4999);
+        for (Map<String, Object> lower : List.of(laterDay, sameDay)) {
+            create(mechanic, lower).expectError(409, "MILEAGE_CONFLICT", CONFLICT);
+            create(owner, lower).expectError(409, "MILEAGE_CONFLICT", CONFLICT);
+            create(mechanic, withReason(lower)).expectError(403, "FORBIDDEN");
+        }
+        Map<String, Object> editedDown = with(work(vehicle, mechanic, "2026-01-20", 4999), "version", 0);
+        update(mechanic, UUID.fromString(second), editedDown).expectError(409, "MILEAGE_CONFLICT", CONFLICT);
+        update(mechanic, UUID.fromString(second), withReason(editedDown)).expectError(403, "FORBIDDEN");
+        Map<String, Object> movedAhead = with(work(vehicle, mechanic, "2026-01-22", 3000), "version", 0);
+        update(mechanic, UUID.fromString(first), movedAhead).expectError(409, "MILEAGE_CONFLICT", CONFLICT);
+        assertThat(mileageOf(mechanic, vehicle)).isEqualTo(5000);
+
+        create(owner, withReason(sameDay)).expect(201);
+        assertThat(mileageOf(owner, vehicle)).isEqualTo(4999);
+        update(owner, UUID.fromString(first), withReason(movedAhead)).expect(200);
+        assertThat(mileageOf(owner, vehicle)).isEqualTo(3000);
+        assertThat(api.get("/audit-log?action=MILEAGE_OVERRIDDEN")
+                        .as(owner)
+                        .send()
+                        .expect(200)
+                        .items("reason"))
+                .containsExactly("Alt kilometraj la bord", "Alt kilometraj la bord");
+    }
+
+    @Test
+    void keepsTheMileageInTheOrderOfTheDays() {
+        Session owner = shops.registerOwner();
+        UUID vehicle = addVehicle(owner, "CJ 12 STF");
+        add(owner, vehicle, owner, "2026-01-10", "Frâne", 3000, "450");
+        add(owner, vehicle, owner, "2026-01-20", "Schimb ulei", 5000, "390.50");
+
+        create(owner, work(vehicle, owner, "2026-01-15", 2999)).expectError(409, "MILEAGE_CONFLICT", CONFLICT);
+        create(owner, work(vehicle, owner, "2026-01-15", 5001)).expectError(409, "MILEAGE_CONFLICT", CONFLICT);
+        create(owner, work(vehicle, owner, "2026-01-05", 3001)).expectError(409, "MILEAGE_CONFLICT", CONFLICT);
+        create(owner, work(vehicle, owner, "2026-01-15", 3000)).expect(201);
+        UUID between = create(owner, work(vehicle, owner, "2026-01-15", 5000))
+                .expect(201)
+                .id();
+        // The day of the first two, whose order nobody knows.
+        create(owner, work(vehicle, owner, "2026-01-10", 2000)).expect(201);
+        assertThat(mileageOf(owner, vehicle)).isEqualTo(5000);
+
+        update(owner, between, with(work(vehicle, owner, "2026-01-21", 4000), "version", 0))
+                .expectError(409, "MILEAGE_CONFLICT", CONFLICT);
+        update(owner, between, with(work(vehicle, owner, "2026-01-21", 6000), "version", 0))
+                .expect(200);
+        assertThat(mileageOf(owner, vehicle)).isEqualTo(6000);
+        // Compared with the others, not with what it was itself.
+        update(owner, between, with(work(vehicle, owner, "2026-01-09", 1500), "version", 1))
+                .expect(200);
+    }
+
+    @Test
+    void letsAMechanicEditWhatAnOwnerHasInsistedOn() {
+        Team team = shops.registerTeam();
+        Session mechanic = team.mechanic();
+        UUID vehicle = addVehicle(team.owner(), "CJ 12 STF");
+        add(mechanic, vehicle, mechanic, "2026-01-10", "Frâne", 200_000, "450");
+        Map<String, Object> newOdometer = work(vehicle, mechanic, "2026-01-20", 5);
+        UUID id = create(team.owner(), withReason(newOdometer)).expect(201).id();
+        assertThat(mileageOf(mechanic, vehicle)).isEqualTo(5);
+
+        Map<String, Object> change = with(newOdometer, "description", "Ceas de bord înlocuit");
+        update(mechanic, id, with(change, "version", 0)).expect(200);
+
+        assertThat(mileageOf(mechanic, vehicle)).isEqualTo(5);
+        update(mechanic, id, with(with(change, "mileageKm", 6), "version", 1))
+                .expectError(409, "MILEAGE_CONFLICT", CONFLICT);
+        update(mechanic, id, with(with(change, "serviceDate", "2026-01-21"), "version", 1))
+                .expectError(409, "MILEAGE_CONFLICT", CONFLICT);
     }
 
     @ParameterizedTest
@@ -598,6 +684,14 @@ class ServiceRecordIT {
 
     private List<String> records(Session caller, String query) {
         return api.get("/service-records" + query).as(caller).send().expect(200).items("id");
+    }
+
+    private static Map<String, Object> work(UUID vehicle, Session mechanic, String serviceDate, int mileageKm) {
+        return with(with(work(vehicle, mechanic), "serviceDate", serviceDate), "mileageKm", mileageKm);
+    }
+
+    private static Map<String, Object> withReason(Map<String, Object> work) {
+        return with(work, "mileageOverrideReason", "Alt kilometraj la bord");
     }
 
     private static Map<String, Object> work(UUID vehicle, Session mechanic) {

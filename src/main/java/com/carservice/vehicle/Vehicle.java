@@ -66,6 +66,11 @@ public class Vehicle extends BusinessEntity {
         this.customerId = customerId;
     }
 
+    /** Whether the last known mileage would go down, which only an owner may do (ADR 0014). */
+    public boolean wouldLoseKilometres(@Nullable Integer newMileageKm) {
+        return mileageKm != null && (newMileageKm == null || newMileageKm < mileageKm);
+    }
+
     /** Taken from the newest work on the vehicle. */
     public void updateMileage(int mileageKm) {
         this.mileageKm = mileageKm;

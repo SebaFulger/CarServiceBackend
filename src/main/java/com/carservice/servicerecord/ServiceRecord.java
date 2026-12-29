@@ -70,8 +70,4 @@ class ServiceRecord extends BusinessEntity {
     WorkDetails details(List<LineDetails> lines) {
         return new WorkDetails(mechanicId, serviceDate, mileageKm, description, status, warrantyNote, lines, total);
     }
-
-    int getMileageKm() {
-        return mileageKm;
-    }
 }

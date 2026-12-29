@@ -86,7 +86,8 @@ class VehicleService {
         vehicle.requireVersion(request.version());
         VehicleDetails before = vehicle.details();
         VehicleDetails after = request.details(before.customerId());
-        boolean mileageGoesDown = after.hasFewerKilometresThan(before);
+        // Leaving it out counts too, or two changes could do what one may not.
+        boolean mileageGoesDown = vehicle.wouldLoseKilometres(after.mileageKm());
         if (mileageGoesDown && overrideReason == null) {
             throw ApiException.mileageConflict();
         }

@@ -3,11 +3,13 @@ package com.carservice.servicerecord;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.carservice.audit.AuditAction;
@@ -63,6 +65,7 @@ class ServiceRecordServiceTest {
     private static final SignedInUser OWNER = signedIn(Role.OWNER);
     private static final SignedInUser MECHANIC = signedIn(Role.MECHANIC);
 
+    private static final String REASON = "Alt kilometraj la bord";
     private static final LineDetails LABOUR =
             new LineDetails(WorkLineKind.LABOR, "Manoperă", new BigDecimal("1.5"), new BigDecimal("180"));
     private static final LineDetails OIL =
@@ -70,6 +73,7 @@ class ServiceRecordServiceTest {
 
     private final ServiceRecordRepository records = mock();
     private final WorkLineRepository lines = mock();
+    private final MileageRule mileageRule = mock();
     private final ServiceRecordQueries queries = mock();
     private final VehicleRepository vehicles = mock();
     private final Vehicle vehicle = mock();
@@ -77,7 +81,7 @@ class ServiceRecordServiceTest {
     private final ShopRepository shops = mock();
     private final AuditLog auditLog = mock();
     private final ServiceRecordService service = new ServiceRecordService(
-            records, lines, queries, vehicles, users, shops, auditLog, Clock.fixed(NOW, ZoneOffset.UTC));
+            records, lines, mileageRule, queries, vehicles, users, shops, auditLog, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @BeforeEach
     void storeEverything() {
@@ -162,34 +166,71 @@ class ServiceRecordServiceTest {
     }
 
     @Test
-    void passesTheMileageOfTheNewestWorkOnToTheVehicle() {
-        newestIs(RECORD);
+    void savesNothingWithAMileageThatDoesNotFit() {
+        when(mileageRule.apply(any(), any(), any(), any())).thenThrow(ApiException.mileageConflict());
 
-        service.create(OWNER, work(COLLEAGUE, TODAY));
+        assertRefused(ErrorCode.MILEAGE_CONFLICT, () -> service.create(OWNER, work(COLLEAGUE, TODAY)));
+        assertRefused(
+                ErrorCode.MILEAGE_CONFLICT,
+                () -> service.update(OWNER, RECORD, correction(COLLEAGUE, TODAY.minusDays(1), 2)));
 
-        verify(vehicle).updateMileage(125_000);
+        verify(records, never()).saveAndFlush(any());
+        verifyNoInteractions(auditLog);
     }
 
+    /** What an owner has once insisted on can be edited by a mechanic, as long as mileage and day stay. */
     @Test
-    void leavesTheMileageOfTheVehicleAloneForOlderWork() {
-        newestIs(UUID.randomUUID());
-
-        service.create(OWNER, work(COLLEAGUE, TODAY));
-        service.update(OWNER, RECORD, correction(COLLEAGUE, TODAY.minusDays(1), 2));
-
-        verify(vehicle, never()).updateMileage(anyInt());
-    }
-
-    /** Someone may have read a higher one off the vehicle in the meantime. */
-    @Test
-    void passesNoMileageOnWhenOnlySomethingElseIsCorrected() {
-        newestIs(RECORD);
-
+    void asksAboutTheMileageOnlyWhenItOrTheDayChanges() {
         service.update(OWNER, RECORD, correction(COLLEAGUE, TODAY, 2));
-        verify(vehicle, never()).updateMileage(anyInt());
+        verifyNoInteractions(mileageRule);
 
         service.update(OWNER, RECORD, correction(COLLEAGUE, TODAY.minusDays(1), 2));
-        verify(vehicle).updateMileage(125_000);
+        verify(mileageRule).apply(eq(vehicle), eq(RECORD), any(), isNull());
+    }
+
+    @Test
+    void logsTheReasonOfAnOverrideInsteadOfTheOrdinaryEntry() {
+        when(mileageRule.apply(any(), any(), any(), eq(REASON))).thenReturn(REASON);
+
+        service.create(OWNER, workWithReason(OWNER.userId()));
+
+        verify(auditLog)
+                .recordMileageOverride(
+                        OWNER.userId(),
+                        AuditSubject.SERVICE_RECORD,
+                        RECORD,
+                        null,
+                        new WorkDetails(
+                                OWNER.userId(), TODAY, 5, "Ceas de bord", ServiceRecordStatus.DONE, null, List.of()),
+                        REASON);
+        verify(auditLog, never()).recordChange(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void logsNoReasonThatWasNotNeeded() {
+        service.create(OWNER, workWithReason(OWNER.userId()));
+
+        verify(auditLog)
+                .recordChange(
+                        eq(OWNER.userId()),
+                        eq(AuditAction.CREATED),
+                        eq(AuditSubject.SERVICE_RECORD),
+                        eq(RECORD),
+                        isNull(),
+                        any());
+    }
+
+    @Test
+    void takesAReasonOnlyFromAnOwner() {
+        assertRefused(ErrorCode.FORBIDDEN, () -> service.create(MECHANIC, workWithReason(MECHANIC.userId())));
+        assertRefused(
+                ErrorCode.FORBIDDEN,
+                () -> service.update(
+                        MECHANIC,
+                        RECORD,
+                        new UpdateServiceRecordRequest(
+                                FORMER_COLLEAGUE, TODAY, 5, "x", ServiceRecordStatus.DONE, null, null, REASON, 2)));
+        verifyNoInteractions(mileageRule);
     }
 
     @Test
@@ -351,10 +392,9 @@ class ServiceRecordServiceTest {
         verify(lines, never()).deleteAllOf(any());
     }
 
-    private void newestIs(UUID id) {
-        ServiceRecord newest = mock();
-        when(newest.getId()).thenReturn(id);
-        when(records.findFirstByVehicleIdOrderByServiceDateDescIdDesc(VEHICLE)).thenReturn(Optional.of(newest));
+    private static CreateServiceRecordRequest workWithReason(UUID mechanic) {
+        return new CreateServiceRecordRequest(
+                VEHICLE, mechanic, TODAY, 5, "Ceas de bord", ServiceRecordStatus.DONE, null, null, REASON);
     }
 
     private static LineDetails line(String quantity, String unitPrice) {
@@ -375,24 +415,24 @@ class ServiceRecordServiceTest {
 
     private static CreateServiceRecordRequest work(UUID mechanic, LocalDate serviceDate) {
         return new CreateServiceRecordRequest(
-                VEHICLE, mechanic, serviceDate, 125_000, "Schimb ulei", ServiceRecordStatus.DONE, null, null);
+                VEHICLE, mechanic, serviceDate, 125_000, "Schimb ulei", ServiceRecordStatus.DONE, null, null, null);
     }
 
     private static CreateServiceRecordRequest work(
             UUID mechanic, ServiceRecordStatus status, WorkLineRequest... lines) {
         return new CreateServiceRecordRequest(
-                VEHICLE, mechanic, TODAY, 125_000, "Schimb ulei", status, null, List.of(lines));
+                VEHICLE, mechanic, TODAY, 125_000, "Schimb ulei", status, null, List.of(lines), null);
     }
 
     private static UpdateServiceRecordRequest correction(UUID mechanic, LocalDate serviceDate, int version) {
         return new UpdateServiceRecordRequest(
-                mechanic, serviceDate, 125_000, "Schimb ulei", ServiceRecordStatus.DONE, null, null, version);
+                mechanic, serviceDate, 125_000, "Schimb ulei", ServiceRecordStatus.DONE, null, null, null, version);
     }
 
     /** Of the stored record, which has a line of labour and one of oil. */
     private static UpdateServiceRecordRequest change(ServiceRecordStatus status, WorkLineRequest... lines) {
         return new UpdateServiceRecordRequest(
-                FORMER_COLLEAGUE, TODAY, 125_000, "Schimb ulei", status, null, List.of(lines), 2);
+                FORMER_COLLEAGUE, TODAY, 125_000, "Schimb ulei", status, null, List.of(lines), null, 2);
     }
 
     private static ServiceRecordFilter between(LocalDate from, LocalDate to) {

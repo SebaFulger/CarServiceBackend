@@ -740,7 +740,9 @@ paths:
       tags: [vehicles]
       operationId: createVehicle
       summary: Add a vehicle
-      description: "Roles: OWNER, MECHANIC. 404 `CUSTOMER_NOT_FOUND` if the customer does not exist in the shop."
+      description: |
+        Roles: OWNER, MECHANIC. 404 `CUSTOMER_NOT_FOUND` if the customer does not exist in the shop. An archived customer
+        may get a vehicle, and stays archived.
       requestBody:
         required: true
         content:
@@ -828,8 +830,8 @@ paths:
       summary: Change a vehicle
       description: |
         Roles: OWNER, MECHANIC. The customer has an operation of its own. 409 `MILEAGE_CONFLICT` if `mileageKm` is lower
-        than the last known one. An owner can save it anyway with `mileageOverrideReason`; anyone else who sends a
-        reason gets 403.
+        than the last known one, or left out although one is known. An owner can save it anyway with
+        `mileageOverrideReason`; anyone else who sends a reason gets 403.
       requestBody:
         required: true
         content:
@@ -916,6 +918,11 @@ paths:
 
         The customer is the one the vehicle has now. The total is the sum of the lines, each rounded to two decimals,
         half up. A mechanic who sets `INVOICED` gets 403.
+
+        409 `MILEAGE_CONFLICT` if an earlier day has a higher mileage or a later day a lower one, or if this becomes the
+        newest job and would lower the last known mileage of the vehicle. So of two jobs on the same day the second may
+        not have less. An owner can save it anyway with `mileageOverrideReason`, which goes into the audit log. Anyone
+        else who sends a reason gets 403.
       requestBody:
         required: true
         content:
@@ -955,7 +962,8 @@ paths:
         Roles: OWNER, MECHANIC. The vehicle does not change. Only an owner may change `mechanicId`; a mechanic who sends
         a different one gets 403. A colleague who has since been removed may stay on the record.
         The lines are replaced as a whole. Any status may follow any other, but only an owner may set `INVOICED` or
-        change a record that has it; a mechanic gets 403.
+        change a record that has it; a mechanic gets 403. The mileage is checked as for a new record, but only if the
+        mileage or the day changes. That also holds for correcting a mileage that was typed too high: it takes an owner.
       requestBody:
         required: true
         content:
@@ -1846,6 +1854,7 @@ components:
             In the order they are shown. May be empty or left out. An error in one is reported on `lines[2].quantity`. If
             the total would be over 9999999999.99, the error is `OUT_OF_RANGE` on `lines`.
           items: { $ref: "#/components/schemas/WorkLineInput" }
+        mileageOverrideReason: { $ref: "#/components/schemas/MileageOverrideReason" }
 
     UpdateServiceRecordRequest:
       type: object
@@ -1865,6 +1874,7 @@ components:
             In the order they are shown. May be empty or left out. An error in one is reported on `lines[2].quantity`. If
             the total would be over 9999999999.99, the error is `OUT_OF_RANGE` on `lines`.
           items: { $ref: "#/components/schemas/WorkLineInput" }
+        mileageOverrideReason: { $ref: "#/components/schemas/MileageOverrideReason" }
         version: { type: integer, format: int32 }
 
     JobTemplate:

@@ -18,6 +18,7 @@ record UpdateServiceRecordRequest(
         @NotNull ServiceRecordStatus status,
         @Size(max = 200) String warrantyNote,
         @Size(max = 50) List<@NotNull @Valid WorkLineRequest> lines,
+        @Size(min = 3, max = 500) String mileageOverrideReason,
         @NotNull Integer version) {
 
     WorkDetails details() {

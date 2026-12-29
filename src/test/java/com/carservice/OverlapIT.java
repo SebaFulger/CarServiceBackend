@@ -130,6 +130,39 @@ class OverlapIT {
                 .isZero();
     }
 
+    /** Each job sees the one before it, so the vehicle ends with the mileage of the newest, or the lower one is refused. */
+    @ParameterizedTest
+    @CsvSource({
+        "2026-01-15, 126000, 2026-01-15, 126500, 201, 126500",
+        "2026-01-15, 126500, 2026-01-15, 126000, 409, 126500",
+        "2026-01-15, 126000, 2026-01-16, 126500, 201, 126500",
+        "2026-01-16, 126500, 2026-01-15, 126000, 201, 126500",
+        "2026-01-15, 126500, 2026-01-16, 126000, 409, 126500",
+        "2026-01-16, 126000, 2026-01-15, 126500, 409, 126000"
+    })
+    void keepsTheMileageInOrderWhenTwoJobsAreSavedAtOnce(
+            String firstDay, int first, String secondDay, int second, int secondAnswer, int mileage) {
+        UUID car = shops.addVehicle(owner);
+
+        List<ApiResponse> answers = queue.at(
+                "vehicles", car, List.of(() -> addWork(car, firstDay, first), () -> addWork(car, secondDay, second)));
+
+        answers.getFirst().expect(201);
+        if (secondAnswer == 409) {
+            answers.getLast().expectError(409, "MILEAGE_CONFLICT", "mileageKm OUT_OF_ORDER");
+        } else {
+            answers.getLast().expect(201);
+        }
+        assertThat(api.get("/vehicles/" + car)
+                        .as(owner)
+                        .send()
+                        .expect(200)
+                        .json()
+                        .get("mileageKm")
+                        .intValue())
+                .isEqualTo(mileage);
+    }
+
     /** The work must name one of the two owners, the one who had the car when the work was saved. */
     @ParameterizedTest
     @CsvSource({
@@ -460,6 +493,14 @@ class OverlapIT {
         return api.put("/vehicles/" + car + "/customer")
                 .as(owner)
                 .json(Bodies.ownerChange(customer, mode, 0))
+                .send();
+    }
+
+    private ApiResponse addWork(UUID car, String day, int mileageKm) {
+        Map<String, Object> work = Bodies.with(Bodies.newWork(car, owner.userId()), "serviceDate", day);
+        return api.post("/service-records")
+                .as(owner)
+                .json(Bodies.with(work, "mileageKm", mileageKm))
                 .send();
     }
 

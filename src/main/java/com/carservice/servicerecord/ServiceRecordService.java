@@ -41,6 +41,7 @@ class ServiceRecordService {
 
     private final ServiceRecordRepository records;
     private final WorkLineRepository lines;
+    private final MileageRule mileageRule;
     private final ServiceRecordQueries queries;
     private final VehicleRepository vehicles;
     private final UserRepository users;
@@ -51,6 +52,7 @@ class ServiceRecordService {
     ServiceRecordService(
             ServiceRecordRepository records,
             WorkLineRepository lines,
+            MileageRule mileageRule,
             ServiceRecordQueries queries,
             VehicleRepository vehicles,
             UserRepository users,
@@ -59,6 +61,7 @@ class ServiceRecordService {
             Clock clock) {
         this.records = records;
         this.lines = lines;
+        this.mileageRule = mileageRule;
         this.queries = queries;
         this.vehicles = vehicles;
         this.users = users;
@@ -89,14 +92,15 @@ class ServiceRecordService {
         requirePossibleTotal(details);
         requireOwnerToName(me, details.mechanicId(), me.userId());
         requireOwnerToInvoice(me, details);
+        requireOwnerToOverride(me, request.mileageOverrideReason());
         Vehicle vehicle = vehicles.findAndLock(request.vehicleId())
                 .orElseThrow(() -> new ApiException(ErrorCode.VEHICLE_NOT_FOUND));
         requireColleague(details.mechanicId());
+        String overrideReason = mileageRule.apply(vehicle, null, details, request.mileageOverrideReason());
         ServiceRecord record =
                 records.saveAndFlush(new ServiceRecord(vehicle.getId(), vehicle.getCustomerId(), details));
         addLines(record.getId(), details.lines());
-        passMileageOn(record, vehicle);
-        logChange(me, AuditAction.CREATED, record.getId(), null, details);
+        logSave(me, AuditAction.CREATED, record.getId(), null, details, overrideReason);
         return get(record.getId());
     }
 
@@ -106,6 +110,7 @@ class ServiceRecordService {
         WorkDetails after = request.details();
         requirePossibleDay(me, after.serviceDate());
         requirePossibleTotal(after);
+        requireOwnerToOverride(me, request.mileageOverrideReason());
         Vehicle vehicle =
                 records.findVehicleId(id).flatMap(vehicles::findAndLock).orElseThrow(ServiceRecordService::notFound);
         ServiceRecord record = records.findById(id).orElseThrow(ServiceRecordService::notFound);
@@ -119,16 +124,18 @@ class ServiceRecordService {
             requireColleague(after.mechanicId());
         }
         if (!after.equals(before)) {
+            // Otherwise work that an owner has once insisted on could never be edited again by anyone else.
+            boolean moved = after.mileageKm() != before.mileageKm()
+                    || !after.serviceDate().equals(before.serviceDate());
+            String overrideReason =
+                    moved ? mileageRule.apply(vehicle, id, after, request.mileageOverrideReason()) : null;
             record.updateDetails(after, clock.instant());
             records.saveAndFlush(record);
             if (!after.lines().equals(before.lines())) {
                 lines.deleteAllOf(id);
                 addLines(id, after.lines());
             }
-            if (after.mileageKm() != before.mileageKm() || !after.serviceDate().equals(before.serviceDate())) {
-                passMileageOn(record, vehicle);
-            }
-            logChange(me, AuditAction.UPDATED, id, before, after);
+            logSave(me, AuditAction.UPDATED, id, before, after, overrideReason);
         }
         return get(id);
     }
@@ -137,7 +144,8 @@ class ServiceRecordService {
     @Transactional
     void delete(SignedInUser me, UUID id) {
         ServiceRecord record = records.findAndLock(id).orElseThrow(ServiceRecordService::notFound);
-        logChange(me, AuditAction.DELETED, id, record.details(linesOf(id)), null);
+        auditLog.recordChange(
+                me.userId(), AuditAction.DELETED, AuditSubject.SERVICE_RECORD, id, record.details(linesOf(id)), null);
         records.delete(record);
     }
 
@@ -160,16 +168,6 @@ class ServiceRecordService {
         }
     }
 
-    /** What was read on the newest visit is the last known mileage of the vehicle, which is locked by now. */
-    private void passMileageOn(ServiceRecord saved, Vehicle vehicle) {
-        boolean newest = records.findFirstByVehicleIdOrderByServiceDateDescIdDesc(vehicle.getId())
-                .filter(record -> record.getId().equals(saved.getId()))
-                .isPresent();
-        if (newest) {
-            vehicle.updateMileage(saved.getMileageKm());
-        }
-    }
-
     private void addLines(UUID id, List<LineDetails> added) {
         lines.saveAll(IntStream.range(0, added.size())
                 .mapToObj(position -> new WorkLine(id, position, added.get(position)))
@@ -182,9 +180,19 @@ class ServiceRecordService {
                 .toList();
     }
 
-    private void logChange(
-            SignedInUser me, AuditAction action, UUID id, @Nullable WorkDetails before, @Nullable WorkDetails after) {
-        auditLog.recordChange(me.userId(), action, AuditSubject.SERVICE_RECORD, id, before, after);
+    /** One entry for each change: an override has its own, with the reason. */
+    private void logSave(
+            SignedInUser me,
+            AuditAction action,
+            UUID id,
+            @Nullable WorkDetails before,
+            WorkDetails after,
+            @Nullable String overrideReason) {
+        if (overrideReason == null) {
+            auditLog.recordChange(me.userId(), action, AuditSubject.SERVICE_RECORD, id, before, after);
+        } else {
+            auditLog.recordMileageOverride(me.userId(), AuditSubject.SERVICE_RECORD, id, before, after, overrideReason);
+        }
     }
 
     /** Owners type up the day's paper for everyone. Nobody else may say that someone else did the work. */
@@ -197,6 +205,12 @@ class ServiceRecordService {
     /** An invoice is out of the shop, so nobody else may change what it says, or say that there is one. */
     private static void requireOwnerToInvoice(SignedInUser me, WorkDetails work) {
         if (me.role() != Role.OWNER && work.status() == ServiceRecordStatus.INVOICED) {
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
+    }
+
+    private static void requireOwnerToOverride(SignedInUser me, @Nullable String reason) {
+        if (me.role() != Role.OWNER && reason != null) {
             throw new ApiException(ErrorCode.FORBIDDEN);
         }
     }
