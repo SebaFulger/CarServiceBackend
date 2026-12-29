@@ -25,11 +25,11 @@ newest_to() { curl --silent --fail "http://127.0.0.1:$MAIL_PORT/view/latest.txt?
 owner=marker-owner@leak.test
 colleague=marker-colleague@leak.test
 printf '%s\n' "$owner" "$colleague" >>"$ANSWERS/private"
-site=http://localhost:$WEB_PORT
+here=http://localhost:$WEB_PORT
 
 registration='{"shopName":"Zefirelu","fullName":"Zefirelu","email":"'$owner'","password":"cheie-dinamometrica","language":"RO"}'
 expect_status 202 "a registration" send "$SITE/api/v1/auth/register" --data "$registration"
-token=$(link "$site/confirm-registration" newest_to "$owner")
+token=$(link "$here/confirm-registration" newest_to "$owner")
 expect_status 204 "confirming a registration" send "$SITE/api/v1/auth/register/confirm" --data "{\"token\":\"$token\"}"
 expect_status 404 "confirming it again" send "$SITE/api/v1/auth/register/confirm" --data "{\"token\":\"$token\"}"
 expect_code "confirming it again" LINK_NOT_VALID
@@ -38,12 +38,12 @@ signed_in=(--header "Authorization: Bearer $(sed -n 's/.*"accessToken":"\([^"]*\
 
 invitation="{\"email\":\"$colleague\",\"role\":\"MECHANIC\"}"
 expect_status 201 "an invitation" send "$SITE/api/v1/invitations" "${signed_in[@]}" --data "$invitation"
-token=$(link "$site/accept-invitation" newest_to "$colleague")
+token=$(link "$here/accept-invitation" newest_to "$colleague")
 expect_status 204 "accepting an invitation" send "$SITE/api/v1/auth/invitations/accept" \
   --data "{\"token\":\"$token\",\"fullName\":\"Zefirelu\",\"password\":\"cheie-dinamometrica\"}"
 expect_status 409 "inviting a colleague again" send "$SITE/api/v1/invitations" "${signed_in[@]}" --data "$invitation"
 expect_status 202 "a forgotten password" send "$SITE/api/v1/auth/password-reset" --data "{\"email\":\"$owner\"}"
-link "$site/reset-password" newest_to "$owner" >/dev/null
+link "$here/reset-password" newest_to "$owner" >/dev/null
 ok "a shop is registered, a colleague joins and a password can be reset through links in emails"
 
 on_server_api() {
