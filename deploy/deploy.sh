@@ -64,9 +64,10 @@ if [[ -z $(compose ps --quiet --status running db) ]]; then
 fi
 
 echo "Saving the database"
-# Only the first run of a release sees the data from before it. Later runs share one file, so they push nothing out.
-backup=$home/backups/$(date -u +%Y%m%dT%H%M%SZ)-before-$tag.dump
-if compgen -G "$home/backups/*-before-$tag.dump" >/dev/null; then backup=$home/backups/last-run.dump; fi
+# Repeating a release makes files of another kind, so that it never pushes out the one from before the release.
+kind=before
+if [[ $(awk 'END { print $2 }' "$log") == "$tag" ]]; then kind=again; fi
+backup=$home/backups/$(date -u +%Y%m%dT%H%M%SZ)-$kind-$tag.dump
 compose exec -T db pg_dump --username postgres --format custom carservice >"$home/backups/unfinished"
 mv "$home/backups/unfinished" "$backup"
 
@@ -90,9 +91,11 @@ record deployed
 trap - EXIT
 echo "$tag is running."
 
-# Clean up, now that the release works: the backups from before the last five releases stay, and the images of the
-# last two. An older image is downloaded again if someone needs it.
-find "$home/backups" -name '*-before-*.dump' | sort -r | tail -n +6 | while read -r old; do rm -- "$old"; done
+# Clean up, now that the release works. The last five backups of each kind stay, the runbook makes the third one. Of the
+# images, the last two releases stay: an older one is downloaded again if someone needs it.
+for kind in before again restore; do
+  find "$home/backups" -name "*Z-$kind*.dump" | sort -r | tail -n +6 | while read -r old; do rm -- "$old"; done
+done
 for image in $(docker image ls --format '{{.Repository}}:{{.Tag}}' "$images/carservice-*"); do
   case $image in
     *:"$tag" | *:"$previous") ;;
