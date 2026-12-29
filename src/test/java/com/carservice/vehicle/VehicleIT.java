@@ -1,6 +1,8 @@
 package com.carservice.vehicle;
 
 import static com.carservice.support.ApiClient.encoded;
+import static com.carservice.support.Bodies.newVehicle;
+import static com.carservice.support.Bodies.vehicleChange;
 import static com.carservice.support.Bodies.with;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -9,6 +11,7 @@ import com.carservice.support.ApiResponse;
 import com.carservice.support.IntegrationTest;
 import com.carservice.support.Race;
 import com.carservice.support.Session;
+import com.carservice.support.Team;
 import com.carservice.support.TestShops;
 import java.util.HashMap;
 import java.util.List;
@@ -29,9 +32,7 @@ class VehicleIT {
             "vin", "tmbzzz-1z9e2011111",
             "brand", "Škoda",
             "model", "Octavia",
-            "year", 2014,
-            "customerName", "Ștefan Pătrașcu",
-            "customerPhone", "0744 118 203");
+            "year", 2014);
 
     @Autowired
     private ApiClient api;
@@ -46,7 +47,7 @@ class VehicleIT {
     void storesOneSpellingOfPlateAndVin() {
         Session mechanic = shops.registerTeam().mechanic();
 
-        ApiResponse created = create(mechanic, OCTAVIA).expect(201);
+        ApiResponse created = create(mechanic, ofStefan(mechanic)).expect(201);
 
         JsonNode vehicle = created.json();
         assertThat(vehicle.propertyNames())
@@ -57,8 +58,7 @@ class VehicleIT {
                         "brand",
                         "model",
                         "year",
-                        "customerName",
-                        "customerPhone",
+                        "customer",
                         "createdAt",
                         "updatedAt",
                         "version");
@@ -66,6 +66,8 @@ class VehicleIT {
         assertThat(vehicle.get("vin").stringValue()).isEqualTo("TMBZZZ1Z9E2011111");
         assertThat(vehicle.get("year").intValue()).isEqualTo(2014);
         assertThat(vehicle.get("version").intValue()).isZero();
+        assertThat(vehicle.get("customer").propertyNames()).containsExactlyInAnyOrder("id", "name", "phone");
+        assertThat(vehicle.get("customer").get("name").stringValue()).isEqualTo("Ștefan Pătrașcu");
         assertThat(get(mechanic, created.id()).expect(200).json()).isEqualTo(vehicle);
     }
 
@@ -79,6 +81,85 @@ class VehicleIT {
 
         assertThat(vehicle.propertyNames())
                 .containsExactlyInAnyOrder("id", "licensePlate", "brand", "model", "createdAt", "updatedAt", "version");
+    }
+
+    @Test
+    void storesEverythingThereIsToKnow() {
+        Session owner = shops.registerOwner();
+
+        JsonNode vehicle = create(owner, newVehicle()).expect(201).json();
+
+        assertThat(vehicle.get("engine").stringValue()).isEqualTo("1.5 dCi 90 CP");
+        assertThat(vehicle.get("fuel").stringValue()).isEqualTo("DIESEL");
+        assertThat(vehicle.get("colour").stringValue()).isEqualTo("gri");
+        assertThat(vehicle.get("mileageKm").intValue()).isEqualTo(125_000);
+        assertThat(vehicle.get("notes").stringValue()).isEqualTo("Cheia de rezervă e la noi");
+        assertThat(vehicle.get("inspectionExpiresOn").stringValue()).isEqualTo("2027-05-14");
+        assertThat(vehicle.get("insuranceExpiresOn").stringValue()).isEqualTo("2027-01-31");
+        assertThat(vehicle.get("roadTaxExpiresOn").stringValue()).isEqualTo("2027-03-01");
+        create(owner, with(newVehicle(), "fuel", "STEAM")).expectError(400, "VALIDATION_FAILED", "fuel INVALID_VALUE");
+        create(owner, with(newVehicle(), "roadTaxExpiresOn", "2100-12-31")).expect(201);
+        create(owner, with(newVehicle(), "inspectionExpiresOn", "1950-01-01")).expect(201);
+    }
+
+    @Test
+    void refusesACustomerWhoDoesNotExist() {
+        create(shops.registerOwner(), with(OCTAVIA, "customerId", UUID.randomUUID()))
+                .expectError(404, "CUSTOMER_NOT_FOUND");
+    }
+
+    @Test
+    void listsTheVehiclesOfACustomerAndCountsThem() {
+        Session owner = shops.registerOwner();
+        UUID ana = shops.addCustomer(owner, "Ana Pop");
+        shops.addVehicle(owner, ana);
+        UUID sold = shops.addVehicle(owner, ana);
+        shops.addVehicle(owner, shops.addCustomer(owner, "Dan Rus"));
+        shops.addVehicle(owner);
+
+        assertThat(plates(owner, "?customerId=" + ana)).hasSize(2);
+        assertThat(plates(owner, "?q=dan&customerId=" + ana)).isEmpty();
+        assertThat(plates(owner, "?customerId=" + UUID.randomUUID())).isEmpty();
+        assertThat(vehiclesOf(owner, ana)).isEqualTo(2);
+        delete(owner, sold).expect(204);
+        assertThat(vehiclesOf(owner, ana)).isEqualTo(1);
+    }
+
+    /** The page of a vehicle names its customer whatever becomes of them. */
+    @Test
+    void namesACustomerWhoWasRenamedAndArchived() {
+        Session owner = shops.registerOwner();
+        UUID ana = shops.addCustomer(owner, "Ana Pop");
+        UUID vehicle = shops.addVehicle(owner, ana);
+        api.put("/customers/" + ana)
+                .as(owner)
+                .json(Map.of("name", "Ana Popescu", "version", 0))
+                .send()
+                .expect(200);
+        api.post("/customers/" + ana + "/archive").as(owner).send().expect(200);
+
+        assertThat(get(owner, vehicle).json().get("customer").toString())
+                .isEqualTo("{\"id\":\"%s\",\"name\":\"Ana Popescu\"}".formatted(ana));
+        assertThat(plates(owner, "?q=popescu")).hasSize(1);
+    }
+
+    @Test
+    void lowersAMileageOnlyForAnOwnerWithAReason() {
+        Team team = shops.registerTeam();
+        UUID id = shops.addVehicle(team.owner());
+        Map<String, Object> lower = with(vehicleChange(0), "mileageKm", 124_999);
+        Map<String, Object> withReason = with(lower, "mileageOverrideReason", "Alt kilometraj la bord");
+
+        update(team.owner(), id, lower).expectError(409, "MILEAGE_CONFLICT", "mileageKm OUT_OF_ORDER");
+        update(team.mechanic(), id, lower).expectError(409, "MILEAGE_CONFLICT", "mileageKm OUT_OF_ORDER");
+        update(team.mechanic(), id, withReason).expectError(403, "FORBIDDEN");
+        update(team.mechanic(), id, vehicleChange(0)).expect(200);
+        JsonNode lowered = update(team.owner(), id, with(withReason, "version", 1))
+                .expect(200)
+                .json();
+
+        assertThat(lowered.get("mileageKm").intValue()).isEqualTo(124_999);
+        assertThat(lowered.has("mileageOverrideReason")).isFalse();
     }
 
     @Test
@@ -147,14 +228,16 @@ class VehicleIT {
         "CJ-12-STF, CJ12STF",
         "cj 12 stf, CJ12STF",
         "PĂTRAȘCU, CJ12STF",
+        "patrascu octavia, CJ12STF",
         "0744.118, CJ12STF",
+        "0744 118 203, CJ12STF",
         "z9e2, CJ12STF",
         "skoda, CJ12STF",
         "logan, B7XYZ"
     })
     void findsAVehicleByAnyOfItsWords(String text, String plate) {
         Session owner = shops.registerOwner();
-        create(owner, OCTAVIA).expect(201);
+        create(owner, ofStefan(owner)).expect(201);
         create(owner, Map.of("licensePlate", "B 7 XYZ", "brand", "Dacia", "model", "Logan"))
                 .expect(201);
 
@@ -176,9 +259,12 @@ class VehicleIT {
     @Test
     void sortsNamesInRomanianAndPutsTheUnknownLast() {
         Session owner = shops.registerOwner();
-        create(owner, vehicle("CJ01AAA", 2020, "Zamfir Ene")).expect(201);
-        create(owner, vehicle("CJ02AAA", null, "Țurcanu Mihai")).expect(201);
-        create(owner, vehicle("CJ03AAA", 1999, "Tănase Dan")).expect(201);
+        create(owner, vehicle("CJ01AAA", 2020, shops.addCustomer(owner, "Zamfir Ene")))
+                .expect(201);
+        create(owner, vehicle("CJ02AAA", null, shops.addCustomer(owner, "Țurcanu Mihai")))
+                .expect(201);
+        create(owner, vehicle("CJ03AAA", 1999, shops.addCustomer(owner, "Tănase Dan")))
+                .expect(201);
         create(owner, vehicle("CJ04AAA", 2010, null)).expect(201);
 
         assertThat(plates(owner, "")).containsExactly("CJ04AAA", "CJ03AAA", "CJ02AAA", "CJ01AAA");
@@ -207,15 +293,15 @@ class VehicleIT {
                                 "brand", " ",
                                 "model", "x".repeat(61),
                                 "year", 1899,
-                                "customerName", "x".repeat(121),
-                                "customerPhone", "acasă"))
+                                "mileageKm", -1,
+                                "insuranceExpiresOn", "0026-01-31"))
                 .expectError(
                         400,
                         "VALIDATION_FAILED",
                         "brand REQUIRED",
-                        "customerName TOO_LONG",
-                        "customerPhone INVALID_FORMAT",
+                        "insuranceExpiresOn OUT_OF_RANGE",
                         "licensePlate INVALID_FORMAT",
+                        "mileageKm OUT_OF_RANGE",
                         "model TOO_LONG",
                         "vin INVALID_FORMAT",
                         "year OUT_OF_RANGE");
@@ -247,10 +333,30 @@ class VehicleIT {
         return api.get("/vehicles" + query).as(caller).send().expect(200).items("licensePlate");
     }
 
-    private static Map<String, Object> vehicle(String plate, Integer year, String customerName) {
+    private int vehiclesOf(Session caller, UUID customer) {
+        return api.get("/customers/" + customer)
+                .as(caller)
+                .send()
+                .expect(200)
+                .json()
+                .get("vehicleCount")
+                .intValue();
+    }
+
+    private Map<String, Object> ofStefan(Session caller) {
+        UUID customer = api.post("/customers")
+                .as(caller)
+                .json(Map.of("name", "Ștefan Pătrașcu", "phone", "+40 744 118 203"))
+                .send()
+                .expect(201)
+                .id();
+        return with(OCTAVIA, "customerId", customer);
+    }
+
+    private static Map<String, Object> vehicle(String plate, Integer year, UUID customer) {
         Map<String, Object> vehicle = new HashMap<>(Map.of("licensePlate", plate, "brand", "Dacia", "model", "Logan"));
         vehicle.put("year", year);
-        vehicle.put("customerName", customerName);
+        vehicle.put("customerId", customer);
         return vehicle;
     }
 }

@@ -3,6 +3,8 @@ package com.carservice.servicerecord;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -33,6 +35,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -46,6 +49,7 @@ class ServiceRecordServiceTest {
 
     private static final UUID SHOP = UUID.randomUUID();
     private static final UUID VEHICLE = UUID.randomUUID();
+    private static final UUID CUSTOMER = UUID.randomUUID();
     private static final UUID RECORD = UUID.randomUUID();
     private static final UUID COLLEAGUE = UUID.randomUUID();
     private static final UUID FORMER_COLLEAGUE = UUID.randomUUID();
@@ -56,6 +60,7 @@ class ServiceRecordServiceTest {
     private final ServiceRecordRepository records = mock();
     private final ServiceRecordQueries queries = mock();
     private final VehicleRepository vehicles = mock();
+    private final Vehicle vehicle = mock();
     private final UserRepository users = mock();
     private final ShopRepository shops = mock();
     private final ServiceRecordService service = new ServiceRecordService(
@@ -63,15 +68,18 @@ class ServiceRecordServiceTest {
 
     @BeforeEach
     void storeEverything() {
-        ServiceRecord record = new ServiceRecord(VEHICLE, details(FORMER_COLLEAGUE));
+        ServiceRecord record = new ServiceRecord(VEHICLE, CUSTOMER, details(FORMER_COLLEAGUE));
         ReflectionTestUtils.setField(record, "id", RECORD);
         ReflectionTestUtils.setField(record, "version", 2);
         when(shops.findById(SHOP)).thenReturn(Optional.of(new Shop(SHOP, "Atelier Nord", Language.RO)));
         when(shops.findAndLockShared(SHOP)).thenReturn(Optional.of(new Shop(SHOP, "Atelier Nord", Language.RO)));
-        when(vehicles.findAndLockShared(VEHICLE)).thenReturn(Optional.of(mock(Vehicle.class)));
+        when(vehicle.getId()).thenReturn(VEHICLE);
+        when(vehicle.getCustomerId()).thenReturn(CUSTOMER);
+        when(vehicles.findAndLock(VEHICLE)).thenReturn(Optional.of(vehicle));
         for (UUID person : new UUID[] {OWNER.userId(), MECHANIC.userId(), COLLEAGUE}) {
             when(users.find(person)).thenReturn(Optional.of(mock(User.class)));
         }
+        when(records.findVehicleId(RECORD)).thenReturn(Optional.of(VEHICLE));
         when(records.findById(RECORD)).thenReturn(Optional.of(record));
         when(records.saveAndFlush(any())).thenAnswer(call -> {
             ServiceRecord saved = call.getArgument(0);
@@ -124,9 +132,58 @@ class ServiceRecordServiceTest {
     @Test
     void refusesWorkOnAVehicleThatIsNotInTheShop() {
         when(shops.findAndLockShared(SHOP)).thenReturn(Optional.of(new Shop(SHOP, "Atelier Nord", Language.RO)));
-        when(vehicles.findAndLockShared(VEHICLE)).thenReturn(Optional.empty());
+        when(vehicles.findAndLock(VEHICLE)).thenReturn(Optional.empty());
 
         assertRefused(ErrorCode.VEHICLE_NOT_FOUND, () -> service.create(OWNER, work(COLLEAGUE, TODAY)));
+    }
+
+    @Test
+    void remembersWhoOwnsTheVehicleNow() {
+        service.create(OWNER, work(COLLEAGUE, TODAY));
+
+        var saved = ArgumentCaptor.forClass(ServiceRecord.class);
+        verify(records).saveAndFlush(saved.capture());
+        assertThat(ReflectionTestUtils.getField(saved.getValue(), "customerId")).isEqualTo(CUSTOMER);
+    }
+
+    @Test
+    void passesTheMileageOfTheNewestWorkOnToTheVehicle() {
+        newestIs(RECORD);
+
+        service.create(OWNER, work(COLLEAGUE, TODAY));
+
+        verify(vehicle).updateMileage(125_000);
+    }
+
+    @Test
+    void leavesTheMileageOfTheVehicleAloneForOlderWork() {
+        newestIs(UUID.randomUUID());
+
+        service.create(OWNER, work(COLLEAGUE, TODAY));
+        service.update(OWNER, RECORD, correction(COLLEAGUE, TODAY.minusDays(1), 2));
+
+        verify(vehicle, never()).updateMileage(anyInt());
+    }
+
+    /** Someone may have read a higher one off the vehicle in the meantime. */
+    @Test
+    void passesNoMileageOnWhenOnlySomethingElseIsCorrected() {
+        newestIs(RECORD);
+
+        service.update(OWNER, RECORD, correction(COLLEAGUE, TODAY, 2));
+        verify(vehicle, never()).updateMileage(anyInt());
+
+        service.update(OWNER, RECORD, correction(COLLEAGUE, TODAY.minusDays(1), 2));
+        verify(vehicle).updateMileage(125_000);
+    }
+
+    @Test
+    void locksTheVehicleBeforeItReadsTheRecord() {
+        service.update(OWNER, RECORD, correction(COLLEAGUE, TODAY, 2));
+
+        var order = inOrder(vehicles, records);
+        order.verify(vehicles).findAndLock(VEHICLE);
+        order.verify(records).findById(RECORD);
     }
 
     @Test
@@ -193,6 +250,12 @@ class ServiceRecordServiceTest {
         assertThat(amount("1e3")).isEqualTo(new BigDecimal("1000.00"));
         assertThat(amount("12.5")).isEqualTo(new BigDecimal("12.50"));
         assertThatExceptionOfType(ArithmeticException.class).isThrownBy(() -> amount("0.001"));
+    }
+
+    private void newestIs(UUID id) {
+        ServiceRecord newest = mock();
+        when(newest.getId()).thenReturn(id);
+        when(records.findFirstByVehicleIdOrderByServiceDateDescIdDesc(VEHICLE)).thenReturn(Optional.of(newest));
     }
 
     private static BigDecimal amount(String sent) {

@@ -3,17 +3,24 @@ package com.carservice.vehicle;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.carservice.audit.AuditAction;
+import com.carservice.audit.AuditLog;
+import com.carservice.audit.AuditSubject;
 import com.carservice.common.Language;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ApiFieldError;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
+import com.carservice.customer.Customer;
+import com.carservice.customer.CustomerRepository;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.Role;
@@ -40,13 +47,21 @@ class VehicleServiceTest {
 
     private static final Instant AFTER_MIDNIGHT = Instant.parse("2026-12-31T22:01:00Z");
 
+    private static final SignedInUser OWNER =
+            new SignedInUser(UUID.randomUUID(), ME.shopId(), UUID.randomUUID(), Role.OWNER);
+
+    private static final UUID CUSTOMER = UUID.randomUUID();
+
     private final VehicleRepository vehicles = mock();
+    private final VehicleQueries queries = mock();
+    private final CustomerRepository customers = mock();
+    private final AuditLog auditLog = mock();
     private final ShopRepository shops = mock();
     private final ApplicationEventPublisher events = mock();
 
     @BeforeEach
     void storeVehicle() {
-        Vehicle vehicle = new Vehicle(new VehicleDetails("cj 12 stf", null, "Dacia", "Logan", 2014, null, null));
+        Vehicle vehicle = new Vehicle(ofYear(2014).details());
         ReflectionTestUtils.setField(vehicle, "id", ID);
         ReflectionTestUtils.setField(vehicle, "version", 2);
         when(shops.findById(ME.shopId())).thenReturn(Optional.of(new Shop(ME.shopId(), "Atelier Nord", Language.RO)));
@@ -55,8 +70,10 @@ class VehicleServiceTest {
         when(vehicles.saveAndFlush(any())).thenAnswer(call -> {
             Vehicle saved = call.getArgument(0);
             ReflectionTestUtils.setField(saved, "version", 0);
+            when(queries.find(saved.getId())).thenReturn(Optional.of(VehicleResponse.from(saved, null)));
             return saved;
         });
+        when(customers.findAndLockShared(CUSTOMER)).thenReturn(Optional.of(mock(Customer.class)));
     }
 
     @Test
@@ -85,6 +102,58 @@ class VehicleServiceTest {
     }
 
     @Test
+    void doesNotPutAVehicleOnACustomerWhoIsNotInTheShop() {
+        UUID other = UUID.randomUUID();
+
+        assertRefused(
+                ErrorCode.CUSTOMER_NOT_FOUND, () -> serviceAt(BEFORE_MIDNIGHT).create(ME, ownedBy(other)));
+        verify(vehicles, never()).saveAndFlush(any());
+
+        serviceAt(BEFORE_MIDNIGHT).create(ME, ownedBy(CUSTOMER));
+        verify(vehicles).saveAndFlush(argThat(saved -> CUSTOMER.equals(saved.getCustomerId())));
+    }
+
+    @Test
+    void refusesALowerMileageWithoutAReason() {
+        assertRefused(
+                ErrorCode.MILEAGE_CONFLICT, () -> serviceAt(BEFORE_MIDNIGHT).update(OWNER, ID, driven(124_999, null)));
+        verify(vehicles, never()).saveAndFlush(any());
+
+        assertThat(serviceAt(BEFORE_MIDNIGHT)
+                        .update(OWNER, ID, driven(125_000, null))
+                        .mileageKm())
+                .isEqualTo(125_000);
+    }
+
+    @Test
+    void letsOnlyAnOwnerInsistOnALowerMileageAndKeepsTheReason() {
+        UpdateVehicleRequest lower = driven(90_000, "Alt kilometraj la bord");
+        assertRefused(ErrorCode.FORBIDDEN, () -> serviceAt(BEFORE_MIDNIGHT).update(ME, ID, lower));
+
+        serviceAt(BEFORE_MIDNIGHT).update(OWNER, ID, lower);
+
+        verify(auditLog)
+                .recordMileageOverride(
+                        eq(OWNER.userId()),
+                        eq(AuditSubject.VEHICLE),
+                        eq(ID),
+                        argThat((VehicleDetails before) -> before.mileageKm() == 125_000),
+                        argThat((VehicleDetails after) -> after.mileageKm() == 90_000),
+                        eq("Alt kilometraj la bord"));
+        verify(auditLog, never()).recordChange(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void ignoresAReasonThatIsNotNeeded() {
+        serviceAt(BEFORE_MIDNIGHT).update(OWNER, ID, driven(130_000, "Alt kilometraj la bord"));
+
+        verify(auditLog)
+                .recordChange(
+                        eq(OWNER.userId()), eq(AuditAction.UPDATED), eq(AuditSubject.VEHICLE), eq(ID), any(), any());
+        verify(auditLog, never()).recordMileageOverride(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
     void locksTheVehicleBeforeItsRecordsAreDeleted() {
         serviceAt(BEFORE_MIDNIGHT).delete(ME, ID);
 
@@ -106,15 +175,56 @@ class VehicleServiceTest {
     }
 
     private VehicleService serviceAt(Instant now) {
-        return new VehicleService(vehicles, shops, mock(), events, Clock.fixed(now, ZoneOffset.UTC));
+        return new VehicleService(
+                vehicles, queries, customers, shops, auditLog, events, Clock.fixed(now, ZoneOffset.UTC));
     }
 
     private static CreateVehicleRequest ofYear(Integer year) {
-        return new CreateVehicleRequest("CJ 12 STF", null, "Dacia", "Logan", year, null, null);
+        return new CreateVehicleRequest(
+                "CJ 12 STF", null, "Dacia", "Logan", year, null, null, null, 125_000, null, null, null, null, null);
+    }
+
+    private static CreateVehicleRequest ownedBy(UUID customer) {
+        return new CreateVehicleRequest(
+                "CJ 12 STF", null, "Dacia", "Logan", null, null, null, null, null, null, null, null, null, customer);
+    }
+
+    private static UpdateVehicleRequest driven(int mileageKm, String reason) {
+        return new UpdateVehicleRequest(
+                "CJ 12 STF",
+                null,
+                "Dacia",
+                "Logan",
+                2014,
+                null,
+                null,
+                null,
+                mileageKm,
+                null,
+                null,
+                null,
+                null,
+                reason,
+                2);
     }
 
     private static UpdateVehicleRequest change(int year, int version) {
-        return new UpdateVehicleRequest("CJ 12 STF", null, "Dacia", "Logan", year, null, null, version);
+        return new UpdateVehicleRequest(
+                "CJ 12 STF",
+                null,
+                "Dacia",
+                "Logan",
+                year,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                version);
     }
 
     private static void assertYearRefused(Executable call) {

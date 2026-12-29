@@ -13,6 +13,7 @@ import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
 import com.carservice.user.UserRepository;
+import com.carservice.vehicle.Vehicle;
 import com.carservice.vehicle.VehicleDeleted;
 import com.carservice.vehicle.VehicleRepository;
 import java.time.Clock;
@@ -72,17 +73,22 @@ class ServiceRecordService {
         shops.findAndLockShared(me.shopId()).orElseThrow();
         requirePossibleDay(me, request.serviceDate());
         requireOwnerToName(me, request.mechanicId(), me.userId());
-        vehicles.findAndLockShared(request.vehicleId())
+        Vehicle vehicle = vehicles.findAndLock(request.vehicleId())
                 .orElseThrow(() -> new ApiException(ErrorCode.VEHICLE_NOT_FOUND));
         requireColleague(request.mechanicId());
-        ServiceRecord record = records.saveAndFlush(new ServiceRecord(request.vehicleId(), request.details()));
+        ServiceRecord record =
+                records.saveAndFlush(new ServiceRecord(vehicle.getId(), vehicle.getCustomerId(), request.details()));
+        passMileageOn(record, vehicle);
         logChange(me, AuditAction.CREATED, record.getId(), null, record.details());
         return get(record.getId());
     }
 
+    /** Locks the vehicle before it reads the record, as whoever deletes the vehicle or gives it away does. */
     @Transactional
     ServiceRecordResponse update(SignedInUser me, UUID id, UpdateServiceRecordRequest request) {
         requirePossibleDay(me, request.serviceDate());
+        Vehicle vehicle =
+                records.findVehicleId(id).flatMap(vehicles::findAndLock).orElseThrow(ServiceRecordService::notFound);
         ServiceRecord record = records.findById(id).orElseThrow(ServiceRecordService::notFound);
         record.requireVersion(request.version());
         requireOwnerToName(me, request.mechanicId(), record.getMechanicId());
@@ -93,6 +99,10 @@ class ServiceRecordService {
         WorkDetails before = record.details();
         record.updateDetails(request.details());
         records.saveAndFlush(record);
+        if (record.getMileageKm() != before.mileageKm()
+                || !record.getServiceDate().equals(before.serviceDate())) {
+            passMileageOn(record, vehicle);
+        }
         logChange(me, AuditAction.UPDATED, id, before, record.details());
         return get(id);
     }
@@ -115,6 +125,16 @@ class ServiceRecordService {
     void keepTheCurrencyOfItsAmounts(ShopCurrencyChanging event) {
         if (records.existsBy()) {
             throw new ApiException(ErrorCode.CURRENCY_LOCKED);
+        }
+    }
+
+    /** What was read on the newest visit is the last known mileage of the vehicle, which is locked by now. */
+    private void passMileageOn(ServiceRecord saved, Vehicle vehicle) {
+        boolean newest = records.findFirstByVehicleIdOrderByServiceDateDescIdDesc(vehicle.getId())
+                .filter(record -> record.getId().equals(saved.getId()))
+                .isPresent();
+        if (newest) {
+            vehicle.updateMileage(saved.getMileageKm());
         }
     }
 

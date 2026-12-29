@@ -7,6 +7,7 @@ enum VehicleSort implements SortField {
     LICENSE_PLATE("licensePlate", false),
     BRAND("brand", false),
     YEAR("year", true),
+    /** Of the customer who owns the vehicle, not of the vehicle itself. */
     CUSTOMER_NAME("customerName", true);
 
     private final String property;

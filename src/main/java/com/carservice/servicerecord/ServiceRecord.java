@@ -9,6 +9,7 @@ import java.time.LocalDate;
 import java.util.UUID;
 import org.hibernate.annotations.SoftDelete;
 import org.hibernate.annotations.SoftDeleteType;
+import org.jspecify.annotations.Nullable;
 
 @Entity
 @Table(name = "service_records")
@@ -17,6 +18,10 @@ class ServiceRecord extends BusinessEntity {
 
     @Column(updatable = false)
     private UUID vehicleId;
+
+    /** Who brought the vehicle in. Stays when the vehicle is sold (ADR 0014). */
+    @Column(updatable = false)
+    private UUID customerId;
 
     private UUID mechanicId;
     private LocalDate serviceDate;
@@ -30,8 +35,9 @@ class ServiceRecord extends BusinessEntity {
 
     protected ServiceRecord() {}
 
-    ServiceRecord(UUID vehicleId, WorkDetails details) {
+    ServiceRecord(UUID vehicleId, @Nullable UUID customerId, WorkDetails details) {
         this.vehicleId = vehicleId;
+        this.customerId = customerId;
         updateDetails(details);
     }
 
@@ -45,6 +51,14 @@ class ServiceRecord extends BusinessEntity {
 
     WorkDetails details() {
         return new WorkDetails(mechanicId, serviceDate, mileageKm, description, total);
+    }
+
+    LocalDate getServiceDate() {
+        return serviceDate;
+    }
+
+    int getMileageKm() {
+        return mileageKm;
     }
 
     UUID getMechanicId() {

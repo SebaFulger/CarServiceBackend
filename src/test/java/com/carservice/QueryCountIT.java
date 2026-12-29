@@ -34,11 +34,10 @@ class QueryCountIT {
         Session owner = shops.registerOwner();
         List<Session> team = List.of(owner, shops.addColleague(owner, "MECHANIC"), shops.addColleague(owner, "OWNER"));
         for (int i = 0; i < ROWS; i++) {
-            shops.addWork(team.get(i % team.size()), shops.addVehicle(owner));
+            shops.addWork(team.get(i % team.size()), shops.addVehicle(owner, shops.addCustomer(owner, "Dan Rus")));
             if (i >= team.size()) {
                 shops.addColleague(owner, "MECHANIC");
             }
-            shops.addCustomer(owner, "Dan Rus");
             shops.invite(owner, Bodies.newEmail(), "MECHANIC");
         }
 

@@ -53,14 +53,13 @@ class ListsIT {
         owner = shops.registerOwner();
         UUID vehicle = null;
         for (int i = 1; i <= ROWS; i++) {
-            shops.addCustomer(owner, i % 2 == 0 ? "Ana Pop" : "Dan Rus");
+            UUID customer = shops.addCustomer(owner, i % 2 == 0 ? "Ana Pop" : "Dan Rus");
             Map<String, Object> car = Bodies.newVehicle();
             car.put("brand", i % 2 == 0 ? "Dacia" : "Skoda");
-            car.put("customerName", i % 2 == 0 ? "Ana Pop" : "Dan Rus");
+            car.put("customerId", customer);
             car.put("year", 2018);
             if (i > 4) {
-                car.remove("customerName");
-                car.remove("customerPhone");
+                car.remove("customerId");
                 car.remove("year");
             }
             vehicle = create("/vehicles", car);
@@ -92,7 +91,7 @@ class ListsIT {
         String property = camelCase(sort);
         Comparator<JsonNode> inOrder = Comparator.<JsonNode, String>comparing(row -> sortable(row, property))
                 .thenComparing(row -> row.get("id").stringValue());
-        Comparator<JsonNode> unknownLast = Comparator.comparing(row -> !row.has(property));
+        Comparator<JsonNode> unknownLast = Comparator.comparing(row -> valueOf(row, property) == null);
         assertThat(ids(rows))
                 .hasSize(ROWS)
                 .isEqualTo(ids(rows.stream()
@@ -180,14 +179,17 @@ class ListsIT {
     void findsANameHoweverItsLettersAreTyped(String stored, String typed) {
         Session shop = shops.registerOwner();
         for (String name : List.of(stored, Normalizer.normalize(stored, Normalizer.Form.NFD))) {
-            Map<String, Object> car = Bodies.with(Bodies.newVehicle(), "customerName", name);
-            api.post("/vehicles").as(shop).json(car).send().expect(201);
+            shops.addVehicle(shop, shops.addCustomer(shop, name));
         }
 
         for (String text : List.of(typed, Normalizer.normalize(typed, Normalizer.Form.NFD))) {
-            ApiResponse found =
-                    api.get("/vehicles?q=" + encoded(text)).as(shop).send().expect(200);
-            assertThat(found.json().get("totalItems").longValue()).as(text).isEqualTo(2);
+            for (String list : List.of("/customers", "/vehicles")) {
+                ApiResponse found =
+                        api.get(list + "?q=" + encoded(text)).as(shop).send().expect(200);
+                assertThat(found.json().get("totalItems").longValue())
+                        .as(list + " with " + text)
+                        .isEqualTo(2);
+            }
         }
     }
 
@@ -213,7 +215,7 @@ class ListsIT {
 
     /** The same text order for numbers and moments as for names. Empty stands for unknown, which is sorted apart. */
     private static String sortable(JsonNode row, String property) {
-        JsonNode value = row.get(property);
+        JsonNode value = valueOf(row, property);
         if (value == null) {
             return "";
         }
@@ -225,6 +227,14 @@ class ListsIT {
             return "%d.%09d".formatted(moment.getEpochSecond(), moment.getNano());
         }
         return value.stringValue();
+    }
+
+    /** The name of a customer is inside of them. */
+    private static JsonNode valueOf(JsonNode row, String property) {
+        if (!property.equals("customerName")) {
+            return row.get(property);
+        }
+        return row.has("customer") ? row.get("customer").get("name") : null;
     }
 
     private static String camelCase(String constant) {

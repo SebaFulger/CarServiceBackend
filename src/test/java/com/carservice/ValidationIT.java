@@ -191,6 +191,8 @@ class ValidationIT {
             case "total", "labourRate" -> Map.of(new BigDecimal("5.005"), "TOO_MANY_DECIMALS");
             case "year" -> Map.of(3000, "OUT_OF_RANGE");
             case "serviceDate" -> Map.of("9999-12-31", "IN_FUTURE");
+            case "inspectionExpiresOn", "insuranceExpiresOn", "roadTaxExpiresOn" ->
+                Map.of("1949-12-31", "OUT_OF_RANGE", "2101-01-01", "OUT_OF_RANGE");
             case "password", "newPassword" ->
                 field.is("minLength", "12")
                         ? Map.of("ș".repeat(36) + "a", "TOO_LONG", LeakedPasswordService.LEAKED, "BREACHED_PASSWORD")
@@ -442,8 +444,15 @@ class ValidationIT {
         valid.put("PUT /shop", new Request("/shop", Bodies.shopChange(0), 200));
         valid.put("POST /customers", new Request("/customers", Bodies.newCustomer(), 201));
         valid.put("PUT /customers/{id}", new Request("/customers/" + customer, Bodies.customerChange(0), 200));
-        valid.put("POST /vehicles", new Request("/vehicles", Bodies.newVehicle(), 201));
-        valid.put("PUT /vehicles/{id}", new Request("/vehicles/" + vehicle, Bodies.vehicleChange(0), 200));
+        valid.put(
+                "POST /vehicles",
+                new Request("/vehicles", Bodies.with(Bodies.newVehicle(), "customerId", customer), 201));
+        valid.put(
+                "PUT /vehicles/{id}",
+                new Request(
+                        "/vehicles/" + vehicle,
+                        Bodies.with(Bodies.vehicleChange(0), "mileageOverrideReason", "Alt kilometraj la bord"),
+                        200));
         valid.put(
                 "POST /service-records",
                 new Request("/service-records", Bodies.newWork(vehicle, caller.userId()), 201));

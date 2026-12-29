@@ -219,6 +219,32 @@ class AuditIT {
                 .isEqualTo("[{\"field\":\"name\"},{\"field\":\"smsConsent\",\"before\":\"true\",\"after\":\"false\"}]");
     }
 
+    @Test
+    void keepsTheReasonForALowerMileageAndTheDaysOfAVehicle() {
+        Session owner = shops.registerOwner();
+        UUID customer = shops.addCustomer(owner, "Ana Pop");
+        UUID vehicle = shops.addVehicle(owner, customer);
+        var change = with(vehicleChange(0), "mileageKm", 90_000);
+        change.put("inspectionExpiresOn", "2028-05-14");
+        api.put("/vehicles/" + vehicle)
+                .as(owner)
+                .json(with(change, "mileageOverrideReason", "Alt kilometraj la bord"))
+                .send()
+                .expect(200);
+
+        List<JsonNode> story = entries(owner, "subjectId=" + vehicle);
+
+        JsonNode override = story.getFirst();
+        assertThat(override.get("action").stringValue()).isEqualTo("MILEAGE_OVERRIDDEN");
+        assertThat(override.get("reason").stringValue()).isEqualTo("Alt kilometraj la bord");
+        assertThat(override.get("changes").toString()).isEqualTo("""
+                        [{"field":"licensePlate"},{"field":"vin"},\
+                        {"field":"mileageKm","before":"125000","after":"90000"},\
+                        {"field":"inspectionExpiresOn","before":"2027-05-14","after":"2028-05-14"}]""");
+        assertThat(story.getLast().get("changes").toString())
+                .contains("{\"field\":\"customerId\",\"after\":\"%s\"}".formatted(customer), "{\"field\":\"notes\"}");
+    }
+
     /** Everything that can be changed today, once. An erasure would have nothing to remove from the log. */
     @Test
     void hasAnEntryForEveryChangeAndNothingAboutAPersonInAnyOfThem() {
@@ -233,6 +259,7 @@ class AuditIT {
                 .id();
         api.delete("/invitations/" + invitation).as(owner).send().expect(204);
         UUID customer = shops.addCustomer(owner, "Ana Pop");
+        UUID vehicle = shops.addVehicle(owner, customer);
         api.put("/customers/" + customer)
                 .as(owner)
                 .json(customerChange(0))
@@ -240,8 +267,13 @@ class AuditIT {
                 .expect(200);
         api.post("/customers/" + customer + "/archive").as(owner).send().expect(200);
         api.post("/customers/" + customer + "/restore").as(owner).send().expect(200);
-        UUID vehicle = shops.addVehicle(owner);
         api.put("/vehicles/" + vehicle).as(owner).json(vehicleChange(0)).send().expect(200);
+        api.put("/vehicles/" + vehicle)
+                .as(owner)
+                .json(with(
+                        with(vehicleChange(1), "mileageKm", 90_000), "mileageOverrideReason", "Alt kilometraj la bord"))
+                .send()
+                .expect(200);
         UUID work = shops.addWork(owner, vehicle);
         api.put("/service-records/" + work)
                 .as(owner)
@@ -289,6 +321,7 @@ class AuditIT {
                         "RESTORED CUSTOMER",
                         "CREATED VEHICLE",
                         "UPDATED VEHICLE",
+                        "MILEAGE_OVERRIDDEN VEHICLE",
                         "DELETED VEHICLE",
                         "CREATED SERVICE_RECORD",
                         "UPDATED SERVICE_RECORD",
@@ -308,6 +341,9 @@ class AuditIT {
                                 "Dacia",
                                 "CJ",
                                 "UU1KSD",
+                                "Cheia",
+                                "dCi",
+                                "gri",
                                 "distribu",
                                 "Fabricii",
                                 "RO12345678",

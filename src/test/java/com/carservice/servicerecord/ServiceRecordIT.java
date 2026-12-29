@@ -77,6 +77,31 @@ class ServiceRecordIT {
         assertThat(get(mechanic, created.id()).expect(200).json()).isEqualTo(record);
     }
 
+    @Test
+    void namesWhoBroughtTheVehicleIn() {
+        Session owner = shops.registerOwner();
+        UUID ana = shops.addCustomer(owner, "Ana Pop");
+        UUID id = shops.addWork(owner, shops.addVehicle(owner, ana));
+
+        assertThat(get(owner, id).expect(200).json().get("customer").toString())
+                .isEqualTo("{\"id\":\"%s\",\"name\":\"Ana Pop\",\"phone\":\"0700 000 102\"}".formatted(ana));
+        assertThat(records(owner, "?q=" + encoded("ana distributia"))).containsExactly(id.toString());
+    }
+
+    @Test
+    void givesTheVehicleTheMileageOfItsNewestWork() {
+        Session owner = shops.registerOwner();
+        UUID vehicle = addVehicle(owner, "CJ 12 STF");
+        add(owner, vehicle, owner, "2026-01-20", "Schimb ulei", 3000, "390.50");
+        String older = add(owner, vehicle, owner, "2026-01-10", "Frâne", 1000, "450");
+        assertThat(mileageOf(owner, vehicle)).isEqualTo(3000);
+
+        update(owner, UUID.fromString(older), with(correction(vehicle, owner, 0), "serviceDate", "2026-01-21"))
+                .expect(200);
+
+        assertThat(mileageOf(owner, vehicle)).isEqualTo(125_001);
+    }
+
     @ParameterizedTest
     @CsvSource({"0, 0.00", "0.01, 0.01", "1e3, 1000.00", "9999999999.99, 9999999999.99"})
     void keepsAmountsExactly(String sent, String stored) {
@@ -329,6 +354,16 @@ class ServiceRecordIT {
                 .send()
                 .expect(201)
                 .id();
+    }
+
+    private int mileageOf(Session caller, UUID vehicle) {
+        return api.get("/vehicles/" + vehicle)
+                .as(caller)
+                .send()
+                .expect(200)
+                .json()
+                .get("mileageKm")
+                .intValue();
     }
 
     private String add(

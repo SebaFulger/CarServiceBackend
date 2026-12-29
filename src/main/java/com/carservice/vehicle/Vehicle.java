@@ -3,7 +3,10 @@ package com.carservice.vehicle;
 import com.carservice.tenancy.BusinessEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
+import java.time.LocalDate;
 import java.util.UUID;
 import org.hibernate.annotations.SoftDelete;
 import org.hibernate.annotations.SoftDeleteType;
@@ -19,11 +22,17 @@ public class Vehicle extends BusinessEntity {
     private String brand;
     private String model;
     private Integer year;
-    private String customerName;
-    private String customerPhone;
+    private String engine;
 
-    /** Found by the database from the name and the phone. Only for queries. */
-    @Column(insertable = false, updatable = false)
+    @Enumerated(EnumType.STRING)
+    private Fuel fuel;
+
+    private String colour;
+    private Integer mileageKm;
+    private String notes;
+    private LocalDate inspectionExpiresOn;
+    private LocalDate insuranceExpiresOn;
+    private LocalDate roadTaxExpiresOn;
     private UUID customerId;
 
     /** Computed by the database from the columns above. Only for queries: after a change it is out of date here. */
@@ -42,39 +51,41 @@ public class Vehicle extends BusinessEntity {
         this.brand = details.brand();
         this.model = details.model();
         this.year = details.year();
-        this.customerName = details.customerName();
-        this.customerPhone = details.customerPhone();
+        this.engine = details.engine();
+        this.fuel = details.fuel();
+        this.colour = details.colour();
+        this.mileageKm = details.mileageKm();
+        this.notes = details.notes();
+        this.inspectionExpiresOn = details.inspectionExpiresOn();
+        this.insuranceExpiresOn = details.insuranceExpiresOn();
+        this.roadTaxExpiresOn = details.roadTaxExpiresOn();
+        this.customerId = details.customerId();
+    }
+
+    /** Taken from the newest work on the vehicle. */
+    public void updateMileage(int mileageKm) {
+        this.mileageKm = mileageKm;
     }
 
     VehicleDetails details() {
-        return new VehicleDetails(licensePlate, vin, brand, model, year, customerName, customerPhone);
+        return new VehicleDetails(
+                licensePlate,
+                vin,
+                brand,
+                model,
+                year,
+                engine,
+                fuel,
+                colour,
+                mileageKm,
+                notes,
+                inspectionExpiresOn,
+                insuranceExpiresOn,
+                roadTaxExpiresOn,
+                customerId);
     }
 
-    public String getLicensePlate() {
-        return licensePlate;
-    }
-
-    public @Nullable String getVin() {
-        return vin;
-    }
-
-    public String getBrand() {
-        return brand;
-    }
-
-    public String getModel() {
-        return model;
-    }
-
-    public @Nullable Integer getYear() {
-        return year;
-    }
-
-    public @Nullable String getCustomerName() {
-        return customerName;
-    }
-
-    public @Nullable String getCustomerPhone() {
-        return customerPhone;
+    public @Nullable UUID getCustomerId() {
+        return customerId;
     }
 }

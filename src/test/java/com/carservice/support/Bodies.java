@@ -107,17 +107,26 @@ public final class Bodies {
         return with(with(newCustomer(), "name", "Ana Popescu"), "version", version);
     }
 
-    /** With a plate and a VIN that no other body has. */
+    /**
+     * With a plate and a VIN that no other body has, and without a customer, who has to exist. The mileage is the one
+     * of {@link #newWork}, so that work leaves the vehicle and its version as they are.
+     */
     public static Map<String, Object> newVehicle() {
         int number = CARS.incrementAndGet();
-        return new HashMap<>(Map.of(
-                "licensePlate", "CJ " + number + " TST",
-                "vin", "UU1KSD0A658%06d".formatted(number),
-                "brand", "Dacia",
-                "model", "Logan",
-                "year", 2018,
-                "customerName", "Ana Pop",
-                "customerPhone", "0700 000 102"));
+        return new HashMap<>(Map.ofEntries(
+                Map.entry("licensePlate", "CJ " + number + " TST"),
+                Map.entry("vin", "UU1KSD0A658%06d".formatted(number)),
+                Map.entry("brand", "Dacia"),
+                Map.entry("model", "Logan"),
+                Map.entry("year", 2018),
+                Map.entry("engine", "1.5 dCi 90 CP"),
+                Map.entry("fuel", "DIESEL"),
+                Map.entry("colour", "gri"),
+                Map.entry("mileageKm", 125_000),
+                Map.entry("notes", "Cheia de rezervă e la noi"),
+                Map.entry("inspectionExpiresOn", "2027-05-14"),
+                Map.entry("insuranceExpiresOn", "2027-01-31"),
+                Map.entry("roadTaxExpiresOn", "2027-03-01")));
     }
 
     public static Map<String, Object> vehicleChange(int version) {

@@ -59,7 +59,7 @@ class UpgradeIT {
         assertThat(database.sql("""
                                 SELECT license_plate FROM vehicles
                                 WHERE (customer_id IS NULL) <> (customer_name IS NULL AND customer_phone IS NULL)""").query(String.class).list()).isEmpty();
-        assertThat(totalsBefore).hasSize(11);
+        assertThat(totalsBefore).hasSize(22);
         assertThat(totalsAfter).isEqualTo(totalsBefore);
         assertThat(database.sql("""
                                 SELECT count(*) FROM service_records work JOIN vehicles v ON v.id = work.vehicle_id
@@ -94,6 +94,33 @@ class UpgradeIT {
     }
 
     @Test
+    void takesTheMileageOfTheNewestJob() {
+        assertThat(mileageOf("SAME1")).isEqualTo(3000);
+        assertThat(mileageOf("GONE1")).isEqualTo(3000);
+    }
+
+    /** The release before knows no mileage of a vehicle, only that of its work. */
+    @Test
+    void followsTheWorkThatTheReleaseBeforeSaves() {
+        addVehicle(SHOP, "DRIVEN", null, null, 0, false);
+        addWork(SHOP, "DRIVEN", "2026-02-01", 5000);
+        addWork(SHOP, "DRIVEN", "2025-02-01", 9000);
+        assertThat(mileageOf("DRIVEN")).isEqualTo(5000);
+
+        database.sql("UPDATE vehicles SET mileage_km = 6000 WHERE license_plate = 'DRIVEN'")
+                .update();
+        database.sql("""
+                        UPDATE service_records SET mileage_km = mileage_km, service_date = service_date, version = 1
+                        WHERE mileage_km = 5000""").update();
+        assertThat(mileageOf("DRIVEN")).isEqualTo(6000);
+
+        database.sql("""
+                        UPDATE service_records SET mileage_km = 6500, service_date = service_date
+                        WHERE mileage_km = 5000""").update();
+        assertThat(mileageOf("DRIVEN")).isEqualTo(6500);
+    }
+
+    @Test
     void archivesWhoHasOnlyDeletedVehicles() {
         assertThat(customerOf("GONE1")).isEqualTo(customerOf("GONE2"));
         assertThat(describe("GONE1")).isEqualTo("Dan Rus, 0744 777 888, archived");
@@ -113,7 +140,7 @@ class UpgradeIT {
                 .isOne();
         assertThat(database.sql("""
                                 SELECT count(*) FROM service_records work JOIN vehicles v ON v.id = work.vehicle_id
-                                WHERE v.license_plate = 'OLD2' AND work.customer_id = v.customer_id""").query(Long.class).single()).isOne();
+                                WHERE v.license_plate = 'OLD2' AND work.customer_id = v.customer_id""").query(Long.class).single()).isEqualTo(2);
     }
 
     @Test
@@ -125,7 +152,7 @@ class UpgradeIT {
 
         assertThat(describe("SOLD")).isEqualTo("Nou Proprietar, 0744000002, in use");
         assertThat(database.sql("""
-                                SELECT work.customer_id FROM service_records work JOIN vehicles v ON v.id = vehicle_id
+                                SELECT DISTINCT work.customer_id FROM service_records work JOIN vehicles v ON v.id = vehicle_id
                                 WHERE license_plate = 'SOLD'""").query(UUID.class).single()).isEqualTo(before);
 
         saveInTheReleaseBefore("SOLD", null, null);
@@ -176,7 +203,7 @@ class UpgradeIT {
                 .isZero();
     }
 
-    /** With one job. This is how the release before stores both, before the migration and after it. */
+    /** With two jobs. This is how the release before stores both, before the migration and after it. */
     private static void addVehicle(
             UUID shop, String plate, String customerName, String customerPhone, int daysOld, boolean deleted) {
         UUID vehicle = UUID.randomUUID();
@@ -187,10 +214,23 @@ class UpgradeIT {
                         FROM (SELECT now() - make_interval(days => ?) AS day) AS created""")
                 .params(vehicle, shop, plate, customerName, customerPhone, deleted, daysOld)
                 .update();
+        addWork(shop, plate, "2026-01-15", 3000);
+        addWork(shop, plate, "2025-01-15", 1000);
+    }
+
+    private static void addWork(UUID shop, String plate, String day, int mileageKm) {
         database.sql("""
                         INSERT INTO service_records (id, shop_id, vehicle_id, mechanic_id, service_date, mileage_km,
                                                      description, total, version, created_at, updated_at)
-                        VALUES (gen_random_uuid(), ?, ?, ?, '2026-01-15', 1000, 'Schimb ulei', 390.50, 0, now(), now())""").params(shop, vehicle, shop).update();
+                        SELECT gen_random_uuid(), shop_id, id, shop_id, ?::date, ?, 'Schimb ulei', 390.50, 0, now(), now()
+                        FROM vehicles WHERE shop_id = ? AND license_plate = ?""").params(day, mileageKm, shop, plate).update();
+    }
+
+    private static int mileageOf(String plate) {
+        return database.sql("SELECT mileage_km FROM vehicles WHERE license_plate = ? AND shop_id = ?")
+                .params(plate, SHOP)
+                .query(Integer.class)
+                .single();
     }
 
     /** Hibernate writes every column that this release knows, changed or not. */

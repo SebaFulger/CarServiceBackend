@@ -47,7 +47,8 @@ class AuditEntry extends TenantOwnedEntity {
             AuditAction action,
             AuditSubject subjectType,
             UUID subject,
-            List<AuditChange> changes) {
+            List<AuditChange> changes,
+            @Nullable String reason) {
         this.occurredAt = occurredAt;
         this.actorKind = AuditActor.USER;
         this.userId = userId;
@@ -55,6 +56,7 @@ class AuditEntry extends TenantOwnedEntity {
         this.subjectType = subjectType;
         this.subject = subject;
         this.changes = changes;
+        this.reason = reason;
     }
 
     Instant getOccurredAt() {

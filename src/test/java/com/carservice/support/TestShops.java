@@ -98,10 +98,15 @@ public final class TestShops {
                 .id();
     }
 
+    /** Without a customer. */
     public UUID addVehicle(Session caller) {
+        return addVehicle(caller, null);
+    }
+
+    public UUID addVehicle(Session caller, UUID customer) {
         return api.post("/vehicles")
                 .as(caller)
-                .json(Bodies.newVehicle())
+                .json(Bodies.with(Bodies.newVehicle(), "customerId", customer))
                 .send()
                 .expect(201)
                 .id();

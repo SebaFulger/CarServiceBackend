@@ -152,7 +152,8 @@ class TenantIsolationIT {
     void openTwoShops() {
         Session stranger = shops.registerOwner();
         Session theirMechanic = shops.addColleague(stranger, "MECHANIC");
-        Map<String, Object> car = with(newVehicle(), "customerName", "Străinescu Pavel");
+        UUID customer = shops.addCustomer(stranger, "Străinescu Pavel");
+        Map<String, Object> car = with(newVehicle(), "customerId", customer);
         UUID vehicle =
                 api.post("/vehicles").as(stranger).json(car).send().expect(201).id();
         theirs = new Belongings(
@@ -160,7 +161,7 @@ class TenantIsolationIT {
                 theirMechanic.userId(),
                 invitationOf(stranger),
                 sessionOf(theirMechanic),
-                shops.addCustomer(stranger, "Străinescu Pavel"),
+                customer,
                 vehicle,
                 shops.addWork(theirMechanic, vehicle),
                 theirMechanic.email(),
@@ -248,6 +249,16 @@ class TenantIsolationIT {
                 new Borrowing(
                         "GET /vehicles", null, "empty page", their -> api.get("/vehicles?q=" + their.customerName())),
                 new Borrowing("GET /vehicles", null, "empty page", their -> api.get("/vehicles?q=" + their.plate())),
+                new Borrowing(
+                        "GET /vehicles",
+                        "customerId",
+                        "empty page",
+                        their -> api.get("/vehicles?customerId=" + their.customer())),
+                new Borrowing(
+                        "POST /vehicles",
+                        "customerId",
+                        "CUSTOMER_NOT_FOUND",
+                        their -> api.post("/vehicles").json(with(newVehicle(), "customerId", their.customer()))),
                 new Borrowing(
                         "PUT /vehicles/{id}",
                         "id",
@@ -489,7 +500,7 @@ class TenantIsolationIT {
 
     private Mine openShop() {
         Session owner = shops.registerOwner();
-        UUID vehicle = shops.addVehicle(owner);
+        UUID vehicle = shops.addVehicle(owner, shops.addCustomer(owner, "Ana Pop"));
         return new Mine(owner, vehicle, shops.addWork(owner, vehicle));
     }
 

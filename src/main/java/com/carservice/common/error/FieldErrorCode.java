@@ -10,6 +10,7 @@ public enum FieldErrorCode {
     OUT_OF_RANGE("is outside the allowed range"),
     TOO_MANY_DECIMALS("has more than two decimals"),
     IN_FUTURE("is in the future"),
+    OUT_OF_ORDER("does not fit the values before and after it"),
     TAKEN("is already in use"),
     BREACHED_PASSWORD("appears in a known password leak"),
     INCORRECT_PASSWORD("is not the current password");

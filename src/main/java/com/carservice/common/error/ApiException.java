@@ -31,6 +31,12 @@ public class ApiException extends RuntimeException {
         return new ApiException(code, List.of(new ApiFieldError(field, FieldErrorCode.TAKEN)), null);
     }
 
+    /** A mileage never goes down, unless an owner says why. */
+    public static ApiException mileageConflict() {
+        var wrong = new ApiFieldError("mileageKm", FieldErrorCode.OUT_OF_ORDER);
+        return new ApiException(ErrorCode.MILEAGE_CONFLICT, List.of(wrong), null);
+    }
+
     public static ApiException tryAgainAfter(ErrorCode code, Duration wait) {
         return new ApiException(code, List.of(), wait);
     }

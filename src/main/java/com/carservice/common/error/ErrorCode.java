@@ -27,6 +27,7 @@ public enum ErrorCode {
     VIN_TAKEN(HttpStatus.CONFLICT, "Another vehicle has this VIN."),
     STALE_VERSION(HttpStatus.CONFLICT, "Someone else saved first, load the latest version."),
     LAST_OWNER(HttpStatus.CONFLICT, "The shop needs at least one active owner."),
+    MILEAGE_CONFLICT(HttpStatus.CONFLICT, "The mileage does not fit what is already known."),
     CURRENCY_LOCKED(HttpStatus.CONFLICT, "The shop has amounts in its currency, so it stays."),
     PAYLOAD_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "The request body is too large."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Request bodies are JSON only."),

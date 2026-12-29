@@ -676,6 +676,10 @@ paths:
             matter, and every word has to match. Blank lists everything. Other text without any letter or digit
             finds nothing.
           schema: { type: string, maxLength: 100 }
+        - name: customerId
+          in: query
+          description: An id that does not exist in the shop gives an empty page.
+          schema: { type: string, format: uuid }
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
         - name: sort
@@ -695,7 +699,7 @@ paths:
       tags: [vehicles]
       operationId: createVehicle
       summary: Add a vehicle
-      description: "Roles: OWNER, MECHANIC."
+      description: "Roles: OWNER, MECHANIC. 404 `CUSTOMER_NOT_FOUND` if the customer does not exist in the shop."
       requestBody:
         required: true
         content:
@@ -707,6 +711,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Vehicle" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         default: { $ref: "#/components/responses/Error" }
 
@@ -730,7 +735,10 @@ paths:
       tags: [vehicles]
       operationId: updateVehicle
       summary: Change a vehicle
-      description: "Roles: OWNER, MECHANIC."
+      description: |
+        Roles: OWNER, MECHANIC. The customer has an operation of its own. 409 `MILEAGE_CONFLICT` if `mileageKm` is lower
+        than the last known one. An owner can save it anyway with `mileageOverrideReason`; anyone else who sends a
+        reason gets 403.
       requestBody:
         required: true
         content:
@@ -766,8 +774,8 @@ paths:
         - name: q
           in: query
           description: |
-            Same rules as the vehicle search. Each word may be in the description or in one of the vehicle fields
-            that search covers.
+            Same rules as the vehicle search. Each word may be in the description, in one of the vehicle fields that
+            search covers, or in the customer's name, phone or email.
           schema: { type: string, maxLength: 100 }
         - name: vehicleId
           in: query
@@ -806,6 +814,8 @@ paths:
         Roles: OWNER, MECHANIC. `mechanicId` is the person who did the work, whatever their role. An owner may name
         any colleague. A mechanic may only name themselves, and gets 403 otherwise.
         404 `VEHICLE_NOT_FOUND` or `USER_NOT_FOUND` if one of them does not exist in the shop.
+
+        The customer is the one the vehicle has now.
       requestBody:
         required: true
         content:
@@ -953,7 +963,8 @@ components:
           schema: { $ref: "#/components/schemas/ApiError" }
     Conflict:
       description: |
-        `EMAIL_TAKEN`, `LICENSE_PLATE_TAKEN` and `VIN_TAKEN` name the field in `fieldErrors` with code `TAKEN`.
+        `EMAIL_TAKEN`, `LICENSE_PLATE_TAKEN` and `VIN_TAKEN` name the field in `fieldErrors` with code `TAKEN`,
+        `MILEAGE_CONFLICT` with code `OUT_OF_ORDER`.
         `STALE_VERSION`, `LAST_OWNER` and `CURRENCY_LOCKED` concern the whole resource.
       content:
         application/json:
@@ -1011,6 +1022,7 @@ components:
         - VIN_TAKEN
         - STALE_VERSION
         - LAST_OWNER
+        - MILEAGE_CONFLICT
         - CURRENCY_LOCKED
         - PAYLOAD_TOO_LARGE
         - UNSUPPORTED_MEDIA_TYPE
@@ -1040,6 +1052,7 @@ components:
         - OUT_OF_RANGE
         - TOO_MANY_DECIMALS
         - IN_FUTURE
+        - OUT_OF_ORDER
         - TAKEN
         - BREACHED_PASSWORD
         - INCORRECT_PASSWORD
@@ -1380,6 +1393,14 @@ components:
         marketingConsent: { type: boolean, default: false }
         version: { type: integer, format: int32 }
 
+    CustomerSummary:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        phone: { type: string }
+
     VehicleSort:
       type: string
       description: Vehicles without a year or customer come last in both directions.
@@ -1395,11 +1416,22 @@ components:
         brand: { type: string }
         model: { type: string }
         year: { type: integer, format: int32 }
-        customerName: { type: string }
-        customerPhone: { type: string }
+        engine: { type: string }
+        fuel: { $ref: "#/components/schemas/Fuel" }
+        colour: { type: string }
+        mileageKm: { type: integer, format: int32, description: The last known one. Saving the newest job sets it. }
+        notes: { type: string }
+        inspectionExpiresOn: { type: string, format: date, description: ITP }
+        insuranceExpiresOn: { type: string, format: date, description: RCA }
+        roadTaxExpiresOn: { type: string, format: date, description: Rovinieta }
+        customer: { $ref: "#/components/schemas/CustomerSummary" }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         version: { type: integer, format: int32 }
+
+    Fuel:
+      type: string
+      enum: [PETROL, DIESEL, LPG, CNG, HYBRID, PLUG_IN_HYBRID, ELECTRIC, OTHER]
 
     VehiclePage:
       type: object
@@ -1431,8 +1463,15 @@ components:
         brand: { type: string, minLength: 1, maxLength: 60 }
         model: { type: string, minLength: 1, maxLength: 60 }
         year: { type: integer, format: int32, minimum: 1900, description: At most next year. }
-        customerName: { type: string, maxLength: 120 }
-        customerPhone: { $ref: "#/components/schemas/Phone" }
+        engine: { type: string, maxLength: 60 }
+        fuel: { $ref: "#/components/schemas/Fuel" }
+        colour: { type: string, maxLength: 40 }
+        mileageKm: { type: integer, format: int32, minimum: 0, maximum: 9999999 }
+        notes: { type: string, maxLength: 2000 }
+        inspectionExpiresOn: { type: string, format: date, description: From 1950-01-01 to 2100-12-31. }
+        insuranceExpiresOn: { type: string, format: date, description: From 1950-01-01 to 2100-12-31. }
+        roadTaxExpiresOn: { type: string, format: date, description: From 1950-01-01 to 2100-12-31. }
+        customerId: { type: string, format: uuid }
 
     UpdateVehicleRequest:
       type: object
@@ -1444,9 +1483,22 @@ components:
         brand: { type: string, minLength: 1, maxLength: 60 }
         model: { type: string, minLength: 1, maxLength: 60 }
         year: { type: integer, format: int32, minimum: 1900 }
-        customerName: { type: string, maxLength: 120 }
-        customerPhone: { $ref: "#/components/schemas/Phone" }
+        engine: { type: string, maxLength: 60 }
+        fuel: { $ref: "#/components/schemas/Fuel" }
+        colour: { type: string, maxLength: 40 }
+        mileageKm: { type: integer, format: int32, minimum: 0, maximum: 9999999 }
+        notes: { type: string, maxLength: 2000 }
+        inspectionExpiresOn: { type: string, format: date, description: From 1950-01-01 to 2100-12-31. }
+        insuranceExpiresOn: { type: string, format: date, description: From 1950-01-01 to 2100-12-31. }
+        roadTaxExpiresOn: { type: string, format: date, description: From 1950-01-01 to 2100-12-31. }
+        mileageOverrideReason: { $ref: "#/components/schemas/MileageOverrideReason" }
         version: { type: integer, format: int32 }
+
+    MileageOverrideReason:
+      type: string
+      minLength: 3
+      maxLength: 500
+      description: Why a lower mileage is right, such as a new odometer. Ignored if there is no conflict.
 
     ServiceRecordSort:
       type: string
@@ -1475,6 +1527,7 @@ components:
         id: { type: string, format: uuid }
         vehicle: { $ref: "#/components/schemas/VehicleSummary" }
         mechanic: { $ref: "#/components/schemas/MechanicSummary" }
+        customer: { $ref: "#/components/schemas/CustomerSummary" }
         serviceDate: { type: string, format: date }
         mileageKm: { type: integer, format: int32 }
         description: { type: string }

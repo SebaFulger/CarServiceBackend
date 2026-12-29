@@ -37,8 +37,10 @@ class LogHygieneIT {
             "vin", "VF1KZJUMP12345678",
             "brand", "Citroën",
             "model", "Jumper",
-            "customerName", "Pătrașcu Aurel",
-            "customerPhone", "0744 909 808");
+            "notes", "Cheia o are Aurel");
+
+    private static final Map<String, Object> CUSTOMER =
+            Map.of("name", "Pătrașcu Aurel", "phone", "0744 909 808", "email", "aurel.patrascu@client.test");
 
     private static final String FAIL_FOR_THE_VEHICLE =
             "ALTER TABLE vehicles ADD CONSTRAINT ck_vehicles_test CHECK (model <> 'Jumper') NOT VALID";
@@ -65,6 +67,7 @@ class LogHygieneIT {
             Session owner = shops.registerOwner();
             refuseSignInsAndRegistrations(owner);
             refuseVehicles(owner);
+            refuseCustomers(owner);
             List<String> links = useLinks(owner);
             Session phone = reuseRefreshToken(owner);
             api.get("/vehicles?q=Aurel").as(owner).send().expect(200);
@@ -235,6 +238,15 @@ class LogHygieneIT {
         api.post("/vehicles").as(owner).json(wrong).send().expectError(400, "VALIDATION_FAILED", "year INVALID_FORMAT");
     }
 
+    private void refuseCustomers(Session owner) {
+        api.post("/customers").as(owner).json(CUSTOMER).send().expect(201);
+        api.post("/customers")
+                .as(owner)
+                .json(Bodies.with(CUSTOMER, "preferredChannel", "Aurel"))
+                .send()
+                .expectError(400, "VALIDATION_FAILED", "preferredChannel INVALID_VALUE");
+    }
+
     private static void assertClean(CharSequence log, Session owner) {
         assertThat(log)
                 .doesNotContain(
@@ -247,6 +259,7 @@ class LogHygieneIT {
                         "SM77LOG",
                         "VF1KZJUMP12345678",
                         "Aurel",
+                        "aurel",
                         "0744 909 808",
                         "0744909808");
     }

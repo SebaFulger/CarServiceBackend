@@ -12,13 +12,18 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
-interface CustomerRepository extends Repository<Customer, UUID> {
+public interface CustomerRepository extends Repository<Customer, UUID> {
 
     Customer saveAndFlush(Customer customer);
 
     Optional<Customer> findById(UUID id);
 
     Page<Customer> findAll(Specification<Customer> filter, Pageable page);
+
+    /** Keeps the customer as they are until this transaction is over. Lock the customer first, then the vehicle. */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select c from Customer c where c.id = :id")
+    Optional<Customer> findAndLockShared(UUID id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from Customer c where c.id = :id")

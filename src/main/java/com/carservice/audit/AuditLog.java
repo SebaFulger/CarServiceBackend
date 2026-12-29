@@ -26,7 +26,7 @@ public class AuditLog {
 
     /** For what changes no field that anyone could name, such as signing in. */
     public void record(UUID userId, AuditAction action, AuditSubject subject, UUID subjectId) {
-        store(userId, action, subject, subjectId, List.of());
+        store(userId, action, subject, subjectId, List.of(), null);
     }
 
     /**
@@ -44,12 +44,23 @@ public class AuditLog {
             @Nullable T after) {
         List<AuditChange> changes = AuditChange.between(before, after);
         if (!changes.isEmpty()) {
-            store(userId, action, subject, subjectId, changes);
+            store(userId, action, subject, subjectId, changes, null);
         }
     }
 
+    /** For a change with a lower mileage that an owner has insisted on. */
+    public <T extends Record> void recordMileageOverride(
+            UUID userId, AuditSubject subject, UUID subjectId, T before, T after, String reason) {
+        store(userId, AuditAction.MILEAGE_OVERRIDDEN, subject, subjectId, AuditChange.between(before, after), reason);
+    }
+
     private void store(
-            UUID userId, AuditAction action, AuditSubject subject, UUID subjectId, List<AuditChange> changes) {
-        entries.save(new AuditEntry(clock.instant(), userId, action, subject, subjectId, changes));
+            UUID userId,
+            AuditAction action,
+            AuditSubject subject,
+            UUID subjectId,
+            List<AuditChange> changes,
+            @Nullable String reason) {
+        entries.save(new AuditEntry(clock.instant(), userId, action, subject, subjectId, changes, reason));
     }
 }

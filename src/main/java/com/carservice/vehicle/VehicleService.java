@@ -7,15 +7,15 @@ import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
 import com.carservice.common.paging.PageResponse;
-import com.carservice.common.search.TextSearch;
+import com.carservice.customer.CustomerRepository;
 import com.carservice.shop.ShopRepository;
+import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
 import java.time.Clock;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,6 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
 class VehicleService {
 
     private final VehicleRepository vehicles;
+    private final VehicleQueries queries;
+    private final CustomerRepository customers;
     private final ShopRepository shops;
     private final AuditLog auditLog;
     private final ApplicationEventPublisher events;
@@ -30,11 +32,15 @@ class VehicleService {
 
     VehicleService(
             VehicleRepository vehicles,
+            VehicleQueries queries,
+            CustomerRepository customers,
             ShopRepository shops,
             AuditLog auditLog,
             ApplicationEventPublisher events,
             Clock clock) {
         this.vehicles = vehicles;
+        this.queries = queries;
+        this.customers = customers;
         this.shops = shops;
         this.auditLog = auditLog;
         this.events = events;
@@ -42,35 +48,47 @@ class VehicleService {
     }
 
     @Transactional(readOnly = true)
-    PageResponse<VehicleResponse> list(@Nullable String text, Pageable page) {
-        Specification<Vehicle> filter = (vehicle, query, cb) ->
-                text == null ? cb.conjunction() : TextSearch.matches(cb, text, vehicle.get("searchText"));
-        return PageResponse.from(vehicles.findAll(filter, page).map(VehicleResponse::from));
+    PageResponse<VehicleResponse> list(@Nullable String text, @Nullable UUID customerId, Pageable page) {
+        return PageResponse.from(queries.findAll(text, customerId, page));
     }
 
     @Transactional(readOnly = true)
     VehicleResponse get(UUID id) {
-        return VehicleResponse.from(find(id));
+        return queries.find(id).orElseThrow(VehicleService::notFound);
     }
 
     @Transactional
     VehicleResponse create(SignedInUser me, CreateVehicleRequest request) {
         requirePossibleYear(me, request.year());
+        requireCustomer(request.customerId());
         Vehicle vehicle = vehicles.saveAndFlush(new Vehicle(request.details()));
         logChange(me, AuditAction.CREATED, vehicle.getId(), null, vehicle.details());
-        return VehicleResponse.from(vehicle);
+        return get(vehicle.getId());
     }
 
     @Transactional
     VehicleResponse update(SignedInUser me, UUID id, UpdateVehicleRequest request) {
         requirePossibleYear(me, request.year());
-        Vehicle vehicle = find(id);
+        String overrideReason = request.mileageOverrideReason();
+        if (overrideReason != null && me.role() != Role.OWNER) {
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
+        Vehicle vehicle = vehicles.findById(id).orElseThrow(VehicleService::notFound);
         vehicle.requireVersion(request.version());
         VehicleDetails before = vehicle.details();
-        vehicle.updateDetails(request.details());
+        VehicleDetails after = request.details(before.customerId());
+        boolean mileageGoesDown = after.hasFewerKilometresThan(before);
+        if (mileageGoesDown && overrideReason == null) {
+            throw ApiException.mileageConflict();
+        }
+        vehicle.updateDetails(after);
         vehicles.saveAndFlush(vehicle);
-        logChange(me, AuditAction.UPDATED, id, before, vehicle.details());
-        return VehicleResponse.from(vehicle);
+        if (mileageGoesDown) {
+            auditLog.recordMileageOverride(me.userId(), AuditSubject.VEHICLE, id, before, after, overrideReason);
+        } else {
+            logChange(me, AuditAction.UPDATED, id, before, after);
+        }
+        return get(id);
     }
 
     /**
@@ -105,8 +123,11 @@ class VehicleService {
         }
     }
 
-    private Vehicle find(UUID id) {
-        return vehicles.findById(id).orElseThrow(VehicleService::notFound);
+    /** Locked, so that the customer cannot be erased while they get a vehicle. */
+    private void requireCustomer(@Nullable UUID id) {
+        if (id != null) {
+            customers.findAndLockShared(id).orElseThrow(() -> new ApiException(ErrorCode.CUSTOMER_NOT_FOUND));
+        }
     }
 
     private static ApiException notFound() {

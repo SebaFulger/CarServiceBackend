@@ -16,6 +16,12 @@ interface ServiceRecordRepository extends Repository<ServiceRecord, UUID> {
 
     Optional<ServiceRecord> findById(UUID id);
 
+    @Query("select r.vehicleId from ServiceRecord r where r.id = :id")
+    Optional<UUID> findVehicleId(UUID id);
+
+    /** The newest work on a vehicle. */
+    Optional<ServiceRecord> findFirstByVehicleIdOrderByServiceDateDescIdDesc(UUID vehicleId);
+
     /** Whether the shop has any work. */
     boolean existsBy();
 

@@ -1,12 +1,14 @@
 package com.carservice.servicerecord;
 
 import com.carservice.common.search.TextSearch;
+import com.carservice.customer.Customer;
 import com.carservice.user.User;
 import com.carservice.vehicle.Vehicle;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import java.util.ArrayList;
@@ -20,7 +22,7 @@ import org.springframework.data.support.PageableExecutionUtils;
 import org.springframework.stereotype.Repository;
 
 /**
- * Reads service records with the vehicle and the mechanic they name, always in one query. The join finds colleagues
+ * Reads service records with the vehicle, the customer and the mechanic they name, always in one query. The join finds colleagues
  * who have left as well, because {@link User} handles its own deletion mark.
  */
 @Repository
@@ -37,7 +39,7 @@ class ServiceRecordQueries {
     Optional<ServiceRecordResponse> find(UUID id) {
         var query = cb.createQuery(ServiceRecordResponse.class);
         Root<ServiceRecord> work = query.from(ServiceRecord.class);
-        select(query, work, vehicleOf(work)).where(cb.equal(work.get("id"), id));
+        select(query, work, vehicleOf(work), customerOf(work)).where(cb.equal(work.get("id"), id));
         return entityManager.createQuery(query).getResultStream().findFirst();
     }
 
@@ -45,8 +47,9 @@ class ServiceRecordQueries {
         var query = cb.createQuery(ServiceRecordResponse.class);
         Root<ServiceRecord> work = query.from(ServiceRecord.class);
         Join<ServiceRecord, Vehicle> vehicle = vehicleOf(work);
-        select(query, work, vehicle)
-                .where(matching(filter, work, vehicle))
+        Join<ServiceRecord, Customer> customer = customerOf(work);
+        select(query, work, vehicle, customer)
+                .where(matching(filter, work, vehicle, customer))
                 .orderBy(QueryUtils.toOrders(page.getSort(), work, cb));
         List<ServiceRecordResponse> items = entityManager
                 .createQuery(query)
@@ -59,7 +62,7 @@ class ServiceRecordQueries {
     private long count(ServiceRecordFilter filter) {
         var query = cb.createQuery(Long.class);
         Root<ServiceRecord> work = query.from(ServiceRecord.class);
-        query.select(cb.count(work)).where(matching(filter, work, vehicleOf(work)));
+        query.select(cb.count(work)).where(matching(filter, work, vehicleOf(work), customerOf(work)));
         return entityManager.createQuery(query).getSingleResult();
     }
 
@@ -69,10 +72,17 @@ class ServiceRecordQueries {
         return vehicle;
     }
 
+    private static Join<ServiceRecord, Customer> customerOf(Root<ServiceRecord> work) {
+        Join<ServiceRecord, Customer> customer = work.join(Customer.class, JoinType.LEFT);
+        customer.on(customer.get("id").equalTo(work.get("customerId")));
+        return customer;
+    }
+
     private CriteriaQuery<ServiceRecordResponse> select(
             CriteriaQuery<ServiceRecordResponse> query,
             Root<ServiceRecord> work,
-            Join<ServiceRecord, Vehicle> vehicle) {
+            Join<ServiceRecord, Vehicle> vehicle,
+            Join<ServiceRecord, Customer> customer) {
         Join<ServiceRecord, User> mechanic = work.join(User.class);
         mechanic.on(mechanic.get("id").equalTo(work.get("mechanicId")));
         return query.select(cb.construct(
@@ -82,6 +92,9 @@ class ServiceRecordQueries {
                 vehicle.get("licensePlate"),
                 vehicle.get("brand"),
                 vehicle.get("model"),
+                customer.get("id"),
+                customer.get("name"),
+                customer.get("phone"),
                 mechanic.get("id"),
                 mechanic.get("fullName"),
                 work.get("serviceDate"),
@@ -94,7 +107,10 @@ class ServiceRecordQueries {
     }
 
     private Predicate[] matching(
-            ServiceRecordFilter filter, Root<ServiceRecord> work, Join<ServiceRecord, Vehicle> vehicle) {
+            ServiceRecordFilter filter,
+            Root<ServiceRecord> work,
+            Join<ServiceRecord, Vehicle> vehicle,
+            Join<ServiceRecord, Customer> customer) {
         List<Predicate> conditions = new ArrayList<>();
         if (filter.vehicleId() != null) {
             conditions.add(cb.equal(work.get("vehicleId"), filter.vehicleId()));
@@ -109,7 +125,8 @@ class ServiceRecordQueries {
             conditions.add(cb.lessThanOrEqualTo(work.get("serviceDate"), filter.to()));
         }
         if (filter.text() != null) {
-            conditions.add(TextSearch.matches(cb, filter.text(), work.get("searchText"), vehicle.get("searchText")));
+            conditions.add(TextSearch.matches(
+                    cb, filter.text(), work.get("searchText"), vehicle.get("searchText"), customer.get("searchText")));
         }
         return conditions.toArray(Predicate[]::new);
     }

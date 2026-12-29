@@ -39,17 +39,18 @@ class VehicleController {
     @GetMapping
     PageResponse<VehicleResponse> listVehicles(
             @RequestParam(required = false) @Size(max = 100) String q,
+            @RequestParam(required = false) UUID customerId,
             @RequestParam(defaultValue = "0") @Min(0) @Max(Paging.LAST_PAGE) Integer page,
             @RequestParam(defaultValue = Paging.DEFAULT_SIZE) @Min(1) @Max(Paging.MAX_SIZE) Integer size,
             @RequestParam(defaultValue = "CREATED_AT") VehicleSort sort,
             @RequestParam(defaultValue = "DESC") SortDirection direction) {
-        return vehicles.list(q, Paging.page(page, size, sort, direction));
+        return vehicles.list(q, customerId, Paging.page(page, size, sort, direction));
     }
 
     @RolesAllowed({"OWNER", "MECHANIC"})
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @Refuses(409)
+    @Refuses({404, 409})
     VehicleResponse createVehicle(
             @AuthenticationPrincipal SignedInUser me, @Valid @RequestBody CreateVehicleRequest request) {
         return vehicles.create(me, request);

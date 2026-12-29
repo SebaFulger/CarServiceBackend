@@ -39,6 +39,17 @@ class AuditLogTest {
     }
 
     @Test
+    void keepsTheReasonOfAnOverride() {
+        log.recordMileageOverride(
+                ME, AuditSubject.VEHICLE, VEHICLE, new Car("Dacia"), new Car("Renault"), "Alt kilometraj la bord");
+
+        var stored = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(entries).save(stored.capture());
+        assertThat(stored.getValue().getAction()).isEqualTo(AuditAction.MILEAGE_OVERRIDDEN);
+        assertThat(stored.getValue().getReason()).isEqualTo("Alt kilometraj la bord");
+    }
+
+    @Test
     void logsNothingWhenNothingChanged() {
         log.recordChange(ME, AuditAction.UPDATED, AuditSubject.VEHICLE, VEHICLE, new Car("Dacia"), new Car("Dacia"));
 
