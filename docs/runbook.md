@@ -33,10 +33,11 @@ Nothing of this can be in the repository. The steps are in the two sections afte
 | A personal access token (classic) with only `read:packages` | `docker login` on each server |
 | Passwords and a signing key | `.env` and `api.env` on each server |
 | An account with an email provider in the EU, see [Email](#email) | `SPRING_MAIL_...`, `APP_MAIL_FROM` in `api.env` |
+| For photos and documents, storage in the EU, see [Files](#files) | `APP_STORAGE_...`, `APP_SCANNER` in `api.env`, `WEB_FILES_ORIGIN` in `.env` |
 | If wanted, two Sentry projects | `API_SENTRY_DSN`, `WEB_SENTRY_DSN` in `.env` |
 
 Without `STAGING_HOST`, a release is published and a notice says that it was not deployed. Without a mail server nothing
-can be deployed.
+can be deployed. Without a storage everything works except uploads.
 
 **The owner's GitHub account needs a second factor.** Whoever can write to the API's repository can deploy to production
 and read the SSH keys.
@@ -236,6 +237,7 @@ Change the file, then deploy the release that is running once more. Only what us
 | `POSTGRES_PASSWORD` | The same with `\password postgres` |
 | `GRAFANA_PASSWORD` | Nothing |
 | `SPRING_MAIL_PASSWORD` | Make a second password at the provider. Remove the old one after the deploy. An email that could not be sent is tried again for a day |
+| `APP_STORAGE_ACCESS_KEY`, `APP_STORAGE_SECRET_KEY` | Make a second key at the provider. Remove the old one after the deploy, but not in the first five minutes: addresses of files that were given out before stop working with it |
 | Deploy keys, SSH keys | Make the new one as above, replace the secret, then remove the old public half |
 
 ## Certificates
@@ -295,6 +297,24 @@ docker exec carservice-db-1 psql -U postgres carservice \
 | `sent_at` has a time | The mail server has taken it. Look in the account of the provider |
 | No row | More than three emails to one address within an hour, or a reset for an address without an account |
 
+## Files
+
+Photos and documents are in a storage that speaks S3, and not in the database or its backups. Without the settings for it,
+or without `APP_SCANNER`, an upload is refused and everything else works. **Not tried yet with a real provider.**
+
+1. Make a bucket with a provider in the EU. **Private, and with versioning off:** old versions would survive an erasure.
+2. Make a key that can read, write and delete objects in this bucket, and nothing else.
+3. Fill in `APP_STORAGE_...` in `api.env`, and `WEB_FILES_ORIGIN` in `.env`: `https://` and the name in the address of a
+   file, without a path. Some providers put the name of the bucket in front. If photos stay empty and the console of the
+   browser names `img-src`, this is the setting that is wrong.
+4. Decide about viruses. `APP_SCANNER=clamav` needs a clamd that the API can reach, at `APP_SCANNER_HOST`. It takes 3 to
+   4 GB, so the server needs 8, and our stack does not have one yet. `APP_SCANNER=none` stores files without a scan. The
+   owner has to agree to that in writing.
+5. Deploy, and attach a photo to a vehicle.
+
+The storage is not backed up here. A deleted file stays in it for 30 days, as long as the oldest backup, so that a restored
+database finds its files. What an erasure deletes is gone at once.
+
 ## When it is down or slow
 
 Start with these three:
@@ -315,6 +335,8 @@ df -h /
 | 500 | The log of the API has the cause, under the id of the request. All requests, after 5 seconds: the database is gone |
 | Everything is slow | Grafana: which route, whether requests wait for a database connection, whether the memory is full |
 | No email arrives | [Email](#email) |
+| Only uploads fail, with 503 | The storage or the scanner does not answer, or is not set: the log of the API, then [Files](#files) |
+| Only uploads fail, with 429 | nginx takes three at once from one address and twelve from all |
 
 To count the connections of each address, now:
 

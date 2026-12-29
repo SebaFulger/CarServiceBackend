@@ -16,10 +16,10 @@ for _ in $(seq 30); do
 done
 [[ $issuer == *Pebble* ]] || fail "nginx got no certificate"
 expect_status 200 "the page over HTTPS" ask "${here[@]}" "$site/"
-expect_security_headers "the page over HTTPS" " https://errors.example"
+expect_security_headers "the page over HTTPS" " https://files.example" " https://errors.example"
 expect_header "the page over HTTPS" Strict-Transport-Security max-age=31536000
 expect_status 204 "the API over HTTPS" ask "${here[@]}" "$site/api/v1/auth/csrf"
-expect_security_headers "the API over HTTPS" " https://errors.example"
+expect_security_headers "the API over HTTPS" " https://files.example" " https://errors.example"
 ok "nginx gets a certificate and serves the app over HTTPS"
 
 # Half of the requests are refused, half are for the largest file.

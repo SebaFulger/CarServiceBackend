@@ -24,6 +24,7 @@ services:
       WEB_SENTRY_DSN: ${WEB_SENTRY_DSN:-}
       WEB_SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:?}
       WEB_RELEASE: ${RELEASE}
+      WEB_FILES_ORIGIN: ${WEB_FILES_ORIGIN:-}
     volumes: ["certificates:/var/lib/acme"]
     read_only: true
     tmpfs: ["/tmp:uid=101", "/etc/nginx/site:uid=101"]

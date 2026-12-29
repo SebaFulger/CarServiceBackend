@@ -45,7 +45,8 @@ server=$ANSWERS/server
 mkdir -p "$server/releases/r1-1" "$server/db" "$server/backups"
 cp -R deploy/. "$server/releases/r1-1"
 cp deploy/db/create-role.sh "$server/db"
-sed -e 's/^SITE_DOMAIN=.*/SITE_DOMAIN=carservice.test/' -e '/_DSN=$/!s/=$/=x/' deploy/.env.example >"$server/.env"
+sed -e 's/^SITE_DOMAIN=.*/SITE_DOMAIN=carservice.test/' -e 's|^WEB_FILES_ORIGIN=.*|WEB_FILES_ORIGIN=https://files.example|' \
+  -e '/_DSN=$/!s/=$/=x/' deploy/.env.example >"$server/.env"
 sed -e 's/^APP_MAIL_FROM=.*/APP_MAIL_FROM=no-reply@carservice.test/' -e '/_SECRET=$/!s/=$/=x/' \
   -e "s|_SECRET=\$|&$(openssl rand -base64 32)|" deploy/api.env.example >"$server/api.env"
 # macOS has no flock, and nobody else deploys here.

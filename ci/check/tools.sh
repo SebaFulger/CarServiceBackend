@@ -42,10 +42,10 @@ expect_code() { grep -q "\"code\":\"$2\"" "$ANSWERS/body" || fail "$1: not the e
 
 nonce() { sed -n "s/.*'nonce-\([0-9a-f]*\)'.*/\1/p" "$ANSWERS/head"; }
 
-# The second argument is where error reports may go, after a space.
+# The second argument is where files may come from, the third where error reports may go, each after a space.
 expect_security_headers() {
-  local what=$1 reports=${2-}
-  expect_header "$what" Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'nonce-$(nonce)'; img-src 'self'; font-src 'self'; connect-src 'self'$reports; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+  local what=$1 files=${2-" http://localhost:$STORAGE_PORT"} reports=${3-}
+  expect_header "$what" Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'nonce-$(nonce)'; img-src 'self'$files; font-src 'self'; connect-src 'self'$reports; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
   expect_header "$what" X-Content-Type-Options nosniff
   expect_header "$what" Referrer-Policy same-origin
   expect_header "$what" Permissions-Policy "camera=(), microphone=(), geolocation=()"
