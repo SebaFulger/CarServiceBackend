@@ -1,14 +1,19 @@
 package com.carservice.mail;
 
 import com.carservice.common.Ids;
+import com.carservice.common.error.ApiException;
+import com.carservice.common.error.ErrorCode;
 import com.carservice.common.time.SqlTime;
+import com.carservice.mail.EmailKind.Limit;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -24,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 public class EmailQueue {
 
+    private static final Duration HOUR = Duration.ofHours(1);
     private static final Duration DAY = Duration.ofDays(1);
 
     private final JdbcClient jdbc;
@@ -39,43 +45,75 @@ public class EmailQueue {
     /** Takes part in the transaction of the change that the email is about. */
     @Transactional
     public void add(EmailKind kind, String recipient, @Nullable UUID shopId, @Nullable UUID reference) {
-        // Requests for one address take turns, or a burst of them would count each other as not there yet.
-        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(:recipient, 0))")
-                .param("recipient", recipient)
-                .query()
-                .listOfRows();
         Instant now = clock.instant();
+        boolean dropped = kind.limit() == Limit.BY_ADDRESS && hasEnough(kind, recipient, now);
         jdbc.sql("""
                         INSERT INTO outgoing_emails (id, kind, recipient, shop_id, reference, created_at, due_at, sent_at)
-                        SELECT :id, :kind, :recipient, CAST(:shopId AS uuid), CAST(:reference AS uuid), :now, :now,
-                               CASE WHEN count(*) >= :limit THEN CAST(:now AS timestamptz) END
-                          FROM outgoing_emails
-                         WHERE recipient = :recipient AND created_at > :anHourAgo AND (sent_at IS NULL OR attempts > 0)""")
+                        VALUES (:id, :kind, :recipient, :shopId, :reference, :now, :now, :sentAt)""")
                 .param("id", Ids.next())
                 .param("kind", kind.name())
                 .param("recipient", recipient)
                 .param("shopId", shopId)
                 .param("reference", reference)
                 .param("now", SqlTime.utc(now))
-                .param("anHourAgo", SqlTime.utc(now.minus(Duration.ofHours(1))))
-                .param("limit", settings.perHourAndAddress())
+                .param("sentAt", dropped ? SqlTime.utc(now) : null)
                 .update();
     }
 
-    /** How long a shop has to wait if it has asked for this many emails of a kind within a day, otherwise empty. */
-    public Optional<Duration> waitAfter(int limit, EmailKind kind, UUID shopId) {
+    private boolean hasEnough(EmailKind kind, String recipient, Instant now) {
+        // Requests for one address take turns, or a burst of them would count each other as not there yet.
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(:recipient, 0))")
+                .param("recipient", recipient)
+                .query()
+                .listOfRows();
+        return jdbc.sql("""
+                        SELECT count(*) >= :limit FROM outgoing_emails
+                         WHERE recipient = :recipient AND kind = :kind AND created_at > :anHourAgo
+                           AND (sent_at IS NULL OR attempts > 0)""")
+                .param("limit", settings.perHourAndAddress())
+                .param("recipient", recipient)
+                .param("kind", kind.name())
+                .param("anHourAgo", SqlTime.utc(now.minus(HOUR)))
+                .query(Boolean.class)
+                .single();
+    }
+
+    /**
+     * For what a shop asks for. Refuses it before anything has changed, so that the email from before keeps its link. A
+     * shop counts only its own requests, so the refusal tells nothing about others. The caller has locked the shop, or
+     * two requests at once would each be the last one.
+     *
+     * @param perDay how many of the kind a shop may ask for
+     * @throws ApiException with RATE_LIMITED and the time to wait
+     */
+    public void requireRoom(EmailKind kind, String recipient, UUID shopId, int perDay) {
+        Stream.of(
+                        wait(kind, shopId, null, perDay, DAY),
+                        wait(kind, shopId, recipient, settings.perHourAndAddress(), HOUR))
+                .flatMap(Optional::stream)
+                .max(Comparator.naturalOrder())
+                .ifPresent(wait -> {
+                    throw ApiException.tryAgainAfter(ErrorCode.RATE_LIMITED, wait);
+                });
+    }
+
+    /** @param recipient null for all of them */
+    private Optional<Duration> wait(
+            EmailKind kind, UUID shopId, @Nullable String recipient, int limit, Duration period) {
         Instant now = clock.instant();
         return jdbc.sql("""
                         SELECT created_at FROM outgoing_emails
-                         WHERE shop_id = :shopId AND kind = :kind AND created_at > :aDayAgo
+                         WHERE shop_id = :shopId AND kind = :kind AND created_at > :start
+                           AND recipient = coalesce(:recipient, recipient)
                          ORDER BY created_at DESC LIMIT 1 OFFSET :others""")
                 .param("shopId", shopId)
                 .param("kind", kind.name())
-                .param("aDayAgo", SqlTime.utc(now.minus(DAY)))
+                .param("start", SqlTime.utc(now.minus(period)))
+                .param("recipient", recipient)
                 .param("others", limit - 1)
                 .query(OffsetDateTime.class)
                 .optional()
-                .map(asked -> Duration.between(now, asked.toInstant().plus(DAY)));
+                .map(asked -> Duration.between(now, asked.toInstant().plus(period)));
     }
 
     /**

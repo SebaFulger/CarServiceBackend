@@ -104,6 +104,26 @@ class InvitationIT {
         accept(second).expect(204);
     }
 
+    /** Not dropped without a word, because by then the invitation from before would be gone. */
+    @Test
+    void refusesAFourthInvitationWithinTheHourAndKeepsTheThird() {
+        Session owner = shops.registerOwner();
+        String email = newEmail();
+        shops.invite(owner, email, "MECHANIC");
+        shops.invite(owner, email, "MECHANIC");
+        String third = shops.invite(owner, email, "READ_ONLY");
+
+        ApiResponse refused = invite(owner, email, "OWNER").expectError(429, "RATE_LIMITED");
+
+        assertThat(Integer.parseInt(refused.header("Retry-After"))).isBetween(3_500, 3_600);
+        assertThat(api.get("/invitations").as(owner).send().expect(200).items("role"))
+                .containsExactly("READ_ONLY");
+        lookUp(third).expect(200);
+        invite(owner, newEmail(), "MECHANIC").expect(201);
+        lookUp(shops.invite(shops.registerOwner(), email, "MECHANIC")).expect(200);
+        accept(third).expect(204);
+    }
+
     @Test
     void stopsALinkWhenItsInvitationIsWithdrawn() {
         Session owner = shops.registerOwner();

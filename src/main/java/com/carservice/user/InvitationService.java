@@ -65,9 +65,7 @@ class InvitationService {
     @Transactional
     InvitationResponse invite(SignedInUser me, InviteUserRequest request) {
         shops.findAndLock(me.shopId()).orElseThrow();
-        emails.waitAfter(limits.perDay(), EmailKind.INVITATION, me.shopId()).ifPresent(wait -> {
-            throw ApiException.tryAgainAfter(ErrorCode.RATE_LIMITED, wait);
-        });
+        emails.requireRoom(EmailKind.INVITATION, request.email(), me.shopId(), limits.perDay());
         // Before looking at the team, because an earlier invitation may be accepted at this moment.
         invitations.deleteByEmail(request.email());
         if (users.existsByEmail(request.email())) {

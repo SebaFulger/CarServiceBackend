@@ -1,7 +1,10 @@
 package com.carservice.mail;
 
+import static com.carservice.support.Bodies.invitation;
+import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.newEmail;
 import static com.carservice.support.Bodies.newShop;
+import static com.carservice.support.Bodies.passwordReset;
 import static com.carservice.support.Bodies.registration;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -146,24 +149,90 @@ class EmailQueueIT {
                 .containsExactlyInAnyOrderElementsOf(recipients);
     }
 
+    /** A stranger asks too, and must not be able to stop what the owner of the address asks for. */
     @Test
-    void sendsAnAddressThreeEmailsAnHourWhoeverAsks() {
-        Session owner = shops.registerOwner();
-        String email = owner.email();
+    void countsEachKindOfEmailOnItsOwn() {
+        String registered = shops.registerOwner().email();
         clock.advance(Duration.ofHours(1));
-        for (int i = 0; i < 3; i++) {
-            api.post("/auth/register").json(registration(email)).send().expect(202);
+        for (int i = 0; i < 4; i++) {
+            askForShop(registered);
         }
-        api.post("/auth/password-reset").json(Map.of("email", email)).send().expect(202);
-        assertThat(mailbox.unopened(email)).hasSize(3);
+        assertThat(mailbox.unopened(registered)).hasSize(3);
+        for (int i = 0; i < 3; i++) {
+            mailbox.next(registered);
+        }
+        shops.askForNewPassword(registered);
+
+        String unknown = newEmail();
+        for (int i = 0; i < 4; i++) {
+            askForNewPassword(unknown);
+        }
+        shops.askForShop(unknown);
+    }
+
+    @Test
+    void dropsAnEmailOnlyWhileThreeOthersHaveLinksThatWork() {
+        String email = newEmail();
+        for (int i = 0; i < 5; i++) {
+            askForShop(email);
+        }
+        List<String> tokens =
+                Stream.generate(() -> mailbox.nextToken(email)).limit(3).toList();
+        assertThat(mailbox.unopened(email)).isEmpty();
         assertThat(rowsOf(email)).isEqualTo(5);
-        for (int i = 0; i < 3; i++) {
-            mailbox.next(email);
-        }
+        assertThat(tokens)
+                .allSatisfy(token -> api.post("/auth/register/lookup")
+                        .json(link(token))
+                        .send()
+                        .expect(200));
 
         // Dropped ones do not count, or someone could keep an address from ever getting its link.
         clock.advance(Duration.ofHours(1));
-        shops.askForNewPassword(email);
+        shops.askForShop(email);
+
+        String owner = shops.registerOwner().email();
+        for (int i = 0; i < 4; i++) {
+            askForNewPassword(owner);
+        }
+        mailbox.nextToken(owner);
+        mailbox.nextToken(owner);
+        api.post("/auth/password-reset/confirm")
+                .json(passwordReset(mailbox.nextToken(owner)))
+                .send()
+                .expect(204);
+    }
+
+    /** It warns about a stolen account, so nobody may be able to hold it back. */
+    @Test
+    void tellsTheOldAddressAfterAnyNumberOfOtherEmailsAndInASuspendedShop() {
+        Session owner = shops.registerOwner();
+        String change = shops.askForNewEmail(owner, newEmail());
+        for (int i = 0; i < 3; i++) {
+            askForShop(owner.email());
+            askForNewPassword(owner.email());
+        }
+        for (Session elsewhere : List.of(shops.registerOwner(), shops.registerOwner())) {
+            api.post("/invitations")
+                    .as(elsewhere)
+                    .json(invitation(owner.email()))
+                    .send()
+                    .expect(201);
+            api.post("/invitations")
+                    .as(elsewhere)
+                    .json(invitation(owner.email()))
+                    .send()
+                    .expect(201);
+        }
+        assertThat(rowsOf(owner.email())).isEqualTo(11);
+        jdbc.sql("UPDATE shops SET status = 'SUSPENDED' WHERE id = ?")
+                .param(owner.shopId())
+                .update();
+
+        api.post("/auth/email-change/confirm").json(link(change)).send().expect(204);
+
+        assertThat(mailbox.unopened(owner.email()))
+                .extracting(MailServer.Mail::subject)
+                .contains("Adresa contului tău CarService s-a schimbat");
     }
 
     @Test
@@ -199,6 +268,14 @@ class EmailQueueIT {
                     .list();
             assertThat(rows).isNotEmpty().allSatisfy(row -> assertThat(row).doesNotContain(tokens));
         }
+    }
+
+    private void askForShop(String email) {
+        api.post("/auth/register").json(registration(email)).send().expect(202);
+    }
+
+    private void askForNewPassword(String email) {
+        api.post("/auth/password-reset").json(Map.of("email", email)).send().expect(202);
     }
 
     private UUID idOf(String recipient) {

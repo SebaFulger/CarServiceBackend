@@ -7,7 +7,7 @@ import org.springframework.validation.annotation.Validated;
 
 /**
  * @param from the sender, such as {@code CarService <no-reply@example.ro>}
- * @param perHourAndAddress how many emails an address gets. The rest is dropped.
+ * @param perHourAndAddress how many emails of one kind an address gets, see {@link EmailKind}
  */
 @Validated
 @ConfigurationProperties("app.mail")

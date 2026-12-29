@@ -311,6 +311,19 @@ class AccountEmailsIT {
         askForNewEmail(owner, newEmail(), owner.password()).expectError(429, "TOO_MANY_ATTEMPTS");
     }
 
+    @Test
+    void refusesAFourthRequestForOneAddressWithinTheHourAndKeepsTheThird() {
+        Session owner = shops.registerOwner();
+        String next = newEmail();
+        shops.askForNewEmail(owner, next);
+        shops.askForNewEmail(owner, next);
+        String third = shops.askForNewEmail(owner, next);
+
+        askForNewEmail(owner, next, owner.password()).expectError(429, "RATE_LIMITED");
+
+        api.post("/auth/email-change/confirm").json(link(third)).send().expect(204);
+    }
+
     /** Someone who knew the old password may have asked for them. */
     @Test
     void endsOpenLinksWhenThePasswordChanges() {

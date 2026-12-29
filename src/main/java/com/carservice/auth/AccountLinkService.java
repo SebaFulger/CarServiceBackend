@@ -7,6 +7,7 @@ import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.mail.EmailKind;
 import com.carservice.mail.EmailQueue;
+import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.ShopToken;
 import com.carservice.tenancy.SignedInUser;
 import com.carservice.user.User;
@@ -36,23 +37,29 @@ class AccountLinkService {
 
     private final AccountLinkRepository links;
     private final UserRepository users;
+    private final ShopRepository shops;
     private final UserSessionRepository sessions;
     private final EmailQueue emails;
     private final AuditLog auditLog;
+    private final EmailChangeProperties limits;
     private final Clock clock;
 
     AccountLinkService(
             AccountLinkRepository links,
             UserRepository users,
+            ShopRepository shops,
             UserSessionRepository sessions,
             EmailQueue emails,
             AuditLog auditLog,
+            EmailChangeProperties limits,
             Clock clock) {
         this.links = links;
         this.users = users;
+        this.shops = shops;
         this.sessions = sessions;
         this.emails = emails;
         this.auditLog = auditLog;
+        this.limits = limits;
         this.clock = clock;
     }
 
@@ -67,12 +74,15 @@ class AccountLinkService {
     }
 
     /**
-     * Notes the address that somebody wants to have, and that it has to be asked.
+     * Notes the address that somebody wants to have, and that it has to be asked. Requests of one shop take turns, or
+     * two at once would each be the last one of the day.
      *
      * @return false if the checked password is no longer the current one
      */
     @Transactional
     boolean requestNewEmail(SignedInUser me, String provenHash, String newEmail) {
+        shops.findAndLock(me.shopId()).orElseThrow();
+        emails.requireRoom(EmailKind.EMAIL_CHANGE, newEmail, me.shopId(), limits.perDay());
         Optional<User> user = users.findAndLock(me.userId())
                 .filter(found -> found.getPasswordHash().equals(provenHash));
         user.ifPresent(found -> {

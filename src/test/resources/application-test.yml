@@ -20,6 +20,8 @@ app:
     cleanup-cron: "-"
   invitations:
     per-day: 1000
+  email-changes:
+    per-day: 1000
   rate-limits:
     # All tests share one address. RateLimitIT sets its own limits.
     account-requests-per-hour: 1000000

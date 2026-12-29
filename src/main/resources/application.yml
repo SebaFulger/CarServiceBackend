@@ -139,6 +139,8 @@ app:
     cleanup-cron: "0 10 * * * *"
   invitations:
     per-day: 20
+  email-changes:
+    per-day: 10
   request:
     max-body-size: 64KB
   rate-limits:

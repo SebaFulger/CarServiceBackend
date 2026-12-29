@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -73,7 +74,7 @@ class InvitationServiceTest {
         assertThat(invited.expiresAt()).isEqualTo(NOW.plus(Duration.ofDays(7)));
         var order = inOrder(shops, emails, invitations, users);
         order.verify(shops).findAndLock(ME.shopId());
-        order.verify(emails).waitAfter(20, EmailKind.INVITATION, ME.shopId());
+        order.verify(emails).requireRoom(EmailKind.INVITATION, "vlad@nord.test", ME.shopId(), 20);
         order.verify(invitations).deleteByEmail("vlad@nord.test");
         order.verify(users).existsByEmail("vlad@nord.test");
         order.verify(emails).add(EmailKind.INVITATION, "vlad@nord.test", ME.shopId(), invited.id());
@@ -88,15 +89,14 @@ class InvitationServiceTest {
     }
 
     @Test
-    void refusesOneTooManyAndSaysHowLongToWait() {
-        when(emails.waitAfter(20, EmailKind.INVITATION, ME.shopId())).thenReturn(Optional.of(Duration.ofHours(3)));
+    void leavesTheEarlierInvitationAloneWhenThereAreTooMany() {
+        doThrow(ApiException.tryAgainAfter(ErrorCode.RATE_LIMITED, Duration.ofHours(3)))
+                .when(emails)
+                .requireRoom(EmailKind.INVITATION, "vlad@nord.test", ME.shopId(), 20);
 
-        assertThatExceptionOfType(ApiException.class)
-                .isThrownBy(() -> service.invite(ME, REQUEST))
-                .satisfies(refusal -> {
-                    assertThat(refusal.code()).isEqualTo(ErrorCode.RATE_LIMITED);
-                    assertThat(refusal.retryAfter()).contains("10800");
-                });
+        assertRefused(ErrorCode.RATE_LIMITED, () -> service.invite(ME, REQUEST));
+
+        verify(invitations, never()).deleteByEmail(any());
         verify(emails, never()).add(any(), any(), any(), any());
     }
 

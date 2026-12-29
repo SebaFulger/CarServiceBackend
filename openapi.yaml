@@ -120,7 +120,8 @@ paths:
       summary: Ask for a link that sets a new password
       description: |
         Always 202, and always the same work, whether or not the email has an account. Only an address with an account
-        gets an email. The link is valid for one hour, and only the newest one works.
+        gets an email. The link is valid for one hour, and only the newest one works. After three in an hour, no other
+        email follows, but the newest link still works.
       security: []
       requestBody:
         required: true
@@ -389,7 +390,8 @@ paths:
       description: |
         Roles: any. Always 202 once the password is right, whether or not the address has an account. The new address
         gets a link, valid for one hour. Nothing changes until it is used. A wrong password is a 400 on
-        `currentPassword`, and counts towards the same lock as sign-in.
+        `currentPassword`, and counts towards the same lock as sign-in. 429 `RATE_LIMITED` after 3 requests of the shop
+        for one address in an hour, or 10 in a day.
       requestBody:
         required: true
         content:

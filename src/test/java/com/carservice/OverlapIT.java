@@ -298,11 +298,11 @@ class OverlapIT {
     }
 
     @Test
-    void keepsOneInvitationOfFourForOneAddress() {
+    void keepsOneInvitationOfThreeForOneAddress() {
         String email = Bodies.newEmail();
 
         List<ApiResponse> answers = Race.of(
-                4,
+                3,
                 () -> api.post("/invitations")
                         .as(owner)
                         .json(Bodies.invitation(email))

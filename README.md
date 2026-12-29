@@ -115,10 +115,11 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.breached-passwords.enabled` | `true` | Refuses passwords from known leaks. Sends five characters of a hash to `app.breached-passwords.url` |
 | `app.breached-passwords.timeout` | `2s` | After this, the password is accepted without the check |
 | `app.mail.secure` | `true` | Asks the mail server for TLS and signs in. Only for one that catches everything, such as Mailpit, can it be `false`. Off in `local` |
-| `app.mail.per-hour-and-address` | `3` | Emails to one address. The rest is dropped without a word |
+| `app.mail.per-hour-and-address` | `3` | Emails of one kind to one address. More registrations and password resets are dropped without a word, a shop that asks for more invitations or new addresses is refused, and notices have no limit |
 | `app.mail.send-cron` | `*/2 * * * * *` | When waiting emails are sent, ten at a time. One that fails is tried again after 5 minutes, then after twice as long each time, for a day |
 | `app.mail.cleanup-cron` | `0 10 * * * *` | When emails sent more than a day ago are deleted from the queue |
 | `app.invitations.per-day` | `20` | Per shop |
+| `app.email-changes.per-day` | `10` | Requests for another email address, per shop |
 | `app.request.max-body-size` | `64KB` | Larger requests are refused |
 | `app.rate-limits.account-requests-per-hour` | `10` | Registrations and password resets together, per IP address |
 | `app.rate-limits.sign-ins-per-minute` | `20` | Per IP address |

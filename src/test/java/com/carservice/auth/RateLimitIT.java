@@ -22,6 +22,7 @@ import org.springframework.test.context.TestPropertySource;
             "app.rate-limits.account-requests-per-hour=2",
             "app.rate-limits.links-per-minute=6",
             "app.invitations.per-day=3",
+            "app.email-changes.per-day=2",
             "app.rate-limits.sign-ins-per-minute=4",
             "app.rate-limits.refreshes-per-minute=3",
             "app.rate-limits.other-per-minute=5"
@@ -102,6 +103,18 @@ class RateLimitIT {
     }
 
     @Test
+    void limitsTheRequestsOfAShopForAnotherEmailInADay() {
+        Session owner = shops.registerOwner();
+        shops.askForNewEmail(owner, Bodies.newEmail());
+        shops.askForNewEmail(owner, Bodies.newEmail());
+
+        ApiResponse refused = askForNewEmail(owner).expectError(429, "RATE_LIMITED");
+
+        assertThat(Integer.parseInt(refused.header("Retry-After"))).isBetween(86_300, 86_400);
+        askForNewEmail(shops.registerOwner()).expect(202);
+    }
+
+    @Test
     void limitsRefreshes() {
         for (int i = 0; i < 3; i++) {
             api.post("/auth/mobile/refresh")
@@ -125,6 +138,13 @@ class RateLimitIT {
 
         assertThat(refused.header("Retry-After")).isEqualTo("12");
         api.get("/shop").as(colleague).send().expect(200);
+    }
+
+    private ApiResponse askForNewEmail(Session owner) {
+        return api.post("/users/me/email-change")
+                .as(owner)
+                .json(Bodies.emailChange(Bodies.newEmail(), owner.password()))
+                .send();
     }
 
     private ApiResponse invite(Session owner) {
