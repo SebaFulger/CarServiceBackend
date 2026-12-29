@@ -29,7 +29,7 @@ services:
     tmpfs: ["/tmp:uid=101", "/etc/nginx/site:uid=101"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 256m
+    mem_limit: 512m
 
   api:
     <<: *service
