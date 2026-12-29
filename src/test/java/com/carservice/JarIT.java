@@ -1,10 +1,13 @@
 package com.carservice;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 
 import com.carservice.support.RunningJar;
+import com.carservice.support.Session;
 import com.carservice.support.SharedPostgres;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.jar.JarFile;
@@ -13,6 +16,9 @@ import org.junit.jupiter.api.Test;
 
 /** What ships, and what only shows when it runs by itself. */
 class JarIT {
+
+    /** It waits 30 seconds, as long as the connection pool does unless told otherwise. We say 5. */
+    private static final Duration WELL_BEFORE_NGINX_GIVES_UP = Duration.ofSeconds(20);
 
     @Test
     void leavesSwaggerUiOut() throws IOException {
@@ -33,10 +39,16 @@ class JarIT {
     /** A restart would not bring the database back, so only readiness may change. */
     @Test
     void isNotReadyWithoutItsDatabaseButStaysAlive() throws IOException {
-        try (var jar = new RunningJar("gone", Map.of("SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT", "1000"))) {
+        try (var jar = new RunningJar("gone", Map.of())) {
+            Session owner = jar.shops().registerOwner();
             SharedPostgres.dropDatabase("gone");
 
-            assertThat(health(jar, "readiness", 503)).isEqualTo("{\"status\":\"DOWN\"}");
+            assertTimeout(
+                    WELL_BEFORE_NGINX_GIVES_UP,
+                    () -> assertThat(health(jar, "readiness", 503)).isEqualTo("{\"status\":\"DOWN\"}"));
+            assertTimeout(
+                    WELL_BEFORE_NGINX_GIVES_UP,
+                    () -> jar.api().get("/shop").as(owner).send().expectError(500, "INTERNAL_ERROR"));
             assertThat(health(jar, "liveness", 200)).isEqualTo("{\"status\":\"UP\"}");
         }
     }

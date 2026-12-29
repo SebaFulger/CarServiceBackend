@@ -97,7 +97,7 @@ should reach it. On port 8080 they are refused.
 | Address | What it says |
 |---|---|
 | `/actuator/health/liveness` | 200 while the application works, whatever happens to the database |
-| `/actuator/health/readiness` | 200 if the database answers too, otherwise 503. That can take 30 seconds, because the check waits for a connection like any request |
+| `/actuator/health/readiness` | 200 if the database answers too, otherwise 503. That can take 5 seconds, because the check waits for a connection like any request |
 | `/actuator/prometheus` | Requests by route, status and time, database connections, memory, logged errors. Never an id, a name or a plate |
 
 ## Tests

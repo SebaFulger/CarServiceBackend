@@ -4,6 +4,8 @@ spring:
     name: carservice-api
   datasource:
     hikari:
+      # In milliseconds. Less than the 30 seconds that nginx waits, so callers get our 500 with its request id.
+      connection-timeout: 5000
       data-source-properties:
         # The details PostgreSQL adds to an error quote the row: names, plates and emails would reach the log.
         logServerErrorDetail: false
