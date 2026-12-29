@@ -51,7 +51,7 @@ class VehicleQueries {
         Root<Vehicle> vehicle = query.from(Vehicle.class);
         Join<Vehicle, Customer> owner = ownerOf(vehicle);
         query.multiselect(vehicle, owner)
-                .where(matching(text, customerId, vehicle, owner))
+                .where(matching(query, text, customerId, vehicle, owner))
                 .orderBy(ordered(page.getSort(), vehicle, owner));
         List<VehicleResponse> items = entityManager
                 .createQuery(query)
@@ -66,7 +66,7 @@ class VehicleQueries {
     private long count(@Nullable String text, @Nullable UUID customerId) {
         CriteriaQuery<Long> query = cb.createQuery(Long.class);
         Root<Vehicle> vehicle = query.from(Vehicle.class);
-        query.select(cb.count(vehicle)).where(matching(text, customerId, vehicle, ownerOf(vehicle)));
+        query.select(cb.count(vehicle)).where(matching(query, text, customerId, vehicle, ownerOf(vehicle)));
         return entityManager.createQuery(query).getSingleResult();
     }
 
@@ -77,13 +77,17 @@ class VehicleQueries {
     }
 
     private Predicate[] matching(
-            @Nullable String text, @Nullable UUID customerId, Root<Vehicle> vehicle, Join<Vehicle, Customer> owner) {
+            CriteriaQuery<?> query,
+            @Nullable String text,
+            @Nullable UUID customerId,
+            Root<Vehicle> vehicle,
+            Join<Vehicle, Customer> owner) {
         List<Predicate> conditions = new ArrayList<>();
         if (customerId != null) {
             conditions.add(cb.equal(vehicle.get("customerId"), customerId));
         }
         if (text != null) {
-            conditions.add(TextSearch.matches(cb, text, vehicle.get("searchText"), owner.get("searchText")));
+            conditions.add(TextSearch.matches(cb, query, text, vehicle.get("searchText"), owner.get("searchText")));
         }
         return conditions.toArray(Predicate[]::new);
     }

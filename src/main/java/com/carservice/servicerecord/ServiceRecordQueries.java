@@ -49,7 +49,7 @@ class ServiceRecordQueries {
         Join<ServiceRecord, Vehicle> vehicle = vehicleOf(work);
         Join<ServiceRecord, Customer> customer = customerOf(work);
         select(query, work, vehicle, customer)
-                .where(matching(filter, work, vehicle, customer))
+                .where(matching(query, filter, work, vehicle, customer))
                 .orderBy(QueryUtils.toOrders(page.getSort(), work, cb));
         List<ServiceRecordItem> items = entityManager
                 .createQuery(query)
@@ -62,7 +62,7 @@ class ServiceRecordQueries {
     private long count(ServiceRecordFilter filter) {
         var query = cb.createQuery(Long.class);
         Root<ServiceRecord> work = query.from(ServiceRecord.class);
-        query.select(cb.count(work)).where(matching(filter, work, vehicleOf(work), customerOf(work)));
+        query.select(cb.count(work)).where(matching(query, filter, work, vehicleOf(work), customerOf(work)));
         return entityManager.createQuery(query).getSingleResult();
     }
 
@@ -109,6 +109,7 @@ class ServiceRecordQueries {
     }
 
     private Predicate[] matching(
+            CriteriaQuery<?> query,
             ServiceRecordFilter filter,
             Root<ServiceRecord> work,
             Join<ServiceRecord, Vehicle> vehicle,
@@ -134,7 +135,12 @@ class ServiceRecordQueries {
         }
         if (filter.text() != null) {
             conditions.add(TextSearch.matches(
-                    cb, filter.text(), work.get("searchText"), vehicle.get("searchText"), customer.get("searchText")));
+                    cb,
+                    query,
+                    filter.text(),
+                    work.get("searchText"),
+                    vehicle.get("searchText"),
+                    customer.get("searchText")));
         }
         return conditions.toArray(Predicate[]::new);
     }

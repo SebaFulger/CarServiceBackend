@@ -37,7 +37,7 @@ class CustomerService {
     PageResponse<CustomerResponse> list(@Nullable String text, boolean archived, Pageable page) {
         Specification<Customer> filter = (customer, query, cb) -> cb.and(
                 archived ? cb.isNotNull(customer.get("archivedAt")) : cb.isNull(customer.get("archivedAt")),
-                text == null ? cb.conjunction() : TextSearch.matches(cb, text, customer.get("searchText")));
+                text == null ? cb.conjunction() : TextSearch.matches(cb, query, text, customer.get("searchText")));
         Page<Customer> found = customers.findAll(filter, page);
         Map<UUID, Long> vehicles = countVehicles(found.map(Customer::getId).getContent());
         return PageResponse.from(
