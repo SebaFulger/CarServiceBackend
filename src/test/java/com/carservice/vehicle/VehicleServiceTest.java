@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -129,7 +130,7 @@ class VehicleServiceTest {
     void correctsThePastWorkOfAVehicleThatWasOnTheWrongCustomer() {
         serviceAt(BEFORE_MIDNIGHT).changeCustomer(ME, ownedVehicle(), givenTo(CUSTOMER, CustomerChangeMode.CORRECTION));
 
-        verify(events).publishEvent(new PastWorkReassigned(ID, FORMER_CUSTOMER, CUSTOMER));
+        verify(events).publishEvent(new PastWorkReassigned(ME, ID, FORMER_CUSTOMER, CUSTOMER));
         verifyLogged(AuditAction.CUSTOMER_CORRECTED);
     }
 
@@ -138,7 +139,31 @@ class VehicleServiceTest {
     void givesTheFirstCustomerAllPastWork(CustomerChangeMode mode) {
         serviceAt(BEFORE_MIDNIGHT).changeCustomer(ME, ID, givenTo(CUSTOMER, mode));
 
-        verify(events).publishEvent(new PastWorkReassigned(ID, null, CUSTOMER));
+        verify(events).publishEvent(new PastWorkReassigned(ME, ID, null, CUSTOMER));
+    }
+
+    /** Nothing would change, so nobody has a reason to refuse. */
+    @Test
+    void leavesPastWorkAloneWhenACorrectionNamesTheSameCustomer() {
+        when(customers.findAndLockShared(FORMER_CUSTOMER)).thenReturn(Optional.of(mock(Customer.class)));
+
+        serviceAt(BEFORE_MIDNIGHT)
+                .changeCustomer(ME, ownedVehicle(), givenTo(FORMER_CUSTOMER, CustomerChangeMode.CORRECTION));
+
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    void writesNothingIfPastWorkMayNotChange() {
+        doThrow(new ApiException(ErrorCode.FORBIDDEN)).when(events).publishEvent(any(PastWorkReassigned.class));
+
+        assertRefused(
+                ErrorCode.FORBIDDEN,
+                () -> serviceAt(BEFORE_MIDNIGHT)
+                        .changeCustomer(ME, ownedVehicle(), givenTo(CUSTOMER, CustomerChangeMode.CORRECTION)));
+
+        verify(vehicles, never()).saveAndFlush(any());
+        verifyNoInteractions(auditLog);
     }
 
     @Test

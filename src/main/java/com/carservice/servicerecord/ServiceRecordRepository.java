@@ -45,6 +45,12 @@ interface ServiceRecordRepository extends Repository<ServiceRecord, UUID> {
             order by r.serviceDate, r.id limit 1""")
     Optional<Integer> findMileageAfter(UUID vehicleId, LocalDate day, @Nullable UUID id);
 
+    /** Whether a bill names this customer for work on the vehicle. */
+    @Query("""
+            select count(r) > 0 from ServiceRecord r
+            where r.vehicleId = :vehicleId and r.customerId is not distinct from :customerId and r.status = INVOICED""")
+    boolean existsInvoiced(UUID vehicleId, @Nullable UUID customerId);
+
     /** Whether the shop has any work. */
     boolean existsBy();
 

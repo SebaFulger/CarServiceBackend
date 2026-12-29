@@ -12,6 +12,7 @@ import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
 import java.time.Clock;
+import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
@@ -111,13 +112,13 @@ class VehicleService {
         Vehicle vehicle = vehicles.findAndLock(id).orElseThrow(VehicleService::notFound);
         vehicle.requireVersion(request.version());
         VehicleDetails before = vehicle.details();
-        vehicle.giveTo(request.customerId());
-        vehicles.saveAndFlush(vehicle);
         boolean correction = request.mode() == CustomerChangeMode.CORRECTION;
         // The first customer of a vehicle gets the work from when nobody had written down whose it was.
-        if (correction || before.customerId() == null) {
-            events.publishEvent(new PastWorkReassigned(id, before.customerId(), request.customerId()));
+        if ((correction || before.customerId() == null) && !Objects.equals(before.customerId(), request.customerId())) {
+            events.publishEvent(new PastWorkReassigned(me, id, before.customerId(), request.customerId()));
         }
+        vehicle.giveTo(request.customerId());
+        vehicles.saveAndFlush(vehicle);
         AuditAction action = correction ? AuditAction.CUSTOMER_CORRECTED : AuditAction.CUSTOMER_CHANGED;
         logChange(me, action, id, before, vehicle.details());
         return get(id);

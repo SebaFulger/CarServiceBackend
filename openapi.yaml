@@ -795,6 +795,9 @@ paths:
         modes. 404 `CUSTOMER_NOT_FOUND` if the customer does not exist in the shop. An archived customer may get a
         vehicle, and stays archived. The audit log has `CUSTOMER_CHANGED` for a transfer and `CUSTOMER_CORRECTED` for a
         correction.
+
+        403 also for a mechanic if an `INVOICED` job would get another customer by this. Nothing changes then, and an
+        owner can do it.
       requestBody:
         required: true
         content:

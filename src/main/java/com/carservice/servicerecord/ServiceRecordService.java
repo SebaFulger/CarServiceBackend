@@ -155,9 +155,15 @@ class ServiceRecordService {
         records.deleteAllOfVehicle(event.vehicleId());
     }
 
-    /** Part of the transaction that gives the vehicle to someone else, which has already locked it. */
+    /**
+     * Part of the transaction that gives the vehicle to someone else, which has already locked it. So nobody can send an
+     * invoice meanwhile. Leaving out only the invoiced work would hide that the bill still names the wrong customer.
+     */
     @EventListener
     void nameTheRightCustomer(PastWorkReassigned event) {
+        if (event.by().role() != Role.OWNER && records.existsInvoiced(event.vehicleId(), event.from())) {
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
         records.replaceCustomer(event.vehicleId(), event.from(), event.to());
     }
 

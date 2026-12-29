@@ -296,8 +296,22 @@ class ServiceRecordServiceTest {
     void putsPastWorkOnTheRightCustomer() {
         UUID right = UUID.randomUUID();
 
-        service.nameTheRightCustomer(new PastWorkReassigned(VEHICLE, CUSTOMER, right));
+        service.nameTheRightCustomer(new PastWorkReassigned(MECHANIC, VEHICLE, CUSTOMER, right));
 
+        verify(records).replaceCustomer(VEHICLE, CUSTOMER, right);
+    }
+
+    @Test
+    void letsOnlyAnOwnerChangeTheCustomerOfAnInvoice() {
+        UUID right = UUID.randomUUID();
+        when(records.existsInvoiced(VEHICLE, CUSTOMER)).thenReturn(true);
+
+        assertRefused(
+                ErrorCode.FORBIDDEN,
+                () -> service.nameTheRightCustomer(new PastWorkReassigned(MECHANIC, VEHICLE, CUSTOMER, right)));
+        verify(records, never()).replaceCustomer(any(), any(), any());
+
+        service.nameTheRightCustomer(new PastWorkReassigned(OWNER, VEHICLE, CUSTOMER, right));
         verify(records).replaceCustomer(VEHICLE, CUSTOMER, right);
     }
 

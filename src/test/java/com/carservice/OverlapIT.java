@@ -207,6 +207,33 @@ class OverlapIT {
         assertThat(customerOfTheWorkOn(car)).isEqualTo("Dan Rus");
     }
 
+    /** Whichever comes first, a mechanic never changes who an invoice is for. */
+    @ParameterizedTest
+    @CsvSource({"true, 403, Ana Pop", "false, 200, Dan Rus"})
+    void keepsTheCustomerOfAnInvoiceThatIsWrittenMeanwhile(boolean invoiceFirst, int correction, String named) {
+        Session mechanic = shops.addColleague(owner, "MECHANIC");
+        UUID car = shops.addVehicle(owner, shops.addCustomer(owner, "Ana Pop"));
+        UUID dan = shops.addCustomer(owner, "Dan Rus");
+        UUID work = shops.addWork(owner, car);
+        Map<String, Object> invoice = Bodies.with(Bodies.workChange(owner.userId(), 0), "status", "INVOICED");
+        // The same mileage, so that the version of the car stays as it is.
+        invoice.put("mileageKm", 125_000);
+        Supplier<ApiResponse> writeInvoice = () -> api.put("/service-records/" + work)
+                .as(owner)
+                .json(invoice)
+                .send()
+                .expect(200);
+        Supplier<ApiResponse> correct = () -> api.put("/vehicles/" + car + "/customer")
+                .as(mechanic)
+                .json(Bodies.ownerChange(dan, "CORRECTION", 0))
+                .send()
+                .expect(correction);
+
+        queue.at("vehicles", car, invoiceFirst ? List.of(writeInvoice, correct) : List.of(correct, writeInvoice));
+
+        assertThat(customerOfTheWorkOn(car)).isEqualTo(named);
+    }
+
     /** Demoting is in UserIT. An owner can also be shut out, or removed. */
     @ParameterizedTest
     @CsvSource({"demote, remove", "remove, deactivate", "deactivate, remove"})
