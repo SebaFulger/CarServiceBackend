@@ -57,6 +57,8 @@ services:
   db:
     <<: *service
     image: postgres:16.16-alpine
+    # The details and the statement of an error hold names, plates and emails, and none of those may be in a log.
+    command: [postgres, -c, log_error_verbosity=terse, -c, log_min_error_statement=panic]
     networks: [data]
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
