@@ -6,10 +6,13 @@ compose() {
   RELEASE=r1-1 docker compose --project-name "$PROJECT" --env-file "$ANSWERS/server/.env" \
     --file compose.yaml --file ci/check/compose.yaml "$@"
 }
-attack() { compose run --rm --no-TTY --quiet-pull attacker "$@" 2>/dev/null; }
-
 ok() { echo "ok      $1"; }
 fail() { echo "FAILED  $1" >&2; exit 1; }
+
+attack() {
+  compose run --rm --no-TTY --quiet-pull attacker "$@" 2>"$ANSWERS/attack" \
+    || { cat "$ANSWERS/attack" >&2; fail "the client for the attack '$1' did not run"; }
+}
 
 # Leaves the headers in $ANSWERS/head, the body in $ANSWERS/body, and prints the status.
 ask() { curl --silent --max-time 10 --path-as-is --dump-header "$ANSWERS/head" --output "$ANSWERS/body" --write-out '%{http_code}' "$@"; }
