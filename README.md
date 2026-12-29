@@ -5,7 +5,7 @@ work done on them, and never sees another shop's data.
 
 Spring Boot 4 on Java 21, with PostgreSQL 16. The contract with the web and mobile clients is `openapi.yaml`.
 
-## Run the whole stack
+## Run everything in Docker
 
 You need Docker and both repositories, side by side under exactly these names:
 
@@ -37,7 +37,7 @@ On macOS, Docker's app has to be allowed to read the folder when the system asks
 `deploy/` is what a server gets with each release, and `ci/` is what the workflows run. `ci/check.sh` starts a second
 stack from nothing, tests it and removes it. Servers are in `docs/runbook.md`.
 
-## Run it locally
+## Run the API from source
 
 You need Java 21 and an empty PostgreSQL 16 database. On a server of your own:
 

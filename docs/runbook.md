@@ -10,7 +10,7 @@ tests them together and publishes them. A server is one machine with Docker. Eve
 |---|---|
 | `.env`, `api.env` | Settings and secrets |
 | `releases/<tag>/` | The files of each release: `compose.yaml`, `deploy.sh`, monitoring, and `deploy.log` of its last deploy |
-| `backups/` | The database before each of the last five deploys |
+| `backups/` | The database from before each of the last five releases, and from before the last repeated deploy |
 | `releases.log` | What was deployed when, and whether it worked |
 | `db/` | A script that PostgreSQL runs once, on an empty database |
 
@@ -34,6 +34,9 @@ Nothing of this can be in the repository. The steps are in the two sections afte
 | If wanted, two Sentry projects | `API_SENTRY_DSN`, `WEB_SENTRY_DSN` in `.env` |
 
 Without `STAGING_HOST`, a release is published and a notice says that it was not deployed.
+
+**The owner's GitHub account needs a second factor.** Whoever can write to the API's repository can deploy to production
+and read the SSH keys.
 
 ## Once: GitHub
 
@@ -68,11 +71,18 @@ run on ARM.
    sudo install -d -o deploy -g deploy -m 750 /opt/carservice
    ```
 
-4. Make a key for the deploys, put its public half in `/home/deploy/.ssh/authorized_keys` and its private half in
-   `STAGING_SSH_KEY`, or `PRODUCTION_SSH_KEY`. `STAGING_HOST` is `deploy@` and the address of the server.
+4. Make a key for the deploys. Its private half goes in `STAGING_SSH_KEY`, or `PRODUCTION_SSH_KEY`. `STAGING_HOST` is
+   `deploy@` and the address of the server.
 
    ```bash
    ssh-keygen -t ed25519 -N '' -C 'CarService CI, deploys' -f deploy_key
+   ```
+
+   Its public half goes in `/home/deploy/.ssh/authorized_keys`, with `restrict` in front of it. The key can then run
+   commands and nothing else: no terminal, no tunnel. People use keys of their own.
+
+   ```text
+   restrict ssh-ed25519 AAAA... CarService CI, deploys
    ```
 
 5. Put the line that this prints in `STAGING_KNOWN_HOSTS`. Compare its fingerprint with the one the server shows on the
@@ -99,7 +109,8 @@ run on ARM.
    ```
 
 8. Deploy. For a first try, use the test address of Let's Encrypt that `.env.example` names, so that a mistake does not
-   use up the limits of the real one.
+   use up the limits of the real one. Browsers do not trust its certificate, and `deploy.sh` says that it skips that
+   check. The section about certificates says how to change to the real one.
 
 ## Deploy
 
@@ -115,12 +126,13 @@ summary page of the CI run.
 /opt/carservice/releases/r42-1/deploy.sh r42-1
 ```
 
-If they are not there, from a clone of the API's repository:
+If they are not there, from a clone of the API's repository, on a machine that is signed in to the registry
+(`docker login ghcr.io`, as on a server):
 
 ```bash
-git switch --detach "$(ci/release-revision.sh ghcr.io/<owner> r42-1)"
-export SSH_TARGET=deploy@<server> SSH_KEY="$(cat deploy_key)" SSH_KNOWN_HOSTS="$(cat known_hosts)"
-ci/deploy-over-ssh.sh r42-1
+revision=$(ci/release-revision.sh ghcr.io/<owner> r42-1) &&
+  git switch --detach "$revision" &&
+  SSH_TARGET=deploy@<server> SSH_KEY="$(cat deploy_key)" SSH_KNOWN_HOSTS="$(cat known_hosts)" ci/deploy-over-ssh.sh r42-1
 ```
 
 A deploy downloads the images, saves the database, replaces the API and then nginx, and asks the site for a page and for
@@ -145,8 +157,11 @@ deploy. Restoring it loses everything that was entered since. Ask the owner firs
 
 ## Back up and restore
 
-Every deploy saves the database first and keeps the last five files. They are on the same server, so copy one elsewhere
-from time to time, and always before a restore or a risky change.
+Every deploy saves the database first. The first one of a release writes `<time>-before-r42-1.dump`, which is the
+database from just before `r42-1` arrived. Deploying that release again, also after a failure, never touches this file:
+it writes `last-run.dump`, over the one before. The files from before the last five releases stay.
+
+All of them are on the same server, so copy one elsewhere from time to time.
 
 To save it now, in a folder that only `deploy` can read:
 
@@ -155,17 +170,38 @@ cd /opt/carservice
 docker exec carservice-db-1 pg_dump -U postgres -Fc carservice > backups/by-hand.dump
 ```
 
-To restore, in the same folder, stop the API, replace the database and start the API again:
+**To restore,** choose the file. After a release that damaged data, it is the one from before that release:
 
 ```bash
-docker stop carservice-api-1
-docker exec -i carservice-db-1 pg_restore -U postgres -d postgres \
-  --clean --if-exists --create --exit-on-error < backups/<file>.dump
-docker start carservice-api-1
+cd /opt/carservice && ls -l backups/
 ```
 
-To go back to an older release at the same time, run its `deploy.sh` instead of the last line. If the database is gone
-altogether, or on a new server, deploy first, which makes an empty one, and then restore the same way.
+Then stop the API, save what is there now, replace the database, end all sessions and start the API again. If one line
+fails, the ones after it do not run, and the API stays stopped:
+
+```bash
+docker stop carservice-api-1 &&
+  docker exec carservice-db-1 pg_dump -U postgres -Fc carservice > backups/before-restore.dump &&
+  docker exec -i carservice-db-1 pg_restore -U postgres -d postgres \
+    --clean --if-exists --create --exit-on-error < backups/<file>.dump &&
+  docker exec carservice-db-1 psql -U postgres carservice \
+    -c "UPDATE user_sessions SET revoked_at = now() WHERE revoked_at IS NULL" &&
+  docker start carservice-api-1
+```
+
+**A restore brings back colleagues who were removed after the backup, with their old password.** Everyone has to sign in
+again, and each owner has to look at the team and remove them once more. Tell the owners.
+
+To go back to an older release at the same time, run its `deploy.sh` instead of the last line. To see that it worked,
+sign in, and compare these numbers with what the shops expect:
+
+```bash
+docker exec carservice-db-1 psql -U postgres carservice -c "SELECT (SELECT count(*) FROM shops) AS shops,
+  (SELECT count(*) FROM vehicles) AS vehicles, (SELECT max(updated_at) FROM vehicles) AS last_change"
+```
+
+If the database is gone altogether, or on a new server, deploy first, which makes an empty one, and then restore the
+same way.
 
 After a restore the extension `unaccent` belongs to `postgres` and no longer to `carservice`. The API does not notice.
 Migrations never alter or drop an extension; if that is ever needed, do it by hand as `postgres`.
@@ -176,7 +212,7 @@ Change the file, then deploy the release that is running once more. Only what us
 
 | Secret | Before the deploy |
 |---|---|
-| Signing key | Move `APP_JWT_KEYS_0_ID` and `_SECRET` in `api.env` to `APP_JWT_KEYS_1_`, and put a new pair in their place. Nobody is signed out. After 15 minutes remove the old pair and deploy again. **If the key has leaked,** remove it at once: the web app asks for a new token by itself |
+| Signing key | Move `APP_JWT_KEYS_0_ID` and `_SECRET` in `api.env` to `APP_JWT_KEYS_1_`, and put a new pair in their place, **with a name that was never used before,** such as the date `2026-12-29`. Nobody is signed out. After 15 minutes remove the old pair and deploy again. **If the key has leaked,** remove it at once: the web app asks for a new token by itself |
 | `DB_PASSWORD` | Tell PostgreSQL first: `docker exec -it carservice-db-1 psql -U postgres -c '\password carservice'`. Deploy right after, because the API cannot open new connections until then. PostgreSQL starts again too |
 | `POSTGRES_PASSWORD` | The same with `\password postgres` |
 | `GRAFANA_PASSWORD` | Nothing (not tried yet) |
@@ -232,7 +268,8 @@ docker exec carservice-db-1 psql -U postgres carservice \
       FROM pg_stat_activity WHERE datname = 'carservice' AND state <> 'idle' ORDER BY running DESC"
 ```
 
-**Grafana** (not tried yet) is not on the internet. Open a tunnel, then http://localhost:8430 with the user `admin`:
+**Grafana** (not tried yet) is not on the internet. Open a tunnel with a key of your own, then http://localhost:8430
+with the user `admin`:
 
 ```bash
 ssh -N -L 8430:127.0.0.1:8430 deploy@<server>
@@ -261,13 +298,20 @@ docker logs --since 1h carservice-web-1 2>/dev/null | grep '"status":5'
 Each container keeps five files of 10 MB, then the oldest goes. **A deploy removes the logs of the containers it
 replaces,** so save what you still need: `docker logs carservice-api-1 > api.log 2>&1`. Metrics stay for 15 days.
 
-Each line is one JSON object, except a few from nginx when it starts. Logs have no names, plates, emails or full
+The API and nginx write one JSON object per line. nginx adds a few plain lines when it starts and while the API is gone.
+Logs have no names, plates, emails or full
 addresses. A backup has all of them: treat it like the database.
 
 ## Keep it current
 
-Dependabot opens grouped pull requests every week, for libraries, base images, services and actions. Merge the ones for
-nginx promptly. The weekly run fails when something we ship has a known serious vulnerability. If there is no fix yet,
-`.trivyignore.yaml` can accept it for up to 90 days, with a reason.
+Dependabot opens grouped pull requests every week, for libraries, base images, services and actions. A new major version
+comes alone, and for PostgreSQL, Java and Node it does not come at all: look at those once a year.
+
+The weekly run fails when one of our libraries or a package of Alpine has a known serious vulnerability. If there is no
+fix yet, `.trivyignore.yaml` can accept it for up to 90 days, with a reason.
+
+**It does not see nginx itself and the Java runtime.** The only sign that one of them has an update is the pull request
+of Dependabot for the base image, in the web repository for nginx and in the API's for Java. Merge it within days, then
+deploy. What a new nginx fixes is on https://nginx.org/en/security_advisories.html.
 
 The server itself needs its own updates: `sudo apt update && sudo apt upgrade`.
