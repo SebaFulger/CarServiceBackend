@@ -7,6 +7,8 @@ import org.springframework.stereotype.Service;
 @Service
 class PasswordChangeService {
 
+    private static final String PASSWORD = "currentPassword";
+
     private final CurrentPassword currentPassword;
     private final Passwords passwords;
     private final SessionService sessions;
@@ -18,10 +20,10 @@ class PasswordChangeService {
     }
 
     void change(SignedInUser me, ChangePasswordRequest request) {
-        String provenHash = currentPassword.prove(me, request.currentPassword());
+        String provenHash = currentPassword.prove(me.userId(), request.currentPassword(), PASSWORD);
         String newHash = passwords.hashNew(request.newPassword(), "newPassword");
         if (!sessions.replacePassword(me, provenHash, newHash)) {
-            throw CurrentPassword.wrong();
+            throw CurrentPassword.wrong(PASSWORD);
         }
     }
 }

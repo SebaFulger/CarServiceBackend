@@ -68,7 +68,7 @@ class InvitationService {
     InvitationResponse invite(SignedInUser me, InviteUserRequest request) {
         shops.findAndLock(me.shopId()).orElseThrow();
         requireStillOwner(me);
-        emails.requireRoom(EmailKind.INVITATION, request.email(), me.shopId(), limits.perDay());
+        emails.requireRoom(EmailKind.INVITATION, request.email(), me.shopId(), null, limits.perDay());
         // Before looking at the team, because an earlier invitation may be accepted at this moment.
         invitations.deleteByEmail(request.email());
         if (users.existsByEmail(request.email())) {
@@ -126,6 +126,7 @@ class InvitationService {
         Invitation invitation = requireOpen(invitations.findAndLock(token.hash()));
         invitations.delete(invitation);
         User colleague = users.save(new User(invitation.getEmail(), fullName, passwordHash, invitation.getRole()));
+        emails.forgetSentTo(invitation.getEmail());
         auditLog.recordChange(
                 colleague.getId(),
                 AuditAction.INVITATION_ACCEPTED,

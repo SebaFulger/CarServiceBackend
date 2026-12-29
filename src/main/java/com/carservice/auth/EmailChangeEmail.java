@@ -1,11 +1,12 @@
 package com.carservice.auth;
 
-import com.carservice.common.Language;
 import com.carservice.mail.Email;
 import com.carservice.mail.EmailAuthor;
 import com.carservice.mail.EmailKind;
 import com.carservice.mail.EmailText;
+import com.carservice.mail.PlainName;
 import com.carservice.mail.QueuedEmail;
+import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
 import com.carservice.user.Accounts;
 import java.util.Map;
@@ -33,11 +34,14 @@ class EmailChangeEmail implements EmailAuthor {
 
     @Override
     public Optional<Email> write(QueuedEmail due) {
-        Language language = shops.findById(due.shopId()).orElseThrow().getLanguage();
+        Shop shop = shops.findById(due.shopId()).orElseThrow();
         if (accounts.find(due.recipient()).isPresent()) {
-            return Optional.of(new Email(EmailText.NEW_EMAIL_WITH_ACCOUNT, language, Map.of()));
+            return Optional.of(new Email(EmailText.NEW_EMAIL_WITH_ACCOUNT, shop.getLanguage(), Map.of()));
         }
-        return links.giveToken(due.reference())
-                .map(token -> new Email(EmailText.CONFIRM_EMAIL, language, Map.of("token", token.text())));
+        return links.createForNewEmail(due.reference(), due.recipient())
+                .map(token -> new Email(
+                        EmailText.CONFIRM_EMAIL,
+                        shop.getLanguage(),
+                        Map.of("shop", PlainName.of(shop.getName()), "token", token.text())));
     }
 }

@@ -51,10 +51,17 @@ class AccountLinkController {
     }
 
     @PermitAll
+    @PostMapping("/auth/email-change/lookup")
+    @Refuses(404)
+    EmailChangePreviewResponse lookUpEmailChange(@Valid @RequestBody LinkRequest request) {
+        return emailChanges.lookUp(request.token());
+    }
+
+    @PermitAll
     @PostMapping("/auth/email-change/confirm")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Refuses(404)
-    void confirmEmailChange(@Valid @RequestBody LinkRequest request) {
-        emailChanges.confirm(request.token());
+    @Refuses({404, 429})
+    void confirmEmailChange(@Valid @RequestBody ConfirmEmailChangeRequest request) {
+        emailChanges.confirm(request);
     }
 }

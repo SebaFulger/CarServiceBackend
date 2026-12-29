@@ -77,7 +77,7 @@ class InvitationServiceTest {
         assertThat(invited.expiresAt()).isEqualTo(NOW.plus(Duration.ofDays(7)));
         var order = inOrder(shops, emails, invitations, users);
         order.verify(shops).findAndLock(ME.shopId());
-        order.verify(emails).requireRoom(EmailKind.INVITATION, "vlad@nord.test", ME.shopId(), 20);
+        order.verify(emails).requireRoom(EmailKind.INVITATION, "vlad@nord.test", ME.shopId(), null, 20);
         order.verify(invitations).deleteByEmail("vlad@nord.test");
         order.verify(users).existsByEmail("vlad@nord.test");
         order.verify(emails).add(EmailKind.INVITATION, "vlad@nord.test", ME.shopId(), invited.id());
@@ -95,7 +95,7 @@ class InvitationServiceTest {
     void leavesTheEarlierInvitationAloneWhenThereAreTooMany() {
         doThrow(ApiException.tryAgainAfter(ErrorCode.RATE_LIMITED, Duration.ofHours(3)))
                 .when(emails)
-                .requireRoom(EmailKind.INVITATION, "vlad@nord.test", ME.shopId(), 20);
+                .requireRoom(EmailKind.INVITATION, "vlad@nord.test", ME.shopId(), null, 20);
 
         assertRefused(ErrorCode.RATE_LIMITED, () -> service.invite(ME, REQUEST));
 

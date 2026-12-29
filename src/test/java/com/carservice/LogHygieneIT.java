@@ -222,7 +222,14 @@ class LogHygieneIT {
         String change = shops.askForNewEmail(colleague, newEmail);
         String reset = shops.askForNewPassword(colleague.email());
         String invitation = shops.invite(owner, invited, "MECHANIC");
-        api.post("/auth/email-change/confirm").json(Bodies.link(change)).send().expect(204);
+        api.post("/auth/email-change/confirm")
+                .json(Bodies.emailConfirmation(change, "gresit-de-tot"))
+                .send()
+                .expectError(400, "VALIDATION_FAILED", "password INCORRECT_PASSWORD");
+        api.post("/auth/email-change/confirm")
+                .json(Bodies.emailConfirmation(change, colleague.password()))
+                .send()
+                .expect(204);
         api.post("/auth/password-reset/confirm")
                 .json(Bodies.passwordReset(reset))
                 .send()

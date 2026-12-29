@@ -2,13 +2,13 @@ package com.carservice.auth;
 
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.FieldErrorCode;
-import com.carservice.tenancy.SignedInUser;
 import com.carservice.user.Passwords;
 import com.carservice.user.User;
 import com.carservice.user.UserRepository;
+import java.util.UUID;
 import org.springframework.stereotype.Component;
 
-/** Asks someone who is signed in for their password again. Wrong ones count towards the same lock as sign-in. */
+/** Asks someone for the password of their account again. Wrong ones count towards the same lock as sign-in. */
 @Component
 class CurrentPassword {
 
@@ -25,19 +25,20 @@ class CurrentPassword {
     /**
      * Slow, so call it outside a transaction.
      *
+     * @param field the name of the password in the request, for the answer if it is wrong
      * @return the hash it was checked against. The change that follows has to compare it again, under a lock.
      */
-    String prove(SignedInUser me, String typed) {
-        User user = users.find(me.userId()).orElseThrow();
+    String prove(UUID userId, String typed, String field) {
+        User user = users.find(userId).orElseThrow();
         throttle.countAttempt(user.getEmail());
         if (!passwords.matches(typed, user.getPasswordHash())) {
-            throw wrong();
+            throw wrong(field);
         }
         throttle.clear(user.getEmail());
         return user.getPasswordHash();
     }
 
-    static ApiException wrong() {
-        return ApiException.invalidField("currentPassword", FieldErrorCode.INCORRECT_PASSWORD);
+    static ApiException wrong(String field) {
+        return ApiException.invalidField(field, FieldErrorCode.INCORRECT_PASSWORD);
     }
 }

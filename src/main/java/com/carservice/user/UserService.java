@@ -6,6 +6,7 @@ import com.carservice.audit.AuditSubject;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.paging.PageResponse;
+import com.carservice.mail.EmailQueue;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.SignedInUser;
 import java.time.Clock;
@@ -22,6 +23,7 @@ class UserService {
     private final UserRepository users;
     private final ShopRepository shops;
     private final InvitationService invitations;
+    private final EmailQueue emails;
     private final AuditLog auditLog;
     private final ApplicationEventPublisher events;
     private final Clock clock;
@@ -30,12 +32,14 @@ class UserService {
             UserRepository users,
             ShopRepository shops,
             InvitationService invitations,
+            EmailQueue emails,
             AuditLog auditLog,
             ApplicationEventPublisher events,
             Clock clock) {
         this.users = users;
         this.shops = shops;
         this.invitations = invitations;
+        this.emails = emails;
         this.auditLog = auditLog;
         this.events = events;
         this.clock = clock;
@@ -94,6 +98,7 @@ class UserService {
         requireActiveOwner();
         auditLog.recordChange(me.userId(), AuditAction.DELETED, AuditSubject.USER, id, user.profile(), null);
         invitations.withdrawAllBy(id, me);
+        emails.forgetSentTo(user.getEmail());
         events.publishEvent(new UserLostAccess(id));
     }
 

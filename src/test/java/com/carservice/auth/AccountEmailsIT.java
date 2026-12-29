@@ -2,6 +2,7 @@ package com.carservice.auth;
 
 import static com.carservice.support.Bodies.acceptance;
 import static com.carservice.support.Bodies.emailChange;
+import static com.carservice.support.Bodies.emailConfirmation;
 import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.newEmail;
 import static com.carservice.support.Bodies.newShop;
@@ -254,7 +255,7 @@ class AccountEmailsIT {
         String token = shops.askForNewEmail(owner, next);
         login(next, owner.password()).expectError(401, "INVALID_CREDENTIALS");
 
-        api.post("/auth/email-change/confirm").json(link(token)).send().expect(204);
+        confirmNewEmail(token, owner.password()).expect(204);
 
         assertThat(api.get("/users/me")
                         .as(owner)
@@ -268,8 +269,116 @@ class AccountEmailsIT {
         login(owner.email(), owner.password()).expectError(401, "INVALID_CREDENTIALS");
         Mail notice = mailbox.next(owner.email());
         assertThat(notice.subject()).isEqualTo("Adresa contului tău CarService s-a schimbat");
-        assertThat(notice.text()).doesNotContain(next);
-        api.post("/auth/email-change/confirm").json(link(token)).send().expectError(404, "LINK_NOT_VALID");
+        assertThat(notice.text())
+                .contains("\n1. ", "pagina „Cont”", "\n2. ", "pagina „Echipă”", "\n3. ", "\n4. ")
+                .contains("Scrie-ne la ajutor@carservice.test, chiar de pe această adresă")
+                .doesNotContain(next, "{");
+        confirmNewEmail(token, owner.password()).expectError(404, "LINK_NOT_VALID");
+    }
+
+    /**
+     * A stranger asks for Ana's address as the new one of his account. If the link alone were enough, she would sign in to
+     * his shop from then on, together with a second owner of his choice.
+     */
+    @Test
+    void givesNobodyTheAccountOfAStranger() {
+        Session stranger = shops.registerOwner();
+        String ana = newEmail();
+        String registration = shops.askForShop(ana);
+        askForNewEmail(stranger, ana, stranger.password()).expect(202);
+        Mail mail = mailbox.next(ana);
+        String token = mail.text().replaceAll("(?s).*#(\\S+).*", "$1");
+
+        assertThat(mail.subject()).isEqualTo("Schimbă emailul unui cont CarService pe care îl ai deja");
+        assertThat(mail.text()).contains("„Atelier Nord”", "Nu îți creezi un cont aici.");
+        assertThat(lookUpNewEmail(token).expect(200).text()).isEqualTo("{\"shopName\":\"Atelier Nord\"}");
+        confirmNewEmail(token, "parola-inventata-de-ana")
+                .expectError(400, "VALIDATION_FAILED", "password INCORRECT_PASSWORD");
+
+        confirmRegistration(registration).expect(204);
+        login(ana, TestShops.PASSWORD).expect(200);
+        confirmNewEmail(token, stranger.password()).expectError(404, "LINK_NOT_VALID");
+        login(stranger.email(), stranger.password()).expect(200);
+    }
+
+    @Test
+    void locksTheAccountAfterFiveWrongPasswordsBehindALinkAndKeepsTheLink() {
+        Session owner = shops.registerOwner();
+        String token = shops.askForNewEmail(owner, newEmail());
+        confirmNewEmail("x" + token.substring(1), "gresit").expectError(404, "LINK_NOT_VALID");
+        for (int guess = 0; guess < 5; guess++) {
+            confirmNewEmail(token, "gresit").expectError(400, "VALIDATION_FAILED", "password INCORRECT_PASSWORD");
+        }
+
+        confirmNewEmail(token, owner.password()).expectError(429, "TOO_MANY_ATTEMPTS");
+        login(owner.email(), owner.password()).expectError(429, "TOO_MANY_ATTEMPTS");
+
+        clock.advance(Duration.ofMinutes(16));
+        confirmNewEmail(token, "gresit").expectError(400, "VALIDATION_FAILED", "password INCORRECT_PASSWORD");
+        confirmNewEmail(token, owner.password()).expect(204);
+        lookUpNewEmail(token).expectError(404, "LINK_NOT_VALID");
+    }
+
+    @Test
+    void sendsALinkOnlyToTheAddressThatWasAskedForLast() {
+        Session owner = shops.registerOwner();
+        String first = newEmail();
+        String last = newEmail();
+        askForNewEmail(owner, first, owner.password()).expect(202);
+        askForNewEmail(owner, last, owner.password()).expect(202);
+
+        confirmNewEmail(mailbox.nextToken(last), owner.password()).expect(204);
+        assertThat(mailbox.unopened(first)).isEmpty();
+    }
+
+    /** Three emails were sent, but none of their links works any more. */
+    @Test
+    void sendsAnotherResetOnceTheLinksFromBeforeAreUsedUp() {
+        Session owner = shops.registerOwner();
+        shops.askForNewPassword(owner.email());
+        shops.askForNewPassword(owner.email());
+        reset(shops.askForNewPassword(owner.email())).expect(204);
+
+        shops.askForNewPassword(owner.email());
+        shops.askForNewPassword(owner.email());
+        shops.askForNewPassword(owner.email());
+        Session again = shops.signIn(owner.email(), NEW_PASSWORD);
+        api.put("/users/me/password")
+                .as(again)
+                .json(passwordChange(NEW_PASSWORD, owner.password()))
+                .send()
+                .expect(204);
+
+        reset(shops.askForNewPassword(owner.email())).expect(204);
+    }
+
+    @Test
+    void sendsAResetToAnAddressThatHasJustGotItsAccount() {
+        String email = newEmail();
+        for (int i = 0; i < 5; i++) {
+            ask("/auth/password-reset", email).expect(202);
+        }
+        assertThat(mailbox.unopened(email)).isEmpty();
+
+        shops.register(email, TestShops.PASSWORD);
+
+        reset(shops.askForNewPassword(email)).expect(204);
+    }
+
+    @Test
+    void sendsARegistrationToAnAddressThatIsFreeAgain() {
+        Session owner = shops.registerOwner();
+        for (int i = 0; i < 3; i++) {
+            askForShop(registration(owner.email()));
+            assertThat(mailbox.next(owner.email()).subject()).isEqualTo("Ai deja un cont CarService");
+        }
+        confirmNewEmail(shops.askForNewEmail(owner, newEmail()), owner.password())
+                .expect(204);
+        assertThat(mailbox.next(owner.email()).subject()).isEqualTo("Adresa contului tău CarService s-a schimbat");
+
+        shops.register(owner.email(), TestShops.PASSWORD);
+
+        login(owner.email(), TestShops.PASSWORD).expect(200);
     }
 
     @Test
@@ -295,7 +404,7 @@ class AccountEmailsIT {
         String token = shops.askForNewEmail(owner, next);
         shops.register(next, TestShops.PASSWORD);
 
-        api.post("/auth/email-change/confirm").json(link(token)).send().expectError(404, "LINK_NOT_VALID");
+        confirmNewEmail(token, owner.password()).expectError(404, "LINK_NOT_VALID");
 
         login(owner.email(), owner.password()).expect(200);
     }
@@ -321,7 +430,7 @@ class AccountEmailsIT {
 
         askForNewEmail(owner, next, owner.password()).expectError(429, "RATE_LIMITED");
 
-        api.post("/auth/email-change/confirm").json(link(third)).send().expect(204);
+        confirmNewEmail(third, owner.password()).expect(204);
     }
 
     /** Someone who knew the old password may have asked for them. */
@@ -337,7 +446,7 @@ class AccountEmailsIT {
                 .send()
                 .expect(204);
 
-        api.post("/auth/email-change/confirm").json(link(newEmail)).send().expectError(404, "LINK_NOT_VALID");
+        confirmNewEmail(newEmail, owner.password()).expectError(404, "LINK_NOT_VALID");
         reset(newPassword).expectError(404, "LINK_NOT_VALID");
     }
 
@@ -346,7 +455,7 @@ class AccountEmailsIT {
         Session owner = shops.registerOwner();
         String newPassword = shops.askForNewPassword(owner.email());
 
-        api.post("/auth/email-change/confirm").json(link(newPassword)).send().expectError(404, "LINK_NOT_VALID");
+        confirmNewEmail(newPassword, owner.password()).expectError(404, "LINK_NOT_VALID");
         confirmRegistration(newPassword).expectError(404, "LINK_NOT_VALID");
         api.post("/auth/invitations/lookup").json(link(newPassword)).send().expectError(404, "LINK_NOT_VALID");
         reset(newPassword).expect(204);
@@ -380,6 +489,16 @@ class AccountEmailsIT {
         return api.post("/users/me/email-change")
                 .as(caller)
                 .json(emailChange(email, password))
+                .send();
+    }
+
+    private ApiResponse lookUpNewEmail(String token) {
+        return api.post("/auth/email-change/lookup").json(link(token)).send();
+    }
+
+    private ApiResponse confirmNewEmail(String token, String password) {
+        return api.post("/auth/email-change/confirm")
+                .json(emailConfirmation(token, password))
                 .send();
     }
 

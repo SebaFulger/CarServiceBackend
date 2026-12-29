@@ -5,6 +5,7 @@ import com.carservice.audit.AuditLog;
 import com.carservice.audit.AuditSubject;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
+import com.carservice.mail.EmailQueue;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.ShopToken;
@@ -43,6 +44,7 @@ class SessionService {
     private final UserRepository users;
     private final ShopRepository shops;
     private final AccessTokens accessTokens;
+    private final EmailQueue emails;
     private final AuditLog auditLog;
     private final SessionProperties settings;
     private final Clock clock;
@@ -54,6 +56,7 @@ class SessionService {
             UserRepository users,
             ShopRepository shops,
             AccessTokens accessTokens,
+            EmailQueue emails,
             AuditLog auditLog,
             SessionProperties settings,
             Clock clock) {
@@ -63,6 +66,7 @@ class SessionService {
         this.users = users;
         this.shops = shops;
         this.accessTokens = accessTokens;
+        this.emails = emails;
         this.auditLog = auditLog;
         this.settings = settings;
         this.clock = clock;
@@ -162,6 +166,7 @@ class SessionService {
             found.changePassword(newHash);
             sessions.revokeOthers(me.userId(), me.sessionId(), clock.instant());
             links.deleteAll(me.userId());
+            emails.forgetSentTo(found.getEmail());
             auditLog.record(me.userId(), AuditAction.PASSWORD_CHANGED, AuditSubject.USER, me.userId());
         });
         return user.isPresent();

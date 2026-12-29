@@ -26,6 +26,7 @@ class Mailer {
     void send(String recipient, Email email) {
         Map<String, String> values = new HashMap<>(email.values());
         values.put("site", site.url());
+        values.put("support", settings.support());
         EmailTexts.Template text = texts.find(email.text(), email.language());
         server.send(message -> {
             var mail = new MimeMessageHelper(message, StandardCharsets.UTF_8.name());

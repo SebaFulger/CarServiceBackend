@@ -51,6 +51,7 @@ public final class RunningJar implements AutoCloseable {
                         "SPRING_MAIL_PORT", String.valueOf(mailServer.port()),
                         "APP_MAIL_SECURE", "false",
                         "APP_MAIL_FROM", "CarService <no-reply@carservice.test>",
+                        "APP_MAIL_SUPPORT", "ajutor@carservice.test",
                         "APP_MAIL_SENDCRON", "* * * * * *",
                         "APP_SITE_URL", "https://carservice.test"));
         command.environment().putAll(variables);

@@ -89,6 +89,7 @@ class RateLimitFilter extends OncePerRequestFilter {
                     case LOOK_UP_REGISTRATION,
                             CONFIRM_REGISTRATION,
                             RESET_PASSWORD,
+                            LOOK_UP_EMAIL_CHANGE,
                             CONFIRM_EMAIL_CHANGE,
                             LOOK_UP_INVITATION,
                             ACCEPT_INVITATION,

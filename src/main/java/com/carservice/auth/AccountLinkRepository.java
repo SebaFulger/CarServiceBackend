@@ -14,8 +14,8 @@ interface AccountLinkRepository extends Repository<AccountLink, UUID> {
     AccountLink save(AccountLink link);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select l from AccountLink l where l.id = :id")
-    Optional<AccountLink> findAndLock(UUID id);
+    @Query("select l from AccountLink l where l.userId = :userId and l.kind = :kind")
+    Optional<AccountLink> findAndLock(UUID userId, AccountLinkKind kind);
 
     /** Only the id, because the user has to be locked before the link is read. */
     @Query("select l.userId from AccountLink l where l.tokenHash = :hash and l.kind = :kind and l.expiresAt > :now")

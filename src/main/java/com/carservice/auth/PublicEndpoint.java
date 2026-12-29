@@ -14,6 +14,7 @@ enum PublicEndpoint {
     CONFIRM_REGISTRATION(HttpMethod.POST, "/api/v1/auth/register/confirm"),
     REQUEST_PASSWORD_RESET(HttpMethod.POST, "/api/v1/auth/password-reset"),
     RESET_PASSWORD(HttpMethod.POST, "/api/v1/auth/password-reset/confirm"),
+    LOOK_UP_EMAIL_CHANGE(HttpMethod.POST, "/api/v1/auth/email-change/lookup"),
     CONFIRM_EMAIL_CHANGE(HttpMethod.POST, "/api/v1/auth/email-change/confirm"),
     LOOK_UP_INVITATION(HttpMethod.POST, "/api/v1/auth/invitations/lookup"),
     ACCEPT_INVITATION(HttpMethod.POST, "/api/v1/auth/invitations/accept"),

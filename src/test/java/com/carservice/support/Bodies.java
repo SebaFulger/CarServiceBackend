@@ -55,6 +55,11 @@ public final class Bodies {
         return new HashMap<>(Map.of("newEmail", newEmail, "currentPassword", password));
     }
 
+    /** @param password of the account whose email changes */
+    public static Map<String, Object> emailConfirmation(String token, String password) {
+        return new HashMap<>(Map.of("token", token, "password", password));
+    }
+
     public static Map<String, Object> invitation(String email) {
         return new HashMap<>(Map.of("email", email, "role", "MECHANIC"));
     }

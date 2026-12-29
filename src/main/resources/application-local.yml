@@ -26,6 +26,7 @@ app:
         secret: ${random.value}${random.value}
   mail:
     from: CarService <no-reply@carservice.test>
+    support: ajutor@carservice.test
     secure: false
   site:
     # Where npm start serves the web app.

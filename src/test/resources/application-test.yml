@@ -14,6 +14,7 @@ app:
     url: https://carservice.test
   mail:
     from: CarService <no-reply@carservice.test>
+    support: ajutor@carservice.test
     secure: false
     # Postman sends them when a test wants it.
     send-cron: "-"

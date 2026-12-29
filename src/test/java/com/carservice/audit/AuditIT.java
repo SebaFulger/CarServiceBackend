@@ -2,8 +2,8 @@ package com.carservice.audit;
 
 import static com.carservice.support.Bodies.colleagueChange;
 import static com.carservice.support.Bodies.customerChange;
+import static com.carservice.support.Bodies.emailConfirmation;
 import static com.carservice.support.Bodies.invitation;
-import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.newEmail;
 import static com.carservice.support.Bodies.ownChange;
 import static com.carservice.support.Bodies.ownerChange;
@@ -341,7 +341,7 @@ class AuditIT {
         api.delete("/job-templates/" + template).as(owner).send().expect(204);
         api.put("/users/me").as(colleague).json(ownChange(0)).send().expect(200);
         api.post("/auth/email-change/confirm")
-                .json(link(shops.askForNewEmail(colleague, newEmail())))
+                .json(emailConfirmation(shops.askForNewEmail(colleague, newEmail()), colleague.password()))
                 .send()
                 .expect(204);
         api.put("/users/me/password")

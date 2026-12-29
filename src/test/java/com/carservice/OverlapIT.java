@@ -285,7 +285,7 @@ class OverlapIT {
             case "a new email" -> {
                 String token = shops.askForNewEmail(owner, email);
                 yield () -> api.post("/auth/email-change/confirm")
-                        .json(Bodies.link(token))
+                        .json(Bodies.emailConfirmation(token, owner.password()))
                         .send();
             }
             case "an invitation" -> {

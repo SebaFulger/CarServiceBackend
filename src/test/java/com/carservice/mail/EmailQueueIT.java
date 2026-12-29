@@ -1,5 +1,6 @@
 package com.carservice.mail;
 
+import static com.carservice.support.Bodies.emailConfirmation;
 import static com.carservice.support.Bodies.invitation;
 import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.newEmail;
@@ -85,10 +86,11 @@ class EmailQueueIT {
         clock.advance(Duration.ofMinutes(10));
 
         String token = mailbox.nextToken(email);
+        UUID id = idOf(email);
 
         api.post("/auth/register/confirm").json(newShop(token)).send().expect(204);
         assertThat(mailbox.unopened(email)).isEmpty();
-        assertThat(log).contains(idOf(email) + " could not be sent: ").doesNotContain(email, token);
+        assertThat(log).contains(id + " could not be sent: ").doesNotContain(email, token);
     }
 
     @Test
@@ -223,12 +225,15 @@ class EmailQueueIT {
                     .send()
                     .expect(201);
         }
-        assertThat(rowsOf(owner.email())).isEqualTo(11);
+        assertThat(rowsOf(owner.email())).isEqualTo(10);
         jdbc.sql("UPDATE shops SET status = 'SUSPENDED' WHERE id = ?")
                 .param(owner.shopId())
                 .update();
 
-        api.post("/auth/email-change/confirm").json(link(change)).send().expect(204);
+        api.post("/auth/email-change/confirm")
+                .json(emailConfirmation(change, owner.password()))
+                .send()
+                .expect(204);
 
         assertThat(mailbox.unopened(owner.email()))
                 .extracting(MailServer.Mail::subject)
@@ -238,7 +243,7 @@ class EmailQueueIT {
     @Test
     void forgetsAnEmailADayAfterItWasSent() {
         String sent = newEmail();
-        shops.register(sent, TestShops.PASSWORD);
+        shops.askForShop(sent);
 
         clock.advance(Duration.ofHours(23));
         job.deleteClosed();

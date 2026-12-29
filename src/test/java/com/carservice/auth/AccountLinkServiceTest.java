@@ -3,7 +3,6 @@ package com.carservice.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -14,13 +13,10 @@ import static org.mockito.Mockito.when;
 import com.carservice.audit.AuditAction;
 import com.carservice.audit.AuditLog;
 import com.carservice.audit.AuditSubject;
-import com.carservice.common.Language;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.mail.EmailKind;
 import com.carservice.mail.EmailQueue;
-import com.carservice.shop.Shop;
-import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.Role;
 import com.carservice.tenancy.ShopToken;
 import com.carservice.tenancy.SignedInUser;
@@ -46,19 +42,11 @@ class AccountLinkServiceTest {
 
     private final AccountLinkRepository links = mock();
     private final UserRepository users = mock();
-    private final ShopRepository shops = mock();
     private final UserSessionRepository sessions = mock();
     private final EmailQueue emails = mock();
     private final AuditLog auditLog = mock();
     private final AccountLinkService service = new AccountLinkService(
-            links,
-            users,
-            shops,
-            sessions,
-            emails,
-            auditLog,
-            new EmailChangeProperties(10),
-            Clock.fixed(NOW, ZoneOffset.UTC));
+            links, users, sessions, emails, auditLog, new EmailChangeProperties(10), Clock.fixed(NOW, ZoneOffset.UTC));
 
     private final User user = new User("ana@nord.test", "Ana Pop", "old-hash", Role.MECHANIC);
 
@@ -66,8 +54,6 @@ class AccountLinkServiceTest {
     void storeUser() {
         ReflectionTestUtils.setField(user, "id", ME.userId());
         ReflectionTestUtils.setField(user, "shopId", ME.shopId());
-        when(shops.findAndLock(ME.shopId()))
-                .thenReturn(Optional.of(new Shop(ME.shopId(), "Atelier Nord", Language.RO)));
         when(users.findAndLock(ME.userId())).thenReturn(Optional.of(user));
         when(links.save(any())).thenAnswer(call -> {
             AccountLink saved = call.getArgument(0);
@@ -99,10 +85,11 @@ class AccountLinkServiceTest {
     void asksTheNewAddressAndChangesNothingYet() {
         assertThat(service.requestNewEmail(ME, "old-hash", "ana@sud.test")).isTrue();
 
-        var order = inOrder(shops, emails);
-        order.verify(shops).findAndLock(ME.shopId());
-        order.verify(emails).requireRoom(EmailKind.EMAIL_CHANGE, "ana@sud.test", ME.shopId(), 10);
-        order.verify(emails).add(eq(EmailKind.EMAIL_CHANGE), eq("ana@sud.test"), eq(ME.shopId()), any());
+        var order = inOrder(users, emails, links);
+        order.verify(users).findAndLock(ME.userId());
+        order.verify(emails).requireRoom(EmailKind.EMAIL_CHANGE, "ana@sud.test", ME.shopId(), ME.userId(), 10);
+        order.verify(links).deleteOfKind(ME.userId(), AccountLinkKind.CHANGE_EMAIL);
+        order.verify(emails).add(EmailKind.EMAIL_CHANGE, "ana@sud.test", ME.shopId(), ME.userId());
         assertThat(user.getEmail()).isEqualTo("ana@nord.test");
     }
 
@@ -110,7 +97,7 @@ class AccountLinkServiceTest {
     void leavesTheEarlierLinkAloneWhenThereAreTooManyRequests() {
         doThrow(ApiException.tryAgainAfter(ErrorCode.RATE_LIMITED, Duration.ofHours(3)))
                 .when(emails)
-                .requireRoom(EmailKind.EMAIL_CHANGE, "ana@sud.test", ME.shopId(), 10);
+                .requireRoom(EmailKind.EMAIL_CHANGE, "ana@sud.test", ME.shopId(), ME.userId(), 10);
 
         assertThatExceptionOfType(ApiException.class)
                 .isThrownBy(() -> service.requestNewEmail(ME, "old-hash", "ana@sud.test"));
@@ -128,13 +115,13 @@ class AccountLinkServiceTest {
     }
 
     @Test
-    void givesALinkOneHourFromTheMomentItIsSent() {
+    void givesALinkForTheNewestAddressAloneOneHourFromTheMomentItIsSent() {
         var link = new AccountLink(ME.userId(), AccountLinkKind.CHANGE_EMAIL, "ana@sud.test", NOW, NOW);
         ReflectionTestUtils.setField(link, "shopId", ME.shopId());
-        UUID id = UUID.randomUUID();
-        when(links.findAndLock(id)).thenReturn(Optional.of(link));
+        when(links.findAndLock(ME.userId(), AccountLinkKind.CHANGE_EMAIL)).thenReturn(Optional.of(link));
 
-        ShopToken token = service.giveToken(id).orElseThrow();
+        assertThat(service.createForNewEmail(ME.userId(), "ana@vest.test")).isEmpty();
+        ShopToken token = service.createForNewEmail(ME.userId(), "ana@sud.test").orElseThrow();
 
         assertThat(ReflectionTestUtils.getField(link, "tokenHash")).isEqualTo(token.hash());
         assertThat(ReflectionTestUtils.getField(link, "expiresAt")).isEqualTo(NOW.plus(Duration.ofHours(1)));
@@ -149,6 +136,7 @@ class AccountLinkServiceTest {
         assertThat(user.getPasswordHash()).isEqualTo("new-hash");
         verify(sessions).revokeAll(ME.userId(), NOW);
         verify(links).deleteAll(ME.userId());
+        verify(emails).forgetSentTo("ana@nord.test");
         verify(auditLog).record(ME.userId(), AuditAction.PASSWORD_CHANGED, AuditSubject.USER, ME.userId());
     }
 
@@ -156,12 +144,24 @@ class AccountLinkServiceTest {
     void tellsTheOldAddressAboutTheNewOne() {
         store(AccountLinkKind.CHANGE_EMAIL, "ana@sud.test");
 
-        service.changeEmail(HASH);
+        service.changeEmail(HASH, "old-hash");
 
         assertThat(user.getEmail()).isEqualTo("ana@sud.test");
         verify(emails).add(EmailKind.EMAIL_CHANGED, "ana@nord.test", ME.shopId(), ME.userId());
+        verify(emails).forgetSentTo("ana@nord.test");
+        verify(emails).forgetSentTo("ana@sud.test");
         verify(links).deleteAll(ME.userId());
         verify(sessions, never()).revokeAll(any(), any());
+    }
+
+    @Test
+    void refusesANewEmailIfThePasswordChangedAfterItWasChecked() {
+        store(AccountLinkKind.CHANGE_EMAIL, "ana@sud.test");
+
+        assertThat(service.requireEmailChange(HASH)).isEqualTo(ME.userId());
+        assertNotValid(() -> service.changeEmail(HASH, "older-hash"));
+
+        assertThat(user.getEmail()).isEqualTo("ana@nord.test");
     }
 
     /** It was there before the user was locked, and somebody else was faster. */
@@ -182,7 +182,7 @@ class AccountLinkServiceTest {
 
         assertNotValid(() -> service.requireReset(HASH));
         assertNotValid(() -> service.resetPassword(HASH, "new-hash"));
-        assertNotValid(() -> service.changeEmail("unknown"));
+        assertNotValid(() -> service.changeEmail("unknown", "old-hash"));
     }
 
     private void store(AccountLinkKind kind, String newEmail) {

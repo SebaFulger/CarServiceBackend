@@ -136,7 +136,7 @@ app:
     url: https://api.pwnedpasswords.com
     timeout: 2s
   mail:
-    # APP_MAIL_FROM and the address of the web app, APP_SITE_URL, come from the environment.
+    # APP_MAIL_FROM, APP_MAIL_SUPPORT and the address of the web app, APP_SITE_URL, come from the environment.
     # Asks for TLS and a password. Only for a mail server that catches everything on the same machine can it be off.
     secure: true
     per-hour-and-address: 3

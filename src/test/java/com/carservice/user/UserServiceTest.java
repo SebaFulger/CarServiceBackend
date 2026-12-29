@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import com.carservice.common.Language;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
+import com.carservice.mail.EmailQueue;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.Role;
@@ -38,9 +39,10 @@ class UserServiceTest {
     private final UserRepository users = mock();
     private final ShopRepository shops = mock();
     private final InvitationService invitations = mock();
+    private final EmailQueue emails = mock();
     private final List<Object> events = new ArrayList<>();
     private final UserService service =
-            new UserService(users, shops, invitations, mock(), events::add, Clock.fixed(NOW, ZoneOffset.UTC));
+            new UserService(users, shops, invitations, emails, mock(), events::add, Clock.fixed(NOW, ZoneOffset.UTC));
 
     private final User colleague = new User("vlad@nord.test", "Vlad Câmpean", "hash", Role.OWNER);
 

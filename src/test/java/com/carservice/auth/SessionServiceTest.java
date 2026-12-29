@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import com.carservice.common.Language;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
+import com.carservice.mail.EmailQueue;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
 import com.carservice.shop.ShopStatus;
@@ -51,6 +52,7 @@ class SessionServiceTest {
     private final AccountLinkRepository links = mock();
     private final UserRepository users = mock();
     private final ShopRepository shops = mock();
+    private final EmailQueue emails = mock();
     private final List<RefreshToken> issued = new ArrayList<>();
 
     private final SessionService service = new SessionService(
@@ -60,6 +62,7 @@ class SessionServiceTest {
             users,
             shops,
             accessTokens(),
+            emails,
             mock(),
             new SessionProperties(Duration.ofDays(14), Duration.ofDays(90), Duration.ofSeconds(30), true),
             Clock.fixed(NOW, ZoneOffset.UTC));
@@ -263,6 +266,7 @@ class SessionServiceTest {
         assertThat(service.replacePassword(me, HASH, "new")).isTrue();
         assertThat(user.getPasswordHash()).isEqualTo("new");
         verify(links).deleteAll(user.getId());
+        verify(emails).forgetSentTo("ana@nord.test");
     }
 
     private void assertReuseEndsTheSession() {

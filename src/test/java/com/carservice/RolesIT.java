@@ -4,6 +4,7 @@ import static com.carservice.support.Bodies.acceptance;
 import static com.carservice.support.Bodies.colleagueChange;
 import static com.carservice.support.Bodies.customerChange;
 import static com.carservice.support.Bodies.emailChange;
+import static com.carservice.support.Bodies.emailConfirmation;
 import static com.carservice.support.Bodies.invitation;
 import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.newCustomer;
@@ -68,6 +69,7 @@ class RolesIT {
             POST /auth/register/confirm   | 204 204 204 204
             POST /auth/password-reset     | 202 202 202 202
             POST /auth/password-reset/confirm | 204 204 204 204
+            POST /auth/email-change/lookup | 200 200 200 200
             POST /auth/email-change/confirm | 204 204 204 204
             POST /auth/invitations/lookup | 200 200 200 200
             POST /auth/invitations/accept | 204 204 204 204
@@ -228,8 +230,13 @@ class RolesIT {
                 api.post(pathOf(cell))
                         .json(passwordReset(
                                 shops.askForNewPassword(newColleague().email())));
-            case "POST /auth/email-change/confirm" ->
+            case "POST /auth/email-change/lookup" ->
                 api.post(pathOf(cell)).json(link(shops.askForNewEmail(newColleague(), newEmail())));
+            case "POST /auth/email-change/confirm" -> {
+                Session colleague = newColleague();
+                yield api.post(pathOf(cell))
+                        .json(emailConfirmation(shops.askForNewEmail(colleague, newEmail()), colleague.password()));
+            }
             case "POST /auth/invitations/lookup" -> api.post(pathOf(cell)).json(link(invite()));
             case "POST /auth/invitations/accept" -> api.post(pathOf(cell)).json(acceptance(invite()));
             case "PUT /users/me" -> api.put("/users/me").json(ownChange(versionOf(caller)));

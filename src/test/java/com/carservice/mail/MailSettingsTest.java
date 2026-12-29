@@ -20,6 +20,7 @@ class MailSettingsTest {
             "spring.mail.password=very-secret",
             "spring.mail.properties.mail.smtp.auth=true",
             "app.mail.from=CarService <no-reply@example.ro>",
+            "app.mail.support=ajutor@example.ro",
             "app.mail.per-hour-and-address=3",
             "app.site.url=https://example.ro");
 
@@ -34,6 +35,7 @@ class MailSettingsTest {
         "spring.mail.username, SPRING_MAIL_USERNAME and SPRING_MAIL_PASSWORD",
         "spring.mail.password, SPRING_MAIL_USERNAME and SPRING_MAIL_PASSWORD",
         "app.mail.from, APP_MAIL_FROM",
+        "app.mail.support, APP_MAIL_SUPPORT",
         "app.site.url, APP_SITE_URL"
     })
     void saysWhichOneIsMissing(String missing, String variables) {
@@ -54,6 +56,7 @@ class MailSettingsTest {
                         "spring.mail.host=localhost",
                         "spring.mail.properties.mail.smtp.auth=false",
                         "app.mail.from=no-reply@example.ro",
+                        "app.mail.support=ajutor@example.ro",
                         "app.mail.per-hour-and-address=3",
                         "app.site.url=http://localhost:8480"))
                 .run(context -> assertThat(context).hasNotFailed());

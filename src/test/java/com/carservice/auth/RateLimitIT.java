@@ -103,15 +103,17 @@ class RateLimitIT {
     }
 
     @Test
-    void limitsTheRequestsOfAShopForAnotherEmailInADay() {
+    void limitsTheRequestsOfAPersonForAnotherEmailInADay() {
         Session owner = shops.registerOwner();
+        Session colleague = shops.addColleague(owner, "READ_ONLY");
         shops.askForNewEmail(owner, Bodies.newEmail());
         shops.askForNewEmail(owner, Bodies.newEmail());
 
         ApiResponse refused = askForNewEmail(owner).expectError(429, "RATE_LIMITED");
 
         assertThat(Integer.parseInt(refused.header("Retry-After"))).isBetween(86_300, 86_400);
-        askForNewEmail(shops.registerOwner()).expect(202);
+        // A colleague must not be able to stop everyone else.
+        askForNewEmail(colleague).expect(202);
     }
 
     @Test

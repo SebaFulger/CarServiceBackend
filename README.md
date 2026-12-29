@@ -101,6 +101,7 @@ Without the `local` profile, these have no default and come from the environment
 | `APP_JWT_KEYS_0_SECRET` | At least 256 random bits in Base64: `openssl rand -base64 32` |
 | `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | The mail server. It has to offer STARTTLS, usually on port 587 |
 | `APP_MAIL_FROM` | The sender, such as `CarService <no-reply@example.ro>` |
+| `APP_MAIL_SUPPORT` | Whom people write to who cannot get back into their account by themselves, such as `ajutor@example.ro`. Named in the email about a changed address. Somebody has to read it, and `docs/runbook.md` says what to do then |
 | `APP_SITE_URL` | The address of the web app, such as `https://example.ro`, without a slash at the end. Every link in an email starts with it |
 
 Two more decide about files. Without them the API starts, and refuses uploads with 503:
@@ -131,11 +132,11 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.breached-passwords.enabled` | `true` | Refuses passwords from known leaks. Sends five characters of a hash to `app.breached-passwords.url` |
 | `app.breached-passwords.timeout` | `2s` | After this, the password is accepted without the check |
 | `app.mail.secure` | `true` | Asks the mail server for TLS and signs in. Only for one that catches everything, such as Mailpit, can it be `false`. Off in `local` |
-| `app.mail.per-hour-and-address` | `3` | Emails of one kind to one address. More registrations and password resets are dropped without a word, a shop that asks for more invitations or new addresses is refused, and notices have no limit |
+| `app.mail.per-hour-and-address` | `3` | Emails of one kind to one address. More registrations and password resets are dropped without a word, a shop that asks for more invitations, or a person who asks for more new addresses, is refused, and notices have no limit. Counting starts anew once the links that were sent no longer work |
 | `app.mail.send-cron` | `*/2 * * * * *` | When waiting emails are sent, ten at a time. One that fails is tried again after 5 minutes, then after twice as long each time, for a day |
 | `app.mail.cleanup-cron` | `0 10 * * * *` | When emails sent more than a day ago are deleted from the queue |
 | `app.invitations.per-day` | `20` | Per shop |
-| `app.email-changes.per-day` | `10` | Requests for another email address, per shop |
+| `app.email-changes.per-day` | `10` | Requests for another email address, per person |
 | `app.request.max-body-size` | `64KB` | Larger requests are refused |
 | `app.request.max-file-size` | `10MB` | The same for files, under `/uploads/`. nginx has both limits too |
 | `app.attachments.per-shop` | `5GB` | All files of a shop together, without deleted ones |

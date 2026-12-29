@@ -9,6 +9,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -17,6 +18,7 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -79,17 +81,18 @@ public class EmailQueue {
     }
 
     /**
-     * For what a shop asks for. Refuses it before anything has changed, so that the email from before keeps its link. A
-     * shop counts only its own requests, so the refusal tells nothing about others. The caller has locked the shop, or
-     * two requests at once would each be the last one.
+     * For what a shop or a person asks for. Refuses it before anything has changed, so that the email from before keeps its
+     * link. Everyone counts only their own requests, so the refusal tells nothing about others. The caller has locked the
+     * shop or the person, or two requests at once would each be the last one.
      *
-     * @param perDay how many of the kind a shop may ask for
+     * @param person whose id is the reference of the email, or null if the whole shop is counted
+     * @param perDay how many of the kind they may ask for
      * @throws ApiException with RATE_LIMITED and the time to wait
      */
-    public void requireRoom(EmailKind kind, String recipient, UUID shopId, int perDay) {
+    public void requireRoom(EmailKind kind, String recipient, UUID shopId, @Nullable UUID person, int perDay) {
         Stream.of(
-                        wait(kind, shopId, null, perDay, DAY),
-                        wait(kind, shopId, recipient, settings.perHourAndAddress(), HOUR))
+                        wait(kind, shopId, person, null, perDay, DAY),
+                        wait(kind, shopId, person, recipient, settings.perHourAndAddress(), HOUR))
                 .flatMap(Optional::stream)
                 .max(Comparator.naturalOrder())
                 .ifPresent(wait -> {
@@ -99,21 +102,45 @@ public class EmailQueue {
 
     /** @param recipient null for all of them */
     private Optional<Duration> wait(
-            EmailKind kind, UUID shopId, @Nullable String recipient, int limit, Duration period) {
+            EmailKind kind,
+            UUID shopId,
+            @Nullable UUID person,
+            @Nullable String recipient,
+            int limit,
+            Duration period) {
         Instant now = clock.instant();
         return jdbc.sql("""
                         SELECT created_at FROM outgoing_emails
                          WHERE shop_id = :shopId AND kind = :kind AND created_at > :start
+                           AND reference = coalesce(:person, reference)
                            AND recipient = coalesce(:recipient, recipient)
                          ORDER BY created_at DESC LIMIT 1 OFFSET :others""")
                 .param("shopId", shopId)
                 .param("kind", kind.name())
                 .param("start", SqlTime.utc(now.minus(period)))
+                .param("person", person)
                 .param("recipient", recipient)
                 .param("others", limit - 1)
                 .query(OffsetDateTime.class)
                 .optional()
                 .map(asked -> Duration.between(now, asked.toInstant().plus(period)));
+    }
+
+    /**
+     * Part of a change after which the links that were sent to an address no longer work: it gets an account or loses it,
+     * or the links of its account are used up. An email may only be dropped while there is another with a link that works,
+     * so counting starts anew. Only whoever owns the account can cause that.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void forgetSentTo(String address) {
+        List<String> kinds = Arrays.stream(EmailKind.values())
+                .filter(kind -> kind.limit() == Limit.BY_ADDRESS)
+                .map(EmailKind::name)
+                .toList();
+        jdbc.sql("DELETE FROM outgoing_emails WHERE recipient = :address AND kind IN (:kinds) AND sent_at IS NOT NULL")
+                .param("address", address)
+                .param("kinds", kinds)
+                .update();
     }
 
     /**

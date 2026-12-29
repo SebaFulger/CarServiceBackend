@@ -8,7 +8,7 @@ package com.carservice.mail;
 public enum EmailKind {
     REGISTRATION(Limit.BY_ADDRESS),
     PASSWORD_RESET(Limit.BY_ADDRESS),
-    EMAIL_CHANGE(Limit.BY_SHOP_AND_ADDRESS),
+    EMAIL_CHANGE(Limit.BY_PERSON_AND_ADDRESS),
     EMAIL_CHANGED(Limit.NONE),
     INVITATION(Limit.BY_SHOP_AND_ADDRESS);
 
@@ -31,6 +31,9 @@ public enum EmailKind {
 
         /** A shop asks, and is refused by {@link EmailQueue#requireRoom} before anything changes. */
         BY_SHOP_AND_ADDRESS,
+
+        /** The same for a person. Counted for the shop, one colleague could stop all others. */
+        BY_PERSON_AND_ADDRESS,
 
         /** A notice of something that has happened. Whoever it warns has to get it, whatever else they were sent. */
         NONE

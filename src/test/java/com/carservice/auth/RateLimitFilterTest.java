@@ -89,7 +89,7 @@ class RateLimitFilterTest {
         assertAllowed(2, CONFIRM, "10.0.0.1");
         assertAllowed(1, "/api/v1/auth/register/lookup", "10.0.0.1");
         assertAllowed(2, "/api/v1/auth/invitations/lookup", "10.0.0.1");
-        assertAllowed(1, "/api/v1/auth/password-reset/confirm", "10.0.0.1");
+        assertAllowed(1, "/api/v1/auth/email-change/lookup", "10.0.0.1");
 
         assertRefused("/api/v1/auth/invitations/accept", "10.0.0.1");
         assertRefused("/api/v1/auth/email-change/confirm", "10.0.0.1");

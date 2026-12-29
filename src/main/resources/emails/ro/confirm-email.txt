@@ -1,13 +1,13 @@
-Confirmă noua adresă pentru CarService
+Schimbă emailul unui cont CarService pe care îl ai deja
 
 Bună,
 
-Cineva vrea să folosească această adresă de email pentru contul său CarService. Dacă ești tu, confirmă aici:
+Cineva vrea ca un cont CarService din service-ul „{shop}” să folosească de acum această adresă de email. Este un cont care există deja. Dacă este al tău, confirmă aici:
 
 {site}/confirm-email#{token}
 
-După confirmare intri în cont cu această adresă. Linkul merge o oră, o singură dată.
+Pagina îți cere parola acelui cont. După confirmare intri în cont cu această adresă. Linkul merge o oră, o singură dată.
 
-Dacă nu ești tu, nu face nimic.
+Nu îți creezi un cont aici. Dacă nu lucrezi în acest service, nu face nimic.
 
 CarService

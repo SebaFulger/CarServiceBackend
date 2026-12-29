@@ -72,7 +72,10 @@ class LeavingIT {
         Session owner = shops.registerOwner();
         Session colleague = shops.addColleague(owner, "MECHANIC");
         String link = shops.askForNewEmail(colleague, Bodies.newEmail());
-        api.post("/auth/email-change/confirm").json(Bodies.link(link)).send().expect(204);
+        api.post("/auth/email-change/confirm")
+                .json(Bodies.emailConfirmation(link, colleague.password()))
+                .send()
+                .expect(204);
 
         remove(owner, colleague);
 

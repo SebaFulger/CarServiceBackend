@@ -458,6 +458,7 @@ class ValidationIT {
     private Map<String, Request> requestsOf(Session caller, String newcomer) {
         Session forgetful = shops.addColleague(caller, "MECHANIC");
         Session moving = shops.addColleague(caller, "MECHANIC");
+        String newAddress = shops.askForNewEmail(moving, newEmail());
         String invitation = shops.invite(caller, newEmail(), "MECHANIC");
         UUID colleague = shops.addColleague(caller, "MECHANIC").userId();
         UUID customer = shops.addCustomer(caller, "Ana Pop");
@@ -487,8 +488,12 @@ class ValidationIT {
                         Bodies.passwordReset(shops.askForNewPassword(forgetful.email())),
                         204));
         valid.put(
+                "POST /auth/email-change/lookup",
+                new Request("/auth/email-change/lookup", Bodies.link(newAddress), 200));
+        valid.put(
                 "POST /auth/email-change/confirm",
-                new Request("/auth/email-change/confirm", Bodies.link(shops.askForNewEmail(moving, newEmail())), 204));
+                new Request(
+                        "/auth/email-change/confirm", Bodies.emailConfirmation(newAddress, moving.password()), 204));
         valid.put(
                 "POST /auth/invitations/lookup", new Request("/auth/invitations/lookup", Bodies.link(invitation), 200));
         valid.put(

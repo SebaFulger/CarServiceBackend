@@ -7,7 +7,6 @@ import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.mail.EmailKind;
 import com.carservice.mail.EmailQueue;
-import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.ShopToken;
 import com.carservice.tenancy.SignedInUser;
 import com.carservice.user.User;
@@ -37,7 +36,6 @@ class AccountLinkService {
 
     private final AccountLinkRepository links;
     private final UserRepository users;
-    private final ShopRepository shops;
     private final UserSessionRepository sessions;
     private final EmailQueue emails;
     private final AuditLog auditLog;
@@ -47,7 +45,6 @@ class AccountLinkService {
     AccountLinkService(
             AccountLinkRepository links,
             UserRepository users,
-            ShopRepository shops,
             UserSessionRepository sessions,
             EmailQueue emails,
             AuditLog auditLog,
@@ -55,7 +52,6 @@ class AccountLinkService {
             Clock clock) {
         this.links = links;
         this.users = users;
-        this.shops = shops;
         this.sessions = sessions;
         this.emails = emails;
         this.auditLog = auditLog;
@@ -74,38 +70,45 @@ class AccountLinkService {
     }
 
     /**
-     * Notes the address that somebody wants to have, and that it has to be asked. Requests of one shop take turns, or
+     * Notes the address that somebody wants to have, and that it has to be asked. Requests of one person take turns, or
      * two at once would each be the last one of the day.
      *
      * @return false if the checked password is no longer the current one
      */
     @Transactional
     boolean requestNewEmail(SignedInUser me, String provenHash, String newEmail) {
-        shops.findAndLock(me.shopId()).orElseThrow();
-        emails.requireRoom(EmailKind.EMAIL_CHANGE, newEmail, me.shopId(), limits.perDay());
         Optional<User> user = users.findAndLock(me.userId())
                 .filter(found -> found.getPasswordHash().equals(provenHash));
         user.ifPresent(found -> {
-            AccountLink link = replace(me.userId(), AccountLinkKind.CHANGE_EMAIL, newEmail);
-            emails.add(EmailKind.EMAIL_CHANGE, newEmail, me.shopId(), link.getId());
+            emails.requireRoom(EmailKind.EMAIL_CHANGE, newEmail, me.shopId(), me.userId(), limits.perDay());
+            replace(me.userId(), AccountLinkKind.CHANGE_EMAIL, newEmail);
+            emails.add(EmailKind.EMAIL_CHANGE, newEmail, me.shopId(), me.userId());
         });
         return user.isPresent();
     }
 
-    /** @return the token for the email, or empty if the link has been used or replaced in the meantime */
+    /** @return the token for the email, or empty if the user has used the link, or has asked for another address since */
     @Transactional
-    Optional<ShopToken> giveToken(UUID linkId) {
-        return links.findAndLock(linkId).map(link -> {
-            ShopToken token = ShopToken.generate(link.getShopId());
-            link.giveToken(token.hash(), expiry());
-            return token;
-        });
+    Optional<ShopToken> createForNewEmail(UUID userId, String newEmail) {
+        return links.findAndLock(userId, AccountLinkKind.CHANGE_EMAIL)
+                .filter(link -> newEmail.equals(link.getNewEmail()))
+                .map(link -> {
+                    ShopToken token = ShopToken.generate(link.getShopId());
+                    link.giveToken(token.hash(), expiry());
+                    return token;
+                });
     }
 
     /** Before the new password is hashed, which is slow. Whether the link still works then is checked again. */
     @Transactional(readOnly = true)
     void requireReset(String tokenHash) {
         findUserId(tokenHash, AccountLinkKind.RESET_PASSWORD);
+    }
+
+    /** @return whose email it would change */
+    @Transactional(readOnly = true)
+    UUID requireEmailChange(String tokenHash) {
+        return findUserId(tokenHash, AccountLinkKind.CHANGE_EMAIL);
     }
 
     /** @return the email of the user, who has to sign in again everywhere */
@@ -115,16 +118,22 @@ class AccountLinkService {
         useUp(user, tokenHash);
         user.changePassword(newPasswordHash);
         sessions.revokeAll(user.getId(), clock.instant());
+        emails.forgetSentTo(user.getEmail());
         auditLog.record(user.getId(), AuditAction.PASSWORD_CHANGED, AuditSubject.USER, user.getId());
         return user.getEmail();
     }
 
     @Transactional
-    void changeEmail(String tokenHash) {
+    void changeEmail(String tokenHash, String provenHash) {
         User user = lockUserOf(tokenHash, AccountLinkKind.CHANGE_EMAIL);
+        if (!user.getPasswordHash().equals(provenHash)) {
+            throw notValid();
+        }
         UserProfile before = user.profile();
         user.changeEmail(useUp(user, tokenHash).getNewEmail());
         users.saveAndFlush(user);
+        emails.forgetSentTo(before.email());
+        emails.forgetSentTo(user.getEmail());
         emails.add(EmailKind.EMAIL_CHANGED, before.email(), user.getShopId(), user.getId());
         auditLog.recordChange(
                 user.getId(), AuditAction.EMAIL_CHANGED, AuditSubject.USER, user.getId(), before, user.profile());

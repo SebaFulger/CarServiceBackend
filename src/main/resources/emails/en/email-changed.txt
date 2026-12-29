@@ -4,6 +4,14 @@ Hello,
 
 Your CarService account now has another email address. You can no longer sign in with this one.
 
-If you did not change it, tell the owner of the shop right away. They can stop the account.
+If you changed it, there is nothing to do. If you did not, someone knows your password. Do this right away, in this order:
+
+1. Are you still signed in on a phone or a computer? Change the password now, on the page "Account". That signs out everyone else. Then set the old address again.
+
+2. Are you signed out? Ask another owner of the shop to deactivate your account, on the page "Team".
+
+3. Are you the only owner? Write to us at {support}, from this very email address.
+
+4. If you use the same password anywhere else, change it there too.
 
 CarService
