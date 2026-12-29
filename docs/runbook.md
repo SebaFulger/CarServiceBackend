@@ -167,6 +167,9 @@ docker start carservice-api-1
 To go back to an older release at the same time, run its `deploy.sh` instead of the last line. If the database is gone
 altogether, or on a new server, deploy first, which makes an empty one, and then restore the same way.
 
+After a restore the extension `unaccent` belongs to `postgres` and no longer to `carservice`. The API does not notice.
+Migrations never alter or drop an extension; if that is ever needed, do it by hand as `postgres`.
+
 ## Replace a secret
 
 Change the file, then deploy the release that is running once more. Only what uses the value starts again.
