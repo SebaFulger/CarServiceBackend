@@ -34,6 +34,7 @@ Nothing of this can be in the repository. The steps are in the two sections afte
 | A personal access token (classic) with only `read:packages` | `docker login` on each server |
 | Passwords and a signing key | `.env` and `api.env` on each server |
 | An account with an email provider in the EU, see [Email](#email) | `SPRING_MAIL_...`, `APP_MAIL_FROM` in `api.env` |
+| A mailbox that someone reads every day, see [An owner has lost the account](#an-owner-has-lost-the-account) | `APP_MAIL_SUPPORT` in `api.env` |
 | For photos and documents, storage in the EU, see [Files](#files) | `APP_STORAGE_...`, `APP_SCANNER` in `api.env`, `WEB_FILES_ORIGIN` in `.env` |
 | If wanted, two Sentry projects | `API_SENTRY_DSN`, `WEB_SENTRY_DSN` in `.env` |
 
@@ -341,6 +342,77 @@ Once the mail server works again, this sends at once what waits:
 docker exec carservice-db-1 psql -U postgres carservice \
   -c "UPDATE outgoing_emails SET due_at = now() WHERE sent_at IS NULL"
 ```
+
+## An owner has lost the account
+
+When the address of an account changes, the old address gets an email. It names `APP_MAIL_SUPPORT` for owners who did not do
+that themselves and have no other owner to ask. Someone may be sitting in the account at that moment, so do this the same day.
+Whoever writes may also be the thief: **every step below has to fit, otherwise stop.**
+
+Open the database once and stay in it. `<...>` stands for what you have to fill in:
+
+```bash
+docker exec -it carservice-db-1 psql -U postgres carservice
+```
+
+**1. Is it really the owner?** The email has to come **from the old address**, and its headers have to say `pass` for
+`dkim` or `spf`. A name or a phone number proves nothing. For a day the notice itself is still there, and `user_id` is the
+account:
+
+```sql
+SELECT recipient, reference AS user_id, sent_at FROM outgoing_emails
+ WHERE kind = 'EMAIL_CHANGED' AND recipient = lower('<old address>');
+```
+
+After that day, look in a backup from before the change. They stay for 30 days. The first column is the id of the account:
+
+```bash
+docker exec -i carservice-db-1 pg_restore --data-only --table users --file - \
+  < /opt/carservice/backups/<file>.dump | grep -iF '<old address>' | cut -f 1-4
+```
+
+If neither knows the address, do not go on.
+
+**2. Stop everything in the shop,** so that nobody changes more. All sessions stop working at once:
+
+```sql
+SELECT s.id AS shop_id, s.name, u.email AS address_now, u.role FROM users u JOIN shops s ON s.id = u.shop_id
+ WHERE u.id = '<user_id>';
+UPDATE shops SET status = 'SUSPENDED', version = version + 1, updated_at = now() WHERE id = '<shop_id>';
+```
+
+**3. Give the account back.** Type the whole block. Without `COMMIT` nothing has happened, and `ROLLBACK` undoes it. If
+the old address belongs to another account by now, the first line fails: roll back and stop.
+
+```sql
+BEGIN;
+UPDATE users SET email = lower('<old address>'), version = version + 1, updated_at = now() WHERE id = '<user_id>';
+UPDATE user_sessions SET revoked_at = now() WHERE user_id = '<user_id>' AND revoked_at IS NULL;
+DELETE FROM account_links WHERE user_id = '<user_id>';
+DELETE FROM invitations WHERE invited_by = '<user_id>';
+COMMIT;
+```
+
+Then look at the team. An owner who came after the change can be the thief's second account. Ask about each of them, and
+deactivate those that nobody knows:
+
+```sql
+SELECT id, email, full_name, role, active, created_at FROM users
+ WHERE shop_id = '<shop_id>' AND deleted_at IS NULL ORDER BY created_at DESC;
+UPDATE users SET active = false, version = version + 1, updated_at = now() WHERE id = '<id>';
+UPDATE user_sessions SET revoked_at = now() WHERE user_id = '<id>' AND revoked_at IS NULL;
+DELETE FROM invitations WHERE invited_by = '<id>';
+```
+
+**4. Open the shop again,** and tell the owner to choose a new password with "Ai uitat parola?" on the sign-in page. Nobody
+knows it until then, and the old one may be known to the thief, so they should do it at once:
+
+```sql
+UPDATE shops SET status = 'ACTIVE', version = version + 1, updated_at = now() WHERE id = '<shop_id>';
+```
+
+Write down who asked, when, what proved it and what you changed. It is in no log: the one of the shop only has what people do
+in the app.
 
 ## Files
 
