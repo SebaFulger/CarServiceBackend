@@ -18,7 +18,7 @@ import org.jspecify.annotations.Nullable;
 @Entity
 @Table(name = "service_records")
 @SoftDelete(strategy = SoftDeleteType.TIMESTAMP, columnName = "deleted_at")
-class ServiceRecord extends BusinessEntity {
+public class ServiceRecord extends BusinessEntity {
 
     @Column(updatable = false)
     private UUID vehicleId;

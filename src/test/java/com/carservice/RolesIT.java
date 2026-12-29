@@ -111,6 +111,7 @@ class RolesIT {
             GET /job-templates/{id}       | 200 200 200 401
             PUT /job-templates/{id}       | 200 403 403 401
             DELETE /job-templates/{id}    | 204 403 403 401
+            GET /search                   | 200 200 200 401
             GET /audit-log                | 200 403 403 401
             """;
 
@@ -259,6 +260,7 @@ class RolesIT {
                 api.put("/service-records/" + addWork())
                         .json(workChange(team.owner().userId(), 0));
             case "DELETE /service-records/{id}" -> api.delete("/service-records/" + addWork());
+            case "GET /search" -> api.get("/search?q=dacia");
             case "POST /job-templates" -> api.post("/job-templates").json(newTemplate());
             case "GET /job-templates/{id}" -> api.get("/job-templates/" + addTemplate());
             case "PUT /job-templates/{id}" ->

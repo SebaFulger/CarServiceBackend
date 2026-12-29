@@ -264,6 +264,9 @@ class TenantIsolationIT {
                         "JOB_TEMPLATE_NOT_FOUND",
                         their -> api.delete("/job-templates/" + their.template())),
                 new Borrowing(
+                        "GET /search", null, "nothing found", their -> api.get("/search?q=" + their.customerName())),
+                new Borrowing("GET /search", null, "nothing found", their -> api.get("/search?q=" + their.plate())),
+                new Borrowing(
                         "GET /audit-log",
                         "subjectId",
                         "empty page",
@@ -428,6 +431,9 @@ class TenantIsolationIT {
             case "nothing" -> answer.expect(204);
             case "empty page" ->
                 assertThat(answer.expect(200).text()).as(answer.request()).contains("\"items\":[]", "\"totalItems\":0");
+            case "nothing found" ->
+                assertThat(answer.expect(200).text())
+                        .isEqualTo("{\"customers\":[],\"vehicles\":[],\"serviceRecords\":[]}");
             case "SESSION_ENDED" -> answer.expectError(401, "SESSION_ENDED");
             default -> answer.expectError(404, borrowing.answer());
         }
@@ -487,6 +493,7 @@ class TenantIsolationIT {
                         "POST /job-templates",
                         201,
                         me -> api.post("/job-templates").json(with(newTemplate(), "name", nameOfTheirTemplate()))),
+                new Own("GET /search", 200, me -> api.get("/search?q=distributia")),
                 new Own("GET /audit-log", 200, me -> api.get("/audit-log?action=SIGNED_IN")));
     }
 

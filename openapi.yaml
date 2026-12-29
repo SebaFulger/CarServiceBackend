@@ -49,6 +49,8 @@ tags:
     description: Work done on vehicles
   - name: job-templates
     description: Common jobs that fill in a new service record
+  - name: search
+    description: Search as you type over the whole shop
   - name: audit-log
     description: Who did what, and when
 
@@ -1068,6 +1070,28 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         default: { $ref: "#/components/responses/Error" }
 
+  /search:
+    get:
+      tags: [search]
+      operationId: search
+      summary: Find customers, vehicles and jobs as you type
+      description: |
+        Roles: any. At most five of each. Every word has to match, with the same rules as the vehicle search. Customers
+        by name, phone and email, without the archived ones; vehicles as in their list; jobs by description, newest
+        first.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 2, maxLength: 100 }
+      responses:
+        "200":
+          description: What was found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchResults" }
+        default: { $ref: "#/components/responses/Error" }
+
   /audit-log:
     get:
       tags: [audit-log]
@@ -1941,6 +1965,39 @@ components:
           maxItems: 50
           items: { $ref: "#/components/schemas/JobTemplateLine" }
         version: { type: integer, format: int32 }
+
+    SearchResults:
+      type: object
+      required: [customers, vehicles, serviceRecords]
+      properties:
+        customers:
+          type: array
+          items: { $ref: "#/components/schemas/CustomerSummary" }
+        vehicles:
+          type: array
+          items: { $ref: "#/components/schemas/FoundVehicle" }
+        serviceRecords:
+          type: array
+          items: { $ref: "#/components/schemas/FoundServiceRecord" }
+
+    FoundVehicle:
+      type: object
+      required: [id, licensePlate, brand, model]
+      properties:
+        id: { type: string, format: uuid }
+        licensePlate: { type: string }
+        brand: { type: string }
+        model: { type: string }
+        customerName: { type: string }
+
+    FoundServiceRecord:
+      type: object
+      required: [id, vehicle, serviceDate, description]
+      properties:
+        id: { type: string, format: uuid }
+        vehicle: { $ref: "#/components/schemas/VehicleSummary" }
+        serviceDate: { type: string, format: date }
+        description: { type: string }
 
     AuditAction:
       type: string
