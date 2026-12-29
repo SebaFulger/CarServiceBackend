@@ -47,6 +47,13 @@ finish() {
 trap finish EXIT
 
 compose config --quiet
+# A release can need a setting that the one before did not know. Found out here, the site stays up.
+sed -n 's/^\([A-Z0-9_]*\)=.*/\1/p' api.env.example | while read -r name; do
+  if ! grep -q "^$name=." "$home/api.env"; then
+    echo "$name is not set in $home/api.env. What it is stands in $PWD/api.env.example." >&2
+    exit 1
+  fi
+done
 domain=$(setting SITE_DOMAIN)
 images=$(setting IMAGES)
 directory=$(setting ACME_DIRECTORY)

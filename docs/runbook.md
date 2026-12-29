@@ -32,9 +32,11 @@ Nothing of this can be in the repository. The steps are in the two sections afte
 | The addresses and host keys of the servers | Variables `STAGING_HOST`, `STAGING_KNOWN_HOSTS`, `PRODUCTION_HOST`, `PRODUCTION_KNOWN_HOSTS` in the API's repository |
 | A personal access token (classic) with only `read:packages` | `docker login` on each server |
 | Passwords and a signing key | `.env` and `api.env` on each server |
+| An account with an email provider in the EU, see [Email](#email) | `SPRING_MAIL_...`, `APP_MAIL_FROM` in `api.env` |
 | If wanted, two Sentry projects | `API_SENTRY_DSN`, `WEB_SENTRY_DSN` in `.env` |
 
-Without `STAGING_HOST`, a release is published and a notice says that it was not deployed.
+Without `STAGING_HOST`, a release is published and a notice says that it was not deployed. Without a mail server nothing
+can be deployed.
 
 **The owner's GitHub account needs a second factor.** Whoever can write to the API's repository can deploy to production
 and read the SSH keys.
@@ -138,8 +140,9 @@ revision=$(ci/release-revision.sh ghcr.io/<owner> r42-1) &&
 
 A deploy downloads the images, saves the database, replaces the API and then nginx, and asks the site for a page and for
 an answer of the API. While the API starts again, requests get a 502: 8 seconds in the test. PostgreSQL keeps running,
-unless the release brings a newer one. If the download fails, nothing has changed. After any other failure it stops,
-shows the last lines of the logs and prints the command that goes back. Running it again is always safe.
+unless the release brings a newer one. If the download fails, or the release needs a setting that `api.env` does not
+have, nothing has changed. After any other failure it stops, shows the last lines of the logs and prints the command that
+goes back. Running it again is always safe.
 
 ## Go back to an earlier release
 
@@ -232,6 +235,7 @@ Change the file, then deploy the release that is running once more. Only what us
 | `DB_PASSWORD` | Tell PostgreSQL first: `docker exec -it carservice-db-1 psql -U postgres -c '\password carservice'`. Deploy right after, because the API cannot open new connections until then. PostgreSQL starts again too |
 | `POSTGRES_PASSWORD` | The same with `\password postgres` |
 | `GRAFANA_PASSWORD` | Nothing |
+| `SPRING_MAIL_PASSWORD` | Make a second password at the provider. Remove the old one after the deploy. An email that could not be sent is tried again for a day |
 | Deploy keys, SSH keys | Make the new one as above, replace the secret, then remove the old public half |
 
 ## Certificates
@@ -257,6 +261,40 @@ docker volume rm carservice_certificates
 /opt/carservice/releases/<tag>/deploy.sh <tag>
 ```
 
+## Email
+
+Registering, inviting a colleague, a forgotten password and a new address all need an email with a link. A release does
+not start without the settings of a mail server. **Not tried yet with a real provider.**
+
+1. Make an account with a provider in the EU that sends single emails, not newsletters, and sign its contract for
+   processing personal data. Switch off its tracking of opened emails and clicked links: it would replace our links with
+   its own, and the provider would see each token.
+2. Add the DNS records that it names for your domain. Without them the emails end up as spam:
+
+   | Record | What it says |
+   |---|---|
+   | SPF, a TXT record of the domain | Who may send for it |
+   | DKIM, usually a CNAME or TXT record under `_domainkey` | The key that signs the emails |
+   | DMARC, a TXT record of `_dmarc` | What to do with others. Begin with `v=DMARC1; p=none; rua=mailto:<you>` |
+
+3. Put its address, user name and password in `api.env`, and a sender at that domain in `APP_MAIL_FROM`. The port is 587.
+   The API insists on STARTTLS and a password, so port 465 and a server without TLS do not work.
+4. Deploy, register a shop with an address of your own, and look at the headers of the email: `spf`, `dkim` and `dmarc`
+   have to say `pass`.
+
+If emails do not arrive, look at the log of the API and at what waits. This shows no address:
+
+```bash
+docker exec carservice-db-1 psql -U postgres carservice \
+  -c "SELECT id, kind, attempts, created_at, due_at, sent_at FROM outgoing_emails ORDER BY created_at DESC LIMIT 20"
+```
+
+| What you see | What it means |
+|---|---|
+| `attempts` grows, `sent_at` is empty | The mail server refuses or does not answer. The API tries again for a day, so nothing is lost while you repair it |
+| `sent_at` has a time | The mail server has taken it. Look in the account of the provider |
+| No row | More than three emails to one address within an hour, or a reset for an address without an account |
+
 ## When it is down or slow
 
 Start with these three:
@@ -276,6 +314,7 @@ df -h /
 | 429 | One address sent too much. Many people behind one address share its limits. The log of nginx has the status |
 | 500 | The log of the API has the cause, under the id of the request. All requests, after 5 seconds: the database is gone |
 | Everything is slow | Grafana: which route, whether requests wait for a database connection, whether the memory is full |
+| No email arrives | [Email](#email) |
 
 To count the connections of each address, now:
 
@@ -324,7 +363,8 @@ Each container keeps five files of 10 MB, then the oldest goes. **A deploy remov
 replaces,** so save what you still need: `docker logs carservice-api-1 > api.log 2>&1`. Metrics stay for 15 days.
 
 The API and nginx write one JSON object per line. nginx adds a few plain lines when it starts and while the API is gone.
-Logs have no names, plates, emails or full addresses. A backup has all of them: treat it like the database.
+Logs have no names, plates, emails, tokens of links or full addresses. A backup has the names, plates and emails: treat it
+like the database.
 
 ## Keep it current
 

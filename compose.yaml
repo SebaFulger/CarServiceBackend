@@ -42,6 +42,13 @@ services:
       # Spring makes a new key at each start. The web app refreshes its session and carries on.
       APP_JWT_KEYS_0_ID: local
       APP_JWT_KEYS_0_SECRET: "$${random.value}$${random.value}"
+      # Every link in an email starts with this.
+      APP_SITE_URL: http://localhost:${WEB_PORT:-8480}
+      SPRING_MAIL_HOST: mail
+      SPRING_MAIL_PORT: "1025"
+      # It takes everything, without TLS and without a password.
+      APP_MAIL_SECURE: "false"
+      APP_MAIL_FROM: CarService <no-reply@carservice.test>
     volumes: ["./src/main/resources/db/demo:/demo:ro"]
     read_only: true
     tmpfs: [/tmp]
@@ -93,7 +100,7 @@ services:
     mem_limit: 256m
     logging: *logs
 
-  # Catches every email instead of sending it. Nothing uses it before Phase 3.
+  # Catches every email instead of sending it.
   mail:
     image: axllent/mailpit:v1.35.1
     networks: [services]
