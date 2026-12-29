@@ -62,7 +62,8 @@ services:
       APP_SCANNER: none
     volumes: ["./src/main/resources/db/demo:/demo:ro"]
     read_only: true
-    tmpfs: [/tmp]
+    # Uploads wait here, in memory: twelve of 10 MB, the most that nginx lets through.
+    tmpfs: ["/tmp:size=160m"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 1g

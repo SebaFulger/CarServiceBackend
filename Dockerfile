@@ -23,5 +23,6 @@ ENV LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash
 EXPOSE 8080 8081
 HEALTHCHECK --interval=10s --timeout=3s --start-period=120s --start-interval=2s \
     CMD wget -q -O /dev/null http://127.0.0.1:8081/actuator/health/readiness
-# The rest of the memory is for threads, classes and buffers. Without memory it stops, and Docker starts it again.
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=60", "-XX:+ExitOnOutOfMemoryError", "-jar", "carservice-api.jar"]
+# The rest of the memory is for threads, classes, buffers and the uploads in /tmp. With 60 percent, twelve uploads and a full
+# heap took all of it. Without memory it stops, and Docker starts it again.
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=50", "-XX:+ExitOnOutOfMemoryError", "-jar", "carservice-api.jar"]
