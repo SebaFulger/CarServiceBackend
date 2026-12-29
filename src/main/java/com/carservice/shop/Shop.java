@@ -48,6 +48,9 @@ public class Shop implements Versioned {
     private BigDecimal labourRate;
     private String reportFooter;
 
+    /** Of its file in the storage. */
+    private String logoKey;
+
     @Enumerated(EnumType.STRING)
     private ShopStatus status;
 
@@ -84,6 +87,10 @@ public class Shop implements Versioned {
         this.language = details.language();
         this.labourRate = details.labourRate();
         this.reportFooter = details.reportFooter();
+    }
+
+    void changeLogo(@Nullable String key) {
+        this.logoKey = key;
     }
 
     public ShopDetails details() {
@@ -126,6 +133,10 @@ public class Shop implements Versioned {
 
     public @Nullable BigDecimal getLabourRate() {
         return labourRate;
+    }
+
+    public @Nullable String getLogoKey() {
+        return logoKey;
     }
 
     public Instant getUpdatedAt() {

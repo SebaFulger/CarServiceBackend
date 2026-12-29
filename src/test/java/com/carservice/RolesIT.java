@@ -89,6 +89,8 @@ class RolesIT {
             DELETE /invitations/{id}      | 204 403 403 401
             GET /shop                     | 200 200 200 401
             PUT /shop                     | 200 403 403 401
+            DELETE /shop/logo             | 204 403 403 401
+            PUT /uploads/logo             | 200 403 403 401
             POST /uploads/attachments     | 201 201 403 401
             GET /attachments              | 200 200 200 401
             DELETE /attachments/{id}      | 204 204 403 401
@@ -246,6 +248,8 @@ class RolesIT {
             case "POST /invitations" -> api.post("/invitations").json(invitation(newEmail()));
             case "DELETE /invitations/{id}" -> api.delete("/invitations/" + openInvitation());
             case "PUT /shop" -> api.put("/shop").json(shopChange(versionOfTheShop()));
+            case "DELETE /shop/logo" -> api.delete("/shop/logo");
+            case "PUT /uploads/logo" -> api.put("/uploads/logo").file("image/png", TestFiles.png());
             case "POST /uploads/attachments" ->
                 api.post("/uploads/attachments?fileName=fata.jpg&vehicleId=" + addVehicle())
                         .file("image/jpeg", TestFiles.jpeg());

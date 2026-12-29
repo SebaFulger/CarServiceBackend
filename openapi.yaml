@@ -589,6 +589,16 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         default: { $ref: "#/components/responses/Error" }
 
+  /shop/logo:
+    delete:
+      tags: [shop]
+      operationId: deleteShopLogo
+      summary: Remove the logo
+      description: "Roles: OWNER. Succeeds even if there is none."
+      responses:
+        "204": { description: No logo }
+        default: { $ref: "#/components/responses/Error" }
+
   /customers:
     get:
       tags: [customers]
@@ -1127,6 +1137,30 @@ paths:
         "503": { $ref: "#/components/responses/Unavailable" }
         default: { $ref: "#/components/responses/Error" }
 
+  /uploads/logo:
+    put:
+      tags: [files]
+      operationId: uploadShopLogo
+      summary: Set the shop's logo
+      description: |
+        Roles: OWNER. Replaces the one before. At most 1 MB (413) and 2000 by 2000 pixels, otherwise 400
+        `FILE_NOT_ACCEPTED`. The other rules and answers are those of `uploadAttachment`.
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: { type: string, format: binary }
+          image/png:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: Shop with the new logo
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Shop" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+        default: { $ref: "#/components/responses/Error" }
+
   /attachments:
     get:
       tags: [files]
@@ -1637,6 +1671,7 @@ components:
         language: { $ref: "#/components/schemas/Language" }
         labourRate: { type: number }
         reportFooter: { type: string }
+        logoUrl: { type: string, description: Works for five minutes. }
         updatedAt: { type: string, format: date-time }
         version: { type: integer, format: int32 }
 

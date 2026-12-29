@@ -164,6 +164,9 @@ app:
   scanner-timeout: 10s
   attachments:
     per-shop: 5GB
+  logo:
+    max-size: 1MB
+    max-pixels: 2000
   rate-limits:
     account-requests-per-hour: 10
     sign-ins-per-minute: 20

@@ -20,10 +20,12 @@ record ShopResponse(
         Language language,
         @Nullable BigDecimal labourRate,
         @Nullable String reportFooter,
+        @Nullable String logoUrl,
         Instant updatedAt,
         int version) {
 
-    static ShopResponse from(Shop shop) {
+    /** @param logoUrl works for a few minutes, for anyone who has it */
+    static ShopResponse from(Shop shop, @Nullable String logoUrl) {
         ShopDetails details = shop.details();
         return new ShopResponse(
                 shop.getId(),
@@ -39,6 +41,7 @@ record ShopResponse(
                 details.language(),
                 details.labourRate(),
                 details.reportFooter(),
+                logoUrl,
                 shop.getUpdatedAt(),
                 shop.getVersion());
     }

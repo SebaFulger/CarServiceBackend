@@ -61,7 +61,7 @@ http://localhost:8025. Without it the API runs too, and emails wait for up to a 
 docker run -d --name carservice-mail -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit:v1.35.1
 ```
 
-Photos and documents go into an object storage. Without it the API runs too, and refuses them:
+Photos, documents and logos go into an object storage. Without it the API runs too, and refuses them:
 
 ```bash
 docker run -d --name carservice-storage -p 127.0.0.1:7070:7070 \
@@ -139,6 +139,7 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.request.max-body-size` | `64KB` | Larger requests are refused |
 | `app.request.max-file-size` | `10MB` | The same for files, under `/uploads/`. nginx has both limits too |
 | `app.attachments.per-shop` | `5GB` | All files of a shop together, without deleted ones |
+| `app.logo.max-size`, `app.logo.max-pixels` | `1MB`, `2000` | The logo of a shop, and each side of it |
 | `app.storage.timeout`, `app.scanner-timeout` | `10s` each | Then an upload is refused. Together less than the 30 seconds that nginx waits |
 | `app.scanner-port` | `3310` | Of clamd |
 | `app.storage.address-lifetime` | `5m` | How long the address of a file works |
