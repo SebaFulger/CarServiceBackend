@@ -27,6 +27,7 @@ check_exceptions() {
         bad = 1
       }
     }
+    { gsub(/["\047]/, "") }
     /^ *- id:/ { check(); id = $3; reason = 0; end = "" }
     /^ *statement: *[^ ]/ { reason = 1 }
     /^ *expired_at:/ { end = $2 }
@@ -54,6 +55,7 @@ case ${1-} in
     trap 'rm -rf "$SOURCE"' EXIT
     cp "$here/../.trivyignore.yaml" "$SOURCE"
     docker image save --output "$SOURCE/image.tar" "$2"
+    # The packages of Alpine and the Java libraries. Trivy knows nothing about nginx itself and the Java runtime.
     trivy image --scanners vuln --input image.tar
     ;;
   *)
