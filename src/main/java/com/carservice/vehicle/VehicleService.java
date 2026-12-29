@@ -112,11 +112,13 @@ class VehicleService {
         VehicleDetails before = vehicle.details();
         vehicle.giveTo(request.customerId());
         vehicles.saveAndFlush(vehicle);
+        boolean correction = request.mode() == CustomerChangeMode.CORRECTION;
         // The first customer of a vehicle gets the work from when nobody had written down whose it was.
-        if (request.mode() == CustomerChangeMode.CORRECTION || before.customerId() == null) {
+        if (correction || before.customerId() == null) {
             events.publishEvent(new PastWorkReassigned(id, before.customerId(), request.customerId()));
         }
-        logChange(me, AuditAction.CUSTOMER_CHANGED, id, before, vehicle.details());
+        AuditAction action = correction ? AuditAction.CUSTOMER_CORRECTED : AuditAction.CUSTOMER_CHANGED;
+        logChange(me, action, id, before, vehicle.details());
         return get(id);
     }
 

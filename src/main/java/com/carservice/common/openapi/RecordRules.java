@@ -17,9 +17,9 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Four rules springdoc does not know. A response always has every property that is not {@link Nullable}. Required text
+ * Five rules springdoc does not know. A response always has every property that is not {@link Nullable}. Required text
  * in a request has at least one character, because blank counts as left out. An email has a pattern, which says that
- * already. A yes or no that is left out means no.
+ * already. A yes or no that is left out means no. {@link OneOf} lists values.
  */
 class RecordRules implements ModelConverter {
 
@@ -39,6 +39,7 @@ class RecordRules implements ModelConverter {
                 setOffUnlessSent(described, definition);
             } else {
                 definition.setRequired(alwaysPresent(described));
+                listValues(described, definition);
             }
         }
         return schema;
@@ -72,6 +73,22 @@ class RecordRules implements ModelConverter {
                 .filter(component -> has(component, ValidEmail.class))
                 .forEach(component ->
                         definition.getProperties().get(component.getName()).setPattern(ValidEmail.REGEX));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void listValues(Class<?> response, Schema<?> definition) {
+        Arrays.stream(response.getRecordComponents())
+                .filter(component -> has(component, OneOf.class))
+                .forEach(component -> {
+                    Class<? extends Enum<?>> values = component
+                            .getAnnotatedType()
+                            .getAnnotation(OneOf.class)
+                            .value();
+                    var text = (Schema<String>) definition.getProperties().get(component.getName());
+                    text.setEnum(Arrays.stream(values.getEnumConstants())
+                            .map(Enum::toString)
+                            .toList());
+                });
     }
 
     private static void setOffUnlessSent(Class<?> request, Schema<?> definition) {

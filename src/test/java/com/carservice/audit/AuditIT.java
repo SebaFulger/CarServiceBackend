@@ -16,6 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.carservice.support.ApiClient;
+import com.carservice.support.ApiDescription;
 import com.carservice.support.IntegrationTest;
 import com.carservice.support.Session;
 import com.carservice.support.Team;
@@ -35,6 +36,11 @@ import tools.jackson.databind.JsonNode;
 
 @IntegrationTest
 class AuditIT {
+
+    private static final List<String> FIELDS = List.of(ApiDescription.contract()
+            .get("GET /audit-log, 200 application/json .items [] .changes [] .field: enum")
+            .replaceAll("[\\[\\] ]", "")
+            .split(","));
 
     @Autowired
     private ApiClient api;
@@ -271,6 +277,15 @@ class AuditIT {
                 .containsExactly("CUSTOMER_CHANGED", "CREATED");
         assertThat(story.getFirst().get("changes").toString())
                 .isEqualTo("[{\"field\":\"customerId\",\"before\":\"%s\",\"after\":\"%s\"}]".formatted(ana, dan));
+
+        api.put("/vehicles/" + vehicle + "/customer")
+                .as(owner)
+                .json(ownerChange(ana, "CORRECTION", 1))
+                .send()
+                .expect(200);
+
+        assertThat(subjects(owner, "action=CUSTOMER_CORRECTED")).containsExactly(vehicle.toString());
+        assertThat(subjects(owner, "action=CUSTOMER_CHANGED")).containsExactly(vehicle.toString());
     }
 
     /** Everything that can be changed today, once. An erasure would have nothing to remove from the log. */
@@ -355,11 +370,17 @@ class AuditIT {
                         "CREATED VEHICLE",
                         "UPDATED VEHICLE",
                         "MILEAGE_OVERRIDDEN VEHICLE",
-                        "CUSTOMER_CHANGED VEHICLE",
+                        "CUSTOMER_CORRECTED VEHICLE",
                         "DELETED VEHICLE",
                         "CREATED SERVICE_RECORD",
                         "UPDATED SERVICE_RECORD",
                         "DELETED SERVICE_RECORD");
+        // Clients have a word for each. Every body above has all its optional fields.
+        assertThat(jdbc.sql("""
+                                SELECT DISTINCT change ->> 'field'
+                                FROM audit_log, jsonb_array_elements(changes) AS change WHERE shop_id = ?""").param(owner.shopId()).query(String.class).list())
+                .hasSizeGreaterThan(35)
+                .isSubsetOf(FIELDS);
         assertThat(log)
                 .allSatisfy(entry -> assertThat(entry)
                         .doesNotContain(

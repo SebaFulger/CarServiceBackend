@@ -786,7 +786,9 @@ paths:
         Roles: OWNER, MECHANIC. The history stays with the vehicle. With `TRANSFER`, past work keeps the customer who
         brought the vehicle in, and its share links stop working. With `CORRECTION`, past work that names the wrong
         customer gets the right one. A vehicle without a customer hands its first one to all its past work, in both
-        modes. 404 `CUSTOMER_NOT_FOUND` if the customer does not exist in the shop.
+        modes. 404 `CUSTOMER_NOT_FOUND` if the customer does not exist in the shop. An archived customer may get a
+        vehicle, and stays archived. The audit log has `CUSTOMER_CHANGED` for a transfer and `CUSTOMER_CORRECTED` for a
+        correction.
       requestBody:
         required: true
         content:
@@ -1716,6 +1718,7 @@ components:
         - RESTORED
         - ERASED
         - CUSTOMER_CHANGED
+        - CUSTOMER_CORRECTED
         - MILEAGE_OVERRIDDEN
         - SIGNED_IN
         - PASSWORD_CHANGED
@@ -1752,12 +1755,66 @@ components:
           items: { $ref: "#/components/schemas/AuditChange" }
         reason: { type: string }
 
+    AuditField:
+      type: string
+      description: |
+        Named like the fields of the API. `lines` is the number of lines, and `logo` says that there is another one or none.
+        After going back to an earlier release a client may see one that is not here: show it as another detail.
+      enum:
+        - active
+        - address
+        - brand
+        - city
+        - colour
+        - contentType
+        - currency
+        - customerId
+        - description
+        - email
+        - emailConsent
+        - engine
+        - expiresAt
+        - fileName
+        - fuel
+        - fullName
+        - inspectionExpiresOn
+        - insuranceExpiresOn
+        - kind
+        - labourRate
+        - language
+        - licensePlate
+        - lines
+        - logo
+        - marketingConsent
+        - mechanicId
+        - mileageKm
+        - model
+        - name
+        - notes
+        - phone
+        - preferredChannel
+        - reportFooter
+        - roadTaxExpiresOn
+        - role
+        - serviceDate
+        - serviceRecordId
+        - sizeBytes
+        - smsConsent
+        - status
+        - taxId
+        - total
+        - vehicleId
+        - vin
+        - warrantyNote
+        - website
+        - year
+
     AuditChange:
       type: object
       description: Names and free text are never in the log, so for those there is only the name of the field.
       required: [field]
       properties:
-        field: { type: string }
+        field: { $ref: "#/components/schemas/AuditField" }
         before: { type: string }
         after: { type: string }
 

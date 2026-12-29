@@ -1,38 +1,19 @@
 package com.carservice.audit;
 
+import com.carservice.common.openapi.OneOf;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.lang.reflect.RecordComponent;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
-/**
- * One field that changed. Its values are kept only if they can never say anything about a person (ADR 0010), so that an
- * erasure has nothing to remove from the log.
- */
+/** One field that changed. {@link AuditField} says whether its values may be kept. One it does not know has none. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 record AuditChange(
-        String field, @Nullable String before, @Nullable String after) {
-
-    private static final Set<String> FIELDS_WITH_VALUES = Set.of(
-            "active",
-            "currency",
-            "customerId",
-            "emailConsent",
-            "inspectionExpiresOn",
-            "insuranceExpiresOn",
-            "labourRate",
-            "language",
-            "marketingConsent",
-            "mechanicId",
-            "mileageKm",
-            "roadTaxExpiresOn",
-            "role",
-            "serviceDate",
-            "smsConsent",
-            "total");
+        @OneOf(AuditField.class) String field,
+        @Nullable String before,
+        @Nullable String after) {
 
     /**
      * Compares two states field by field. The fields are named as in the API, because the records are.
@@ -49,7 +30,7 @@ record AuditChange(
     }
 
     private static AuditChange of(String field, @Nullable Object before, @Nullable Object after) {
-        return FIELDS_WITH_VALUES.contains(field)
+        return AuditField.named(field).filter(AuditField::keepsValues).isPresent()
                 ? new AuditChange(field, Objects.toString(before, null), Objects.toString(after, null))
                 : new AuditChange(field, null, null);
     }

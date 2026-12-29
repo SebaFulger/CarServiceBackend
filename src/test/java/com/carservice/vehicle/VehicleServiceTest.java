@@ -122,6 +122,7 @@ class VehicleServiceTest {
         serviceAt(BEFORE_MIDNIGHT).changeCustomer(ME, ownedVehicle(), givenTo(CUSTOMER, CustomerChangeMode.TRANSFER));
 
         verifyNoInteractions(events);
+        verifyLogged(AuditAction.CUSTOMER_CHANGED);
     }
 
     @Test
@@ -129,6 +130,7 @@ class VehicleServiceTest {
         serviceAt(BEFORE_MIDNIGHT).changeCustomer(ME, ownedVehicle(), givenTo(CUSTOMER, CustomerChangeMode.CORRECTION));
 
         verify(events).publishEvent(new PastWorkReassigned(ID, FORMER_CUSTOMER, CUSTOMER));
+        verifyLogged(AuditAction.CUSTOMER_CORRECTED);
     }
 
     @ParameterizedTest
@@ -232,6 +234,10 @@ class VehicleServiceTest {
         assertRefused(
                 ErrorCode.VEHICLE_NOT_FOUND, () -> serviceAt(BEFORE_MIDNIGHT).delete(ME, other));
         verifyNoInteractions(events);
+    }
+
+    private void verifyLogged(AuditAction action) {
+        verify(auditLog).recordChange(eq(ME.userId()), eq(action), eq(AuditSubject.VEHICLE), eq(ID), any(), any());
     }
 
     private UUID ownedVehicle() {
