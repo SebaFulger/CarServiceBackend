@@ -1,6 +1,11 @@
-# What the check adds to the local stack: the proxy as it runs on a server, a certificate for it, and a client that
-# misbehaves. Paths start in the main folder of the repository, like those of the file this one is added to.
+# What the check adds to the local stack: the proxy as it runs on a server, a certificate for it, a client that
+# misbehaves, and a full heap. Paths start in the main folder of the repository, like those of the file this one is added to.
 services:
+  # With its whole heap in memory from the start, whatever the image allows it, which is the most that it can ever need.
+  api:
+    environment:
+      JAVA_TOOL_OPTIONS: -XX:InitialRAMPercentage=100 -XX:+AlwaysPreTouch
+
   https:
     extends: { file: deploy/compose.yaml, service: web }
     image: ${PROJECT}-web

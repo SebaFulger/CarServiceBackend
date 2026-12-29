@@ -58,9 +58,13 @@ wait
 sent=$(cat "$ANSWERS"/photos-* | tr ' ' '\n' | sort | uniq -c | awk '{ print $2 " x" $1 }' | paste -s -d , -)
 [[ $sent == "201 x96" ]] || fail "of twelve photos at the same time, the answers are: $sent"
 api=$(compose ps --quiet api)
-peak=$(($(docker exec "$api" cat /sys/fs/cgroup/memory.peak) / 1048576))
-[[ $peak -lt 1000 ]] || fail "twelve photos at the same time cost the API $peak of its 1024 MB"
-ok "twelve photos of 10 MB at the same time, eight times: API at $peak MB, slowest answer for others $slowest s"
+# Its heap is full from the start, see compose.yaml. What it cannot give back, and twelve photos in /tmp.
+memory=$(docker exec "$api" awk '$1 == "anon" || $1 == "kernel" { n += $2 } $1 == "slab_reclaimable" { n -= $2 }
+  END { print int(n / 1048576) + 120 }' /sys/fs/cgroup/memory.stat)
+[[ $memory -ge 820 ]] || fail "the heap of the API is not full, so this says nothing about its memory: $memory MB"
+[[ $memory -lt 1000 ]] || fail "with a full heap and twelve photos the API needs $memory of its 1024 MB"
+[[ $(docker exec "$api" awk '$1 == "oom_kill" { print $2 }' /sys/fs/cgroup/memory.events) == 0 ]] || fail "the API was killed for its memory"
+ok "twelve photos of 10 MB at the same time, eight times: with a full heap the API needs $memory of 1024 MB, slowest answer for others $slowest s"
 
 # --- 90 slow ones, from five addresses ---
 
