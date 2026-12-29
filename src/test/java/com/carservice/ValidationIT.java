@@ -165,6 +165,12 @@ class ValidationIT {
             case "string" -> {
                 if (field.isRequired()) {
                     wrong.put(" \t", "REQUIRED");
+                    if (!field.name().toLowerCase().contains("password")
+                            && !field.rules().containsKey("enum")) {
+                        // Nothing that anyone could see. Passwords are taken as typed, and names of values are not
+                        // text.
+                        wrong.put("\u200b", "REQUIRED");
+                    }
                 }
                 Stream.of(5, true, List.of("x"), Map.of("x", 1)).forEach(value -> wrong.put(value, "INVALID_FORMAT"));
             }

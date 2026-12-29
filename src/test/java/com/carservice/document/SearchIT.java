@@ -123,7 +123,7 @@ class SearchIT {
 
     @Test
     void needsAtLeastTwoCharacters() {
-        for (String missing : List.of("", "?q=", "?q=%20%20")) {
+        for (String missing : List.of("", "?q=", "?q=%20%20", "?q=%E2%80%8B%E2%80%8B")) {
             api.get("/search" + missing).as(owner).send().expectError(400, "VALIDATION_FAILED", "q REQUIRED");
         }
         api.get("/search?q=%20a").as(owner).send().expectError(400, "VALIDATION_FAILED", "q TOO_SHORT");
