@@ -293,9 +293,17 @@ docker exec carservice-db-1 psql -U postgres carservice \
 
 | What you see | What it means |
 |---|---|
-| `attempts` grows, `sent_at` is empty | The mail server refuses or does not answer. The API tries again for a day, so nothing is lost while you repair it |
-| `sent_at` has a time | The mail server has taken it. Look in the account of the provider |
-| No row | More than three emails to one address within an hour, or a reset for an address without an account |
+| `sent_at` is empty | The mail server refuses or does not answer. The API tries again at `due_at`, for a day, so nothing is lost while you repair it |
+| `sent_at` has a time, `attempts` is not 0 | The mail server has taken it: look in the account of the provider. Or there was nothing to send, such as a new password for an address without an account |
+| `sent_at` has a time, `attempts` is 0 | Dropped, because the address got three within an hour |
+| No row | It was more than a day ago. The log of the API says `Gave up` if it was never sent |
+
+Once the mail server works again, this sends at once what waits:
+
+```bash
+docker exec carservice-db-1 psql -U postgres carservice \
+  -c "UPDATE outgoing_emails SET due_at = now() WHERE sent_at IS NULL"
+```
 
 ## Files
 
