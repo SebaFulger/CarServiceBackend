@@ -14,8 +14,8 @@ import org.springframework.stereotype.Component;
 /**
  * Stops someone from guessing passwords. Attempts count per email, whether or not it has an account.
  *
- * <p>In native SQL, because counting has to be one atomic statement, or parallel guesses would slip past the limit. The table belongs to no shop. Call it outside a transaction, so that a failed sign-in
- * does not roll its own attempt back.
+ * <p>In native SQL, because counting has to be one atomic statement, or parallel guesses would slip past the limit. The
+ * table belongs to no shop. Call it outside a transaction, so that a failed sign-in does not roll its own attempt back.
  */
 @Component
 class LoginThrottle {
