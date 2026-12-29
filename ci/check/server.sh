@@ -18,6 +18,11 @@ expect_on_server 2 '      - no-new-privileges:true'
 expect_on_server 1 '      SERVER_FORWARDHEADERSSTRATEGY: native'
 expect_on_server 1 '      - log_error_verbosity=terse'
 expect_on_server 1 '      - log_min_error_statement=panic'
+if grep -q APP_SESSION_SECURECOOKIES "$server/config.yaml"; then fail "on a server, a setting decides whether cookies need HTTPS"; fi
+# Everything a server opens. Only nginx is open to the internet.
+ports=$(awk '$1 == "host_ip:" { ip = $2 } $1 == "target:" { target = $2 } $1 == "published:" { gsub(/"/, ""); print ip ":" $2 ":" target; ip = "" }' \
+  "$server/config.yaml" | sort | paste -s -d ' ' -)
+[[ $ports == "0.0.0.0:443:8443 0.0.0.0:80:8080 127.0.0.1:8430:3000" ]] || fail "a server opens other ports: $ports"
 ok "the compose file for servers loads and has its protections"
 
 expect_restrictions() {

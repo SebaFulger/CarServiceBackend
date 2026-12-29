@@ -36,7 +36,8 @@ peak=$(($(docker exec "$nginx" cat /sys/fs/cgroup/memory.peak) / 1048576))
 killed=$(docker exec "$nginx" awk '$1 == "oom_kill" { print $2 }' /sys/fs/cgroup/memory.events)
 ended=$(docker logs "$nginx" 2>&1 | grep -c 'exited on signal' || true)
 [[ $killed == 0 && $ended == 0 ]] || fail "HTTP/2 connections that take no answer killed nginx: $killed times without memory, $ended workers ended"
-[[ $peak -lt 256 ]] || fail "HTTP/2 connections that take no answer cost $peak MB"
+# About 110 with both limits, for streams and for files at once. Without one of them it is more than 200.
+[[ $peak -lt 160 ]] || fail "HTTP/2 connections that take no answer cost $peak MB"
 [[ ${most% *} -ge 80 ]] || fail "there was no attack over HTTP/2: only ${most% *} connections"
 ok "300 HTTP/2 connections that take no answer: $peak MB, slowest answer for others $slowest s"
 
