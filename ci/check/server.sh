@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# The compose file of a server, most of which does not run here, and what the containers may do.
+set -euo pipefail
+# shellcheck source=ci/check/tools.sh
+source ci/check/tools.sh
+
+server=$ANSWERS/server
+RELEASE=r1-1 docker compose --env-file "$server/.env" --file "$server/releases/r1-1/compose.yaml" config >"$server/config.yaml" \
+  || fail "the compose file for servers does not load"
+
+# At this depth, a line belongs to a service.
+expect_on_server() {
+  [[ $(grep -cx -- "$2" "$server/config.yaml") == "$1" ]] || fail "on a server, a service has lost:$2"
+}
+expect_on_server 2 '    read_only: true'
+expect_on_server 2 '      - ALL'
+expect_on_server 2 '      - no-new-privileges:true'
+expect_on_server 1 '      SERVER_FORWARDHEADERSSTRATEGY: native'
+expect_on_server 1 '      - log_error_verbosity=terse'
+expect_on_server 1 '      - log_min_error_statement=panic'
+ok "the compose file for servers loads and has its protections"
+
+expect_restrictions() {
+  local service=$1 user=$2 found
+  found=$(compose ps --quiet "$service" | xargs docker inspect \
+    --format '{{.Config.User}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.SecurityOpt}}')
+  [[ $found == "$user true [ALL] [no-new-privileges:true]" ]] || fail "$service lost a restriction: $found"
+}
+expect_restrictions web nginx
+expect_restrictions https nginx
+expect_restrictions api 10001
+ok "nginx and the API run without rights, with a read-only file system"

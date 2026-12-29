@@ -1,0 +1,36 @@
+# What the check adds to the local stack: the proxy as it runs on a server, a certificate for it, and a client that
+# misbehaves. Paths start in the main folder of the repository, like those of the file this one is added to.
+services:
+  https:
+    extends: { file: deploy/compose.yaml, service: web }
+    image: ${PROJECT}-web
+    restart: "no"
+    networks:
+      front: { aliases: [carservice.test] }
+    ports: !override ["127.0.0.1:${HTTPS_PORT}:8443"]
+    environment:
+      ACME_DIRECTORY: https://pebble:14000/dir
+      WEB_SENTRY_DSN: https://key@errors.example/1
+    volumes: ["./ci/check/pebble-ca.pem:/etc/ssl/certs/ca-certificates.crt:ro"]
+
+  # Gives out certificates like Let's Encrypt, for tests. Its own certificate is signed by the public pebble-ca.pem.
+  pebble:
+    image: ghcr.io/letsencrypt/pebble:2.10.3@sha256:0c81f05db371f436c97fb894bd6d2ab8fc9c8e2ce40f8bef8a8e15941bcd75ef
+    command: [-config, /pebble.json]
+    networks: [front]
+    environment: { PEBBLE_VA_NOSLEEP: "1" }
+    volumes: ["./ci/check/pebble.json:/pebble.json:ro"]
+    mem_limit: 128m
+
+  # Started for one attack at a time.
+  attacker:
+    image: node:24.24.0-alpine3.25@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+    profiles: [attack]
+    entrypoint: [node, /attacks.mjs]
+    networks: [front]
+    volumes: ["./ci/check/attacks.mjs:/attacks.mjs:ro"]
+    mem_limit: 700m
+    cpus: 2
+
+volumes:
+  certificates:

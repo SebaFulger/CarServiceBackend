@@ -47,7 +47,7 @@ case ${1-} in
     list=$(git -C "$SOURCE" ls-files '*.sh')
     scripts=()
     while IFS= read -r script; do scripts+=("$script"); done <<<"$list"
-    run shellcheck "${scripts[@]}"
+    run shellcheck --external-sources "${scripts[@]}"
     ;;
   image)
     SOURCE=$(mktemp -d)
