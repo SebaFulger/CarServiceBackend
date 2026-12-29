@@ -1,6 +1,7 @@
 package com.carservice;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 
 import com.carservice.support.RunningJar;
@@ -12,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.jar.JarFile;
 import java.util.zip.ZipEntry;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 
 /** What ships, and what only shows when it runs by itself. */
@@ -34,6 +36,20 @@ class JarIT {
                         "BOOT-INF/classes/application.yml",
                         "BOOT-INF/classes/db/migration/V1__shops_users_and_sessions.sql")
                 .noneMatch(name -> name.contains("demo") || name.contains("application-"));
+    }
+
+    /** Anyone can read their password in the repository. */
+    @Test
+    void refusesToStartOnADatabaseThatHasTheDemoAccounts() {
+        var demo = SharedPostgres.createDatabase("demo_accounts");
+        Flyway.configure()
+                .dataSource(demo)
+                .locations("classpath:db/migration", "classpath:db/demo")
+                .load()
+                .migrate();
+
+        assertThatThrownBy(() -> new RunningJar("not_used", Map.of("SPRING_DATASOURCE_URL", demo.getUrl())).close())
+                .hasMessageContaining("applied migration not resolved locally: demo data");
     }
 
     /** A restart would not bring the database back, so only readiness may change. */
