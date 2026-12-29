@@ -10,7 +10,7 @@ tests them together and publishes them. A server is one machine with Docker. Eve
 |---|---|
 | `.env`, `api.env` | Settings and secrets |
 | `releases/<tag>/` | The files of each release: `compose.yaml`, `deploy.sh`, monitoring, and `deploy.log` of its last deploy |
-| `backups/` | The database from before each of the last five releases, and from before the last repeated deploy |
+| `backups/` | The database from before each of the last deploys |
 | `releases.log` | What was deployed when, and whether it worked |
 | `db/` | A script that PostgreSQL runs once, on an empty database |
 
@@ -157,31 +157,38 @@ deploy. Restoring it loses everything that was entered since. Ask the owner firs
 
 ## Back up and restore
 
-Every deploy saves the database first. The first one of a release writes `<time>-before-r42-1.dump`, which is the
-database from just before `r42-1` arrived. Deploying that release again, also after a failure, never touches this file:
-it writes `last-run.dump`, over the one before. The files from before the last five releases stay.
+Every deploy saves the database just before it changes anything, in a file with the time in UTC and the release:
 
-All of them are on the same server, so copy one elsewhere from time to time.
+| File | When | Kept |
+|---|---|---|
+| `<time>-before-r42-1.dump` | `r42-1` arrives, also when it comes back after another release | The last five |
+| `<time>-again-r42-1.dump` | `r42-1` is deployed again right after itself, for example after a failure | The last five |
+| `<time>-restore.dump` | A restore, see below | The last five |
 
-To save it now, in a folder that only `deploy` can read:
+All of them are on the same server, so copy one elsewhere from time to time. To save the database now, in a folder that
+only `deploy` can read:
 
 ```bash
-cd /opt/carservice
-docker exec carservice-db-1 pg_dump -U postgres -Fc carservice > backups/by-hand.dump
+cd /opt/carservice &&
+  docker exec carservice-db-1 pg_dump -U postgres -Fc carservice > "backups/$(date -u +%Y%m%dT%H%M%SZ)-by-hand.dump"
 ```
 
-**To restore,** choose the file. After a release that damaged data, it is the one from before that release:
+Nothing deletes a file made by hand.
+
+**To restore,** choose the file by its time. Find the deploy that did the damage in the first list, and take the newest
+file from before it in the second. That is the one this deploy has made itself:
 
 ```bash
-cd /opt/carservice && ls -l backups/
+cd /opt/carservice && cat releases.log && ls backups/
 ```
 
 Then stop the API, save what is there now, replace the database, end all sessions and start the API again. If one line
-fails, the ones after it do not run, and the API stays stopped:
+fails, the ones after it do not run, and the API stays stopped. Running the block again is safe, also with another file.
+Only if the database itself is gone after a failed try, leave out the second line:
 
 ```bash
 docker stop carservice-api-1 &&
-  docker exec carservice-db-1 pg_dump -U postgres -Fc carservice > backups/before-restore.dump &&
+  docker exec carservice-db-1 pg_dump -U postgres -Fc carservice > "backups/$(date -u +%Y%m%dT%H%M%SZ)-restore.dump" &&
   docker exec -i carservice-db-1 pg_restore -U postgres -d postgres \
     --clean --if-exists --create --exit-on-error < backups/<file>.dump &&
   docker exec carservice-db-1 psql -U postgres carservice \
@@ -192,8 +199,8 @@ docker stop carservice-api-1 &&
 **A restore brings back colleagues who were removed after the backup, with their old password.** Everyone has to sign in
 again, and each owner has to look at the team and remove them once more. Tell the owners.
 
-To go back to an older release at the same time, run its `deploy.sh` instead of the last line. To see that it worked,
-sign in, and compare these numbers with what the shops expect:
+If the release did the damage, go back to the one before it: run its `deploy.sh` first, then restore. To see that it
+worked, sign in, and compare these numbers with what the shops expect:
 
 ```bash
 docker exec carservice-db-1 psql -U postgres carservice -c "SELECT (SELECT count(*) FROM shops) AS shops,
@@ -256,9 +263,18 @@ df -h /
 | Nothing at all, or a certificate warning | `carservice-web-1`, the DNS record, the firewall, the certificate |
 | 502 or 504 within 5 seconds | The API is starting or has stopped: its status and log |
 | 504 after 30 seconds | The API runs but does not answer: its log, then the database |
+| The connection is closed at once, but only from one place | That address has 100 connections open, the most that nginx allows. No log says so, count them as below |
 | 429 | One address sent too much. Many people behind one address share its limits. The log of nginx has the status |
 | 500 | The log of the API has the cause, under the id of the request. All requests, after 5 seconds: the database is gone |
 | Everything is slow | Grafana: which route, whether requests wait for a database connection, whether the memory is full |
+
+To count the connections of each address, now:
+
+```bash
+docker exec carservice-web-1 netstat -tn |
+  awk '$4 ~ /:(8080|8443)$/ && $6 == "ESTABLISHED" { sub(/:[0-9]+$/, "", $5); n[$5]++ } END { for (a in n) print n[a], a }' |
+  sort -rn | head
+```
 
 To see what the database is doing:
 
@@ -299,13 +315,12 @@ Each container keeps five files of 10 MB, then the oldest goes. **A deploy remov
 replaces,** so save what you still need: `docker logs carservice-api-1 > api.log 2>&1`. Metrics stay for 15 days.
 
 The API and nginx write one JSON object per line. nginx adds a few plain lines when it starts and while the API is gone.
-Logs have no names, plates, emails or full
-addresses. A backup has all of them: treat it like the database.
+Logs have no names, plates, emails or full addresses. A backup has all of them: treat it like the database.
 
 ## Keep it current
 
-Dependabot opens grouped pull requests every week, for libraries, base images, services and actions. A new major version
-comes alone, and for PostgreSQL, Java and Node it does not come at all: look at those once a year.
+Dependabot opens grouped pull requests, every day for the base images and every week for libraries, services and actions.
+A new major version comes alone, and for PostgreSQL, Java and Node it does not come at all: look at those once a year.
 
 The weekly run fails when one of our libraries or a package of Alpine has a known serious vulnerability. If there is no
 fix yet, `.trivyignore.yaml` can accept it for up to 90 days, with a reason.
