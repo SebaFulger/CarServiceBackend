@@ -51,6 +51,7 @@ services:
       # It takes everything, without TLS and without a password.
       APP_MAIL_SECURE: "false"
       APP_MAIL_FROM: CarService <no-reply@carservice.test>
+      APP_MAIL_SUPPORT: help@carservice.test
       APP_STORAGE_ENDPOINT: http://storage:7070
       # The browser reads the files, and it does not know the name above.
       APP_STORAGE_PUBLIC_ENDPOINT: http://localhost:${STORAGE_PORT:-8470}
