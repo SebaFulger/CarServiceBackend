@@ -82,4 +82,8 @@ public class User extends BusinessEntity {
     public boolean isActive() {
         return active;
     }
+
+    boolean isActiveOwner() {
+        return active && role == Role.OWNER;
+    }
 }

@@ -8,6 +8,7 @@ import com.carservice.common.error.ErrorCode;
 import com.carservice.common.paging.PageResponse;
 import com.carservice.mail.EmailKind;
 import com.carservice.mail.EmailQueue;
+import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.ShopToken;
 import com.carservice.tenancy.SignedInUser;
@@ -19,6 +20,7 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Asks people to join the team. The caller has already opened the shop's tenant scope. */
@@ -65,6 +67,7 @@ class InvitationService {
     @Transactional
     InvitationResponse invite(SignedInUser me, InviteUserRequest request) {
         shops.findAndLock(me.shopId()).orElseThrow();
+        requireStillOwner(me);
         emails.requireRoom(EmailKind.INVITATION, request.email(), me.shopId(), limits.perDay());
         // Before looking at the team, because an earlier invitation may be accepted at this moment.
         invitations.deleteByEmail(request.email());
@@ -87,6 +90,18 @@ class InvitationService {
         logChange(me, AuditAction.DELETED, id, invitation.details(), null);
     }
 
+    /**
+     * For someone who is no longer an active owner: through an invitation to themselves they could come back. The caller
+     * has locked the shop, so none can be added meanwhile.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    void withdrawAllBy(UUID userId, SignedInUser me) {
+        for (Invitation invitation : invitations.findAndLockAllBy(userId)) {
+            invitations.delete(invitation);
+            logChange(me, AuditAction.DELETED, invitation.getId(), invitation.details(), null);
+        }
+    }
+
     /** @return the token for the email, or empty if the invitation has been withdrawn or replaced in the meantime */
     @Transactional
     Optional<ShopToken> giveToken(UUID id) {
@@ -99,14 +114,15 @@ class InvitationService {
 
     @Transactional(readOnly = true)
     InvitationPreviewResponse lookUp(ShopToken token) {
+        Shop shop = requireActiveShop(token);
         Invitation invitation = requireOpen(invitations.findByTokenHash(token.hash()));
-        String shopName = shops.findById(token.shopId()).orElseThrow().getName();
-        return new InvitationPreviewResponse(shopName, invitation.getEmail(), invitation.getRole());
+        return new InvitationPreviewResponse(shop.getName(), invitation.getEmail(), invitation.getRole());
     }
 
     /** Of two clicks at the same moment, the second waits for the lock and then finds nothing. */
     @Transactional
     void accept(ShopToken token, String fullName, String passwordHash) {
+        requireActiveShop(token);
         Invitation invitation = requireOpen(invitations.findAndLock(token.hash()));
         invitations.delete(invitation);
         User colleague = users.save(new User(invitation.getEmail(), fullName, passwordHash, invitation.getRole()));
@@ -119,10 +135,22 @@ class InvitationService {
                 colleague.profile());
     }
 
+    /** Another owner may have ended these rights while this request waited for the shop. */
+    private void requireStillOwner(SignedInUser me) {
+        users.find(me.userId()).filter(User::isActiveOwner).orElseThrow(() -> new ApiException(ErrorCode.FORBIDDEN));
+    }
+
+    /** The link works again if the shop does. */
+    private Shop requireActiveShop(ShopToken token) {
+        return shops.findById(token.shopId()).filter(Shop::isActive).orElseThrow(InvitationService::notValid);
+    }
+
     private Invitation requireOpen(Optional<Invitation> invitation) {
-        return invitation
-                .filter(found -> !found.isExpired(clock.instant()))
-                .orElseThrow(() -> new ApiException(ErrorCode.LINK_NOT_VALID));
+        return invitation.filter(found -> !found.isExpired(clock.instant())).orElseThrow(InvitationService::notValid);
+    }
+
+    private static ApiException notValid() {
+        return new ApiException(ErrorCode.LINK_NOT_VALID);
     }
 
     private void logChange(

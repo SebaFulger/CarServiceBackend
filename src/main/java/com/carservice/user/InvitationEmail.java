@@ -4,9 +4,11 @@ import com.carservice.mail.Email;
 import com.carservice.mail.EmailAuthor;
 import com.carservice.mail.EmailKind;
 import com.carservice.mail.EmailText;
+import com.carservice.mail.PlainName;
 import com.carservice.mail.QueuedEmail;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
+import com.carservice.tenancy.ShopToken;
 import java.util.Map;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
@@ -30,18 +32,18 @@ class InvitationEmail implements EmailAuthor {
         return EmailKind.INVITATION;
     }
 
+    /** Nothing once the invitation is gone, or while the shop may not take anyone in. */
     @Override
     public Optional<Email> write(QueuedEmail due) {
-        Shop shop = shops.findById(due.shopId()).orElseThrow();
-        if (accounts.find(due.recipient()).isPresent()) {
-            return Optional.of(
-                    new Email(EmailText.INVITATION_WITH_ACCOUNT, shop.getLanguage(), Map.of("shop", shop.getName())));
-        }
-        return invitations
-                .giveToken(due.reference())
-                .map(token -> new Email(
-                        EmailText.INVITATION,
-                        shop.getLanguage(),
-                        Map.of("shop", shop.getName(), "token", token.text())));
+        return shops.findById(due.shopId())
+                .filter(Shop::isActive)
+                .flatMap(shop -> invitations.giveToken(due.reference()).map(token -> write(due, shop, token)));
+    }
+
+    private Email write(QueuedEmail due, Shop shop, ShopToken token) {
+        String shopName = PlainName.of(shop.getName());
+        return accounts.find(due.recipient()).isPresent()
+                ? new Email(EmailText.INVITATION_WITH_ACCOUNT, shop.getLanguage(), Map.of("shop", shopName))
+                : new Email(EmailText.INVITATION, shop.getLanguage(), Map.of("shop", shopName, "token", token.text()));
     }
 }

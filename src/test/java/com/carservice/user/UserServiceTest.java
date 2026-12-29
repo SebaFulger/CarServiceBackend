@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.carservice.common.Language;
@@ -34,9 +37,10 @@ class UserServiceTest {
 
     private final UserRepository users = mock();
     private final ShopRepository shops = mock();
+    private final InvitationService invitations = mock();
     private final List<Object> events = new ArrayList<>();
     private final UserService service =
-            new UserService(users, shops, mock(), events::add, Clock.fixed(NOW, ZoneOffset.UTC));
+            new UserService(users, shops, invitations, mock(), events::add, Clock.fixed(NOW, ZoneOffset.UTC));
 
     private final User colleague = new User("vlad@nord.test", "Vlad Câmpean", "hash", Role.OWNER);
 
@@ -71,6 +75,19 @@ class UserServiceTest {
 
         assertThat(events).isEmpty();
         assertThat(colleague.getRole()).isEqualTo(Role.READ_ONLY);
+    }
+
+    /** Otherwise they could come back through an invitation to themselves. */
+    @Test
+    void endsTheInvitationsOfWhoeverIsNoLongerAnActiveOwner() {
+        service.update(ME, COLLEAGUE, new UpdateUserRequest("Vlad", Role.OWNER, true, 3));
+        verify(invitations, never()).withdrawAllBy(any(), any());
+
+        service.update(ME, COLLEAGUE, new UpdateUserRequest("Vlad", Role.MECHANIC, true, 3));
+        service.update(ME, COLLEAGUE, new UpdateUserRequest("Vlad", Role.OWNER, false, 3));
+        service.remove(ME, COLLEAGUE);
+
+        verify(invitations, times(3)).withdrawAllBy(COLLEAGUE, ME);
     }
 
     @Test

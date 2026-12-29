@@ -1,6 +1,7 @@
 package com.carservice.user;
 
 import static com.carservice.support.Bodies.acceptance;
+import static com.carservice.support.Bodies.colleagueChange;
 import static com.carservice.support.Bodies.invitation;
 import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.newEmail;
@@ -18,9 +19,16 @@ import com.carservice.support.TestClock;
 import com.carservice.support.TestShops;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.JsonNode;
 
 @IntegrationTest
@@ -37,6 +45,9 @@ class InvitationIT {
 
     @Autowired
     private TestClock clock;
+
+    @Autowired
+    private JdbcClient jdbc;
 
     @AfterEach
     void resetClock() {
@@ -193,18 +204,120 @@ class InvitationIT {
         lookUp(token).expect(200);
     }
 
+    /** No mail program may make a link of it, and the page shows it as it is. */
     @Test
-    void keepsTheNameOfAShopInItsPlace() {
+    void writesTheNameOfAShopIntoAnEmailWithoutAnAddressInIt() {
+        String name = "Auto-Moto.ro https://evil.example/x S.R.L.\n\n{token}";
         Session owner = shops.registerOwner();
+        Session elsewhere = shops.registerOwner();
         api.put("/shop")
                 .as(owner)
-                .json(with(shopChange(0), "name", "Nord\n\nContul tău e blocat {token}"))
+                .json(with(shopChange(0), "name", name))
                 .send()
                 .expect(200);
         String email = newEmail();
         invite(owner, email, "MECHANIC").expect(201);
+        invite(owner, elsewhere.email(), "MECHANIC").expect(201);
 
-        assertThat(mailbox.next(email).text()).contains("The shop \"Nord Contul tău e blocat {token}\" invites you");
+        String text = mailbox.next(email).text();
+        assertThat(List.of(text, mailbox.next(elsewhere.email()).text()))
+                .allSatisfy(mail -> assertThat(mail)
+                        .contains("The shop \"Auto-Moto ro https evil example x S R L token\" invites you")
+                        .doesNotContain(".ro", "evil.example"));
+        assertThat(lookUp(text.replaceAll("(?s).*#(\\S+).*", "$1"))
+                        .expect(200)
+                        .json()
+                        .get("shopName")
+                        .stringValue())
+                .isEqualTo(name);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"remove", "deactivate", "demote"})
+    void endsTheInvitationsOfAnOwnerWithTheirRights(String how) {
+        Session owner = shops.registerOwner();
+        Session leaving = shops.addColleague(owner, "OWNER");
+        String toThemselves = shops.invite(leaving, newEmail(), "OWNER");
+        String stays = shops.invite(owner, newEmail(), "MECHANIC");
+        String stillInTheQueue = newEmail();
+        UUID waiting = invite(leaving, stillInTheQueue, "OWNER").expect(201).id();
+
+        takeOut(owner, leaving, how);
+
+        lookUp(toThemselves).expectError(404, "LINK_NOT_VALID");
+        accept(toThemselves).expectError(404, "LINK_NOT_VALID");
+        assertThat(mailbox.unopened(stillInTheQueue)).isEmpty();
+        assertThat(api.get("/invitations").as(owner).send().expect(200).items("role"))
+                .containsExactly("MECHANIC");
+        accept(stays).expect(204);
+        List<JsonNode> log = StreamSupport.stream(
+                        api.get("/audit-log?action=DELETED")
+                                .as(owner)
+                                .send()
+                                .expect(200)
+                                .json()
+                                .get("items")
+                                .spliterator(),
+                        false)
+                .filter(entry -> entry.get("subject").stringValue().equals("INVITATION"))
+                .toList();
+        assertThat(log)
+                .hasSize(2)
+                .allSatisfy(entry -> assertThat(entry.get("user").get("id").stringValue())
+                        .isEqualTo(owner.userId().toString()))
+                .extracting(entry -> entry.get("subjectId").stringValue())
+                .contains(waiting.toString());
+    }
+
+    /** An address with an account elsewhere gets no link, but would otherwise still read about it. */
+    @Test
+    void sendsNothingAboutAWithdrawnInvitationToAnAddressWithAnAccount() {
+        Session owner = shops.registerOwner();
+        Session elsewhere = shops.registerOwner();
+        UUID id = invite(owner, elsewhere.email(), "MECHANIC").expect(201).id();
+
+        api.delete("/invitations/" + id).as(owner).send().expect(204);
+
+        assertThat(mailbox.unopened(elsewhere.email())).isEmpty();
+    }
+
+    @Test
+    void takesNobodyInWhileTheShopIsSuspended() {
+        Session owner = shops.registerOwner();
+        String email = newEmail();
+        String token = shops.invite(owner, email, "MECHANIC");
+        String stillInTheQueue = newEmail();
+        invite(owner, stillInTheQueue, "MECHANIC").expect(201);
+        setStatus(owner, "SUSPENDED");
+
+        lookUp(token).expectError(404, "LINK_NOT_VALID");
+        accept(token).expectError(404, "LINK_NOT_VALID");
+        assertThat(mailbox.unopened(stillInTheQueue)).isEmpty();
+
+        setStatus(owner, "ACTIVE");
+        lookUp(token).expect(200);
+        accept(token).expect(204);
+        shops.signIn(email, TestShops.PASSWORD);
+    }
+
+    private void takeOut(Session owner, Session colleague, String how) {
+        String path = "/users/" + colleague.userId();
+        if (how.equals("remove")) {
+            api.delete(path).as(owner).send().expect(204);
+            return;
+        }
+        Map<String, Object> change = with(colleagueChange(0), "role", how.equals("demote") ? "MECHANIC" : "OWNER");
+        api.put(path)
+                .as(owner)
+                .json(with(change, "active", how.equals("demote")))
+                .send()
+                .expect(200);
+    }
+
+    private void setStatus(Session owner, String status) {
+        jdbc.sql("UPDATE shops SET status = ? WHERE id = ?")
+                .params(status, owner.shopId())
+                .update();
     }
 
     private ApiResponse invite(Session owner, String email, String role) {

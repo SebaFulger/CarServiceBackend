@@ -343,6 +343,29 @@ class OverlapIT {
         }
     }
 
+    /** Whoever comes second sees what the first has done, so no invitation outlives the rights of its sender. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void leavesNoInvitationOfAnOwnerWhoIsTakenOutMeanwhile(boolean invitationFirst) {
+        Session leaving = shops.addColleague(owner, "OWNER");
+        Supplier<ApiResponse> invite = () -> api.post("/invitations")
+                .as(leaving)
+                .json(Bodies.invitation(Bodies.newEmail()))
+                .send();
+        Supplier<ApiResponse> demote = () -> takeOut("demote", owner, leaving).expect(200);
+
+        List<ApiResponse> answers =
+                queue.at("shops", owner.shopId(), invitationFirst ? List.of(invite, demote) : List.of(demote, invite));
+
+        if (invitationFirst) {
+            answers.getFirst().expect(201);
+        } else {
+            answers.getLast().expectError(403, "FORBIDDEN");
+        }
+        assertThat(api.get("/invitations").as(owner).send().expect(200).items("id"))
+                .isEmpty();
+    }
+
     /** The first job and another currency, in both orders: the amount must never end up in a currency it was not in. */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})

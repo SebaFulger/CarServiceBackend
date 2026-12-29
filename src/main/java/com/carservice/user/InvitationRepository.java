@@ -1,6 +1,7 @@
 package com.carservice.user;
 
 import jakarta.persistence.LockModeType;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -27,6 +28,11 @@ interface InvitationRepository extends Repository<Invitation, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select i from Invitation i where i.tokenHash = :hash")
     Optional<Invitation> findAndLock(String hash);
+
+    /** Waits for whoever is accepting one of them at this moment. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select i from Invitation i where i.invitedBy = :userId order by i.id")
+    List<Invitation> findAndLockAllBy(UUID userId);
 
     /** Waits for someone who is accepting it at this moment. */
     @Modifying

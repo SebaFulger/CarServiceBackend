@@ -173,6 +173,7 @@ paths:
       tags: [auth]
       operationId: lookUpInvitation
       summary: What the invitation behind a link says
+      description: 404 `LINK_NOT_VALID` also while the shop is suspended or closed.
       security: []
       requestBody:
         required: true
@@ -195,7 +196,7 @@ paths:
       summary: Join the shop with a name and a password of one's own
       description: |
         Does not sign in. 409 `EMAIL_TAKEN` if the address has an account by now. Whoever holds the link owns the
-        address, so this tells nothing to anyone else.
+        address, so this tells nothing to anyone else. 404 `LINK_NOT_VALID` also while the shop is suspended or closed.
       security: []
       requestBody:
         required: true
@@ -464,7 +465,8 @@ paths:
       operationId: updateUser
       summary: Change a colleague's name, role or access
       description: |
-        Roles: OWNER. A new role applies from the user's next request. Deactivating ends all their sessions.
+        Roles: OWNER. A new role applies from the user's next request. Deactivating ends all their sessions. Deactivating
+        an owner or taking the role away also ends the invitations they have sent.
         409 `LAST_OWNER` if the shop would be left without an active owner.
       requestBody:
         required: true
@@ -485,7 +487,8 @@ paths:
       operationId: deleteUser
       summary: Remove a colleague
       description: |
-        Roles: OWNER. Ends their sessions and frees the email. Their name stays on past work.
+        Roles: OWNER. Ends their sessions and the invitations they have sent, and frees the email. Their name stays on
+        past work.
         409 `LAST_OWNER` if the shop would be left without an active owner.
       responses:
         "204": { description: User removed }
@@ -516,8 +519,10 @@ paths:
       description: |
         Roles: OWNER. The link is valid for 7 days. Inviting an address again replaces its invitation and sends a new
         link. 409 `EMAIL_TAKEN` only if the address belongs to someone in this shop. If it has an account elsewhere,
-        the answer is the same as for any other address, and the email explains it to the person. At most 20 a day for
-        each shop, then 429 `RATE_LIMITED`.
+        the answer is the same as for any other address, and the email explains it to the person. 429 `RATE_LIMITED`
+        after 3 invitations of the shop for one address in an hour, or 20 in a day; the one before then stays.
+
+        An invitation ends when the owner who sent it is removed, deactivated or no longer an owner.
       requestBody:
         required: true
         content:

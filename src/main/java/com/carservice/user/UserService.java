@@ -21,6 +21,7 @@ class UserService {
 
     private final UserRepository users;
     private final ShopRepository shops;
+    private final InvitationService invitations;
     private final AuditLog auditLog;
     private final ApplicationEventPublisher events;
     private final Clock clock;
@@ -28,11 +29,13 @@ class UserService {
     UserService(
             UserRepository users,
             ShopRepository shops,
+            InvitationService invitations,
             AuditLog auditLog,
             ApplicationEventPublisher events,
             Clock clock) {
         this.users = users;
         this.shops = shops;
+        this.invitations = invitations;
         this.auditLog = auditLog;
         this.events = events;
         this.clock = clock;
@@ -74,6 +77,9 @@ class UserService {
         users.saveAndFlush(user);
         requireActiveOwner();
         auditLog.recordChange(me.userId(), AuditAction.UPDATED, AuditSubject.USER, id, before, user.profile());
+        if (!user.isActiveOwner()) {
+            invitations.withdrawAllBy(id, me);
+        }
         if (!user.isActive()) {
             events.publishEvent(new UserLostAccess(id));
         }
@@ -87,6 +93,7 @@ class UserService {
         users.saveAndFlush(user);
         requireActiveOwner();
         auditLog.recordChange(me.userId(), AuditAction.DELETED, AuditSubject.USER, id, user.profile(), null);
+        invitations.withdrawAllBy(id, me);
         events.publishEvent(new UserLostAccess(id));
     }
 

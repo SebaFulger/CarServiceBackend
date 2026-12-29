@@ -21,6 +21,7 @@ import com.carservice.mail.EmailKind;
 import com.carservice.mail.EmailQueue;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
+import com.carservice.shop.ShopStatus;
 import com.carservice.tenancy.Role;
 import com.carservice.tenancy.ShopToken;
 import com.carservice.tenancy.SignedInUser;
@@ -28,6 +29,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -63,6 +65,7 @@ class InvitationServiceTest {
         Shop shop = new Shop(ME.shopId(), "Atelier Nord", Language.RO);
         when(shops.findAndLock(ME.shopId())).thenReturn(Optional.of(shop));
         when(shops.findById(ME.shopId())).thenReturn(Optional.of(shop));
+        when(users.find(ME.userId())).thenReturn(Optional.of(new User("ana@nord.test", "Ana Pop", "hash", Role.OWNER)));
         when(users.save(any())).thenAnswer(call -> withId(call.getArgument(0)));
         when(invitations.save(any())).thenAnswer(call -> withId(call.getArgument(0)));
     }
@@ -98,6 +101,56 @@ class InvitationServiceTest {
 
         verify(invitations, never()).deleteByEmail(any());
         verify(emails, never()).add(any(), any(), any(), any());
+    }
+
+    /** Someone else took the role away while the request waited for the shop. */
+    @Test
+    void refusesSomeoneWhoIsNoLongerAnActiveOwner() {
+        User demoted = new User("ana@nord.test", "Ana Pop", "hash", Role.MECHANIC);
+        User deactivated = new User("ana@nord.test", "Ana Pop", "hash", Role.OWNER);
+        deactivated.update("Ana Pop", Role.OWNER, false);
+
+        when(users.find(ME.userId())).thenReturn(Optional.of(demoted), Optional.of(deactivated), Optional.empty());
+
+        for (int i = 0; i < 3; i++) {
+            assertRefused(ErrorCode.FORBIDDEN, () -> service.invite(ME, REQUEST));
+        }
+        verify(invitations, never()).save(any());
+    }
+
+    @Test
+    void withdrawsEverythingSomeoneHasSentAndLogsEach() {
+        UUID inviter = UUID.randomUUID();
+        List<Invitation> sent = List.of(
+                withId(new Invitation("vlad@nord.test", Role.MECHANIC, inviter, NOW, NOW)),
+                withId(new Invitation("ana@acasa.test", Role.OWNER, inviter, NOW, NOW)));
+        when(invitations.findAndLockAllBy(inviter)).thenReturn(sent);
+
+        service.withdrawAllBy(inviter, ME);
+
+        for (Invitation invitation : sent) {
+            verify(invitations).delete(invitation);
+            verify(auditLog)
+                    .recordChange(
+                            ME.userId(),
+                            AuditAction.DELETED,
+                            AuditSubject.INVITATION,
+                            invitation.getId(),
+                            invitation.details(),
+                            null);
+        }
+    }
+
+    @Test
+    void takesNobodyInWhileTheShopIsSuspended() {
+        store(NOW.plusSeconds(1));
+        Shop suspended = new Shop(ME.shopId(), "Atelier Nord", Language.RO);
+        ReflectionTestUtils.setField(suspended, "status", ShopStatus.SUSPENDED);
+        when(shops.findById(ME.shopId())).thenReturn(Optional.of(suspended));
+
+        assertRefused(ErrorCode.LINK_NOT_VALID, () -> service.lookUp(TOKEN));
+        assertRefused(ErrorCode.LINK_NOT_VALID, () -> service.accept(TOKEN, "Vlad Câmpean", "hash"));
+        verify(users, never()).save(any());
     }
 
     @Test
