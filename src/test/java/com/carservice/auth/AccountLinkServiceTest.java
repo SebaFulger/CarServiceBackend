@@ -55,6 +55,7 @@ class AccountLinkServiceTest {
         ReflectionTestUtils.setField(user, "id", ME.userId());
         ReflectionTestUtils.setField(user, "shopId", ME.shopId());
         when(users.findAndLock(ME.userId())).thenReturn(Optional.of(user));
+        when(users.find(ME.userId())).thenReturn(Optional.of(user));
         when(links.save(any())).thenAnswer(call -> {
             AccountLink saved = call.getArgument(0);
             ReflectionTestUtils.setField(saved, "id", UUID.randomUUID());
@@ -158,7 +159,7 @@ class AccountLinkServiceTest {
     void refusesANewEmailIfThePasswordChangedAfterItWasChecked() {
         store(AccountLinkKind.CHANGE_EMAIL, "ana@sud.test");
 
-        assertThat(service.requireEmailChange(HASH)).isEqualTo(ME.userId());
+        assertThat(service.requireEmailChange(HASH)).isSameAs(user);
         assertNotValid(() -> service.changeEmail(HASH, "older-hash"));
 
         assertThat(user.getEmail()).isEqualTo("ana@nord.test");

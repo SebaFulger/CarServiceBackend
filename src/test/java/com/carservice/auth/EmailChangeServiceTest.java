@@ -20,6 +20,7 @@ import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.Role;
 import com.carservice.tenancy.ShopToken;
 import com.carservice.tenancy.SignedInUser;
+import com.carservice.user.User;
 import java.sql.SQLException;
 import java.util.Optional;
 import java.util.UUID;
@@ -34,6 +35,7 @@ class EmailChangeServiceTest {
     private static final SignedInUser ME =
             new SignedInUser(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), Role.MECHANIC);
     private static final ChangeEmailRequest REQUEST = new ChangeEmailRequest("ANA@sud.test", "current");
+    private static final User ANA = new User("ana@nord.test", "Ana Pop", "hash", Role.MECHANIC);
     private static final ShopToken TOKEN = ShopToken.generate(ME.shopId());
 
     private static final ConfirmEmailChangeRequest CONFIRMATION =
@@ -127,8 +129,8 @@ class EmailChangeServiceTest {
     }
 
     private OngoingStubbing<String> prove() {
-        when(links.requireEmailChange(TOKEN.hash())).thenReturn(ME.userId());
-        return when(currentPassword.prove(ME.userId(), "current", "password"));
+        when(links.requireEmailChange(TOKEN.hash())).thenReturn(ANA);
+        return when(currentPassword.prove(ANA, "current", "password"));
     }
 
     private static void assertRefused(Executable call) {

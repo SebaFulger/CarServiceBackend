@@ -15,11 +15,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carservice.support.ApiClient;
 import com.carservice.support.ApiResponse;
+import com.carservice.support.Bodies;
 import com.carservice.support.IntegrationTest;
 import com.carservice.support.LeakedPasswordService;
 import com.carservice.support.MailServer.Mail;
 import com.carservice.support.Mailbox;
 import com.carservice.support.Session;
+import com.carservice.support.Team;
 import com.carservice.support.TestClock;
 import com.carservice.support.TestShops;
 import java.time.Duration;
@@ -299,6 +301,37 @@ class AccountEmailsIT {
         login(ana, TestShops.PASSWORD).expect(200);
         confirmNewEmail(token, stranger.password()).expectError(404, "LINK_NOT_VALID");
         login(stranger.email(), stranger.password()).expect(200);
+    }
+
+    @Test
+    void endsTheLinksOfSomeoneWhoIsDeactivated() {
+        Team team = shops.registerTeam();
+        String newAddress = shops.askForNewEmail(team.mechanic(), newEmail());
+        String newPassword = shops.askForNewPassword(team.mechanic().email());
+
+        api.put("/users/" + team.mechanic().userId())
+                .as(team.owner())
+                .json(Bodies.with(Bodies.colleagueChange(0), "active", false))
+                .send()
+                .expect(200);
+
+        lookUpNewEmail(newAddress).expectError(404, "LINK_NOT_VALID");
+        confirmNewEmail(newAddress, team.mechanic().password()).expectError(404, "LINK_NOT_VALID");
+        api.post("/auth/password-reset/confirm")
+                .json(Bodies.passwordReset(newPassword))
+                .send()
+                .expectError(404, "LINK_NOT_VALID");
+    }
+
+    @Test
+    void endsALinkToANewAddressWhenItsPersonIsRemoved() {
+        Team team = shops.registerTeam();
+        String token = shops.askForNewEmail(team.mechanic(), newEmail());
+
+        api.delete("/users/" + team.mechanic().userId()).as(team.owner()).send().expect(204);
+
+        confirmNewEmail(token, team.mechanic().password()).expectError(404, "LINK_NOT_VALID");
+        lookUpNewEmail(token).expectError(404, "LINK_NOT_VALID");
     }
 
     @Test

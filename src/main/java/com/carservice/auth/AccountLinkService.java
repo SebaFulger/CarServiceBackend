@@ -107,8 +107,9 @@ class AccountLinkService {
 
     /** @return whose email it would change */
     @Transactional(readOnly = true)
-    UUID requireEmailChange(String tokenHash) {
-        return findUserId(tokenHash, AccountLinkKind.CHANGE_EMAIL);
+    User requireEmailChange(String tokenHash) {
+        return users.find(findUserId(tokenHash, AccountLinkKind.CHANGE_EMAIL))
+                .orElseThrow(AccountLinkService::notValid);
     }
 
     /** @return the email of the user, who has to sign in again everywhere */

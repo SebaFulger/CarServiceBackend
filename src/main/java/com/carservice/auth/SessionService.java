@@ -152,9 +152,10 @@ class SessionService {
         return true;
     }
 
-    /** Part of the transaction that takes the access away, which has already locked the user. */
+    /** Part of the transaction that takes the access away, which has already locked the user. Open links end as well. */
     @EventListener
     void endAll(UserLostAccess event) {
+        links.deleteAll(event.userId());
         sessions.revokeAll(event.userId(), clock.instant());
     }
 

@@ -61,6 +61,8 @@ class UserServiceTest {
         service.update(ME, COLLEAGUE, new UpdateUserRequest("Vlad Câmpean", Role.OWNER, false, 3));
 
         assertThat(events).containsExactly(new UserLostAccess(COLLEAGUE));
+        // Their open links end, so the next one must not be dropped as one too many.
+        verify(emails).forgetSentTo("vlad@nord.test");
     }
 
     @Test

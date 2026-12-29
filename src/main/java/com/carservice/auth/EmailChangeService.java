@@ -7,7 +7,7 @@ import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.ShopToken;
 import com.carservice.tenancy.SignedInUser;
 import com.carservice.tenancy.TenantScope;
-import java.util.UUID;
+import com.carservice.user.User;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
@@ -49,8 +49,8 @@ class EmailChangeService {
         ShopToken token = ShopToken.ofLink(request.token());
         try {
             TenantScope.inShop(token.shopId(), () -> {
-                UUID userId = links.requireEmailChange(token.hash());
-                String provenHash = currentPassword.prove(userId, request.password(), "password");
+                User user = links.requireEmailChange(token.hash());
+                String provenHash = currentPassword.prove(user, request.password(), "password");
                 links.changeEmail(token.hash(), provenHash);
             });
         } catch (DataIntegrityViolationException e) {

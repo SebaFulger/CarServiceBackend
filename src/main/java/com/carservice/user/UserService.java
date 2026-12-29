@@ -85,6 +85,7 @@ class UserService {
             invitations.withdrawAllBy(id, me);
         }
         if (!user.isActive()) {
+            emails.forgetSentTo(user.getEmail());
             events.publishEvent(new UserLostAccess(id));
         }
         return UserResponse.from(user);

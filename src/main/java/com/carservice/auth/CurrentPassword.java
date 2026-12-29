@@ -1,6 +1,7 @@
 package com.carservice.auth;
 
 import com.carservice.common.error.ApiException;
+import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
 import com.carservice.user.Passwords;
 import com.carservice.user.User;
@@ -29,7 +30,11 @@ class CurrentPassword {
      * @return the hash it was checked against. The change that follows has to compare it again, under a lock.
      */
     String prove(UUID userId, String typed, String field) {
-        User user = users.find(userId).orElseThrow();
+        return prove(users.find(userId).orElseThrow(() -> new ApiException(ErrorCode.UNAUTHENTICATED)), typed, field);
+    }
+
+    /** The same for someone who is not signed in. */
+    String prove(User user, String typed, String field) {
         throttle.countAttempt(user.getEmail());
         if (!passwords.matches(typed, user.getPasswordHash())) {
             throw wrong(field);

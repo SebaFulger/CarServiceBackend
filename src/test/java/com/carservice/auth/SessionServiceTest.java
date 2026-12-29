@@ -21,6 +21,7 @@ import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
 import com.carservice.user.Credentials;
 import com.carservice.user.User;
+import com.carservice.user.UserLostAccess;
 import com.carservice.user.UserRepository;
 import java.time.Clock;
 import java.time.Duration;
@@ -132,6 +133,14 @@ class SessionServiceTest {
         order.verify(shops).findAndLockShared(shop.getId());
         order.verify(users).findAndLockShared(user.getId());
         order.verify(sessions).save(any());
+    }
+
+    @Test
+    void endsTheSessionsAndTheOpenLinksOfSomeoneWhoLosesAccess() {
+        service.endAll(new UserLostAccess(user.getId()));
+
+        verify(sessions).revokeAll(user.getId(), NOW);
+        verify(links).deleteAll(user.getId());
     }
 
     @Test
