@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
+import com.carservice.common.security.LoginThrottle;
 import com.carservice.mail.EmailKind;
 import com.carservice.mail.EmailQueue;
 import com.carservice.tenancy.ShopToken;

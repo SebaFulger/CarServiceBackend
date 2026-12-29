@@ -1,4 +1,4 @@
-package com.carservice.auth;
+package com.carservice.common.security;
 
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;

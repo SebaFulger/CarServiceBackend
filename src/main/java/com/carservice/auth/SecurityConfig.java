@@ -1,6 +1,7 @@
 package com.carservice.auth;
 
 import com.carservice.common.error.ApiErrorWriter;
+import com.carservice.common.security.SecurityErrors;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;

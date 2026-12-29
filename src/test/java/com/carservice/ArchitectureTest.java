@@ -230,7 +230,7 @@ class ArchitectureTest {
     @ArchTest
     static final ArchRule nativeSqlStaysWithTheTablesOutsideTheShops = noClasses()
             .that()
-            .doNotHaveFullyQualifiedName("com.carservice.auth.LoginThrottle")
+            .doNotHaveFullyQualifiedName("com.carservice.common.security.LoginThrottle")
             .and()
             .doNotHaveFullyQualifiedName("com.carservice.auth.Registrations")
             .and()

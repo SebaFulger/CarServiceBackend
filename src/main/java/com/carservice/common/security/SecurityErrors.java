@@ -1,4 +1,4 @@
-package com.carservice.auth;
+package com.carservice.common.security;
 
 import com.carservice.common.error.ApiErrorWriter;
 import com.carservice.common.error.ErrorCode;
@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 
 /** Answers for the security filters, which refuse requests before any controller runs. */
 @Component
-class SecurityErrors implements AuthenticationEntryPoint, AccessDeniedHandler, RequestRejectedHandler {
+public class SecurityErrors implements AuthenticationEntryPoint, AccessDeniedHandler, RequestRejectedHandler {
 
     private final ApiErrorWriter errors;
 

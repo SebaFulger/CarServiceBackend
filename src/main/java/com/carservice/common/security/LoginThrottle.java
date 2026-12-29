@@ -1,4 +1,4 @@
-package com.carservice.auth;
+package com.carservice.common.security;
 
 import com.carservice.common.Sha256;
 import com.carservice.common.error.ApiException;
@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
  * table belongs to no shop. Call it outside a transaction, so that a failed sign-in does not roll its own attempt back.
  */
 @Component
-class LoginThrottle {
+public class LoginThrottle {
 
     private final JdbcClient jdbc;
     private final LoginThrottleProperties limits;
@@ -31,7 +31,7 @@ class LoginThrottle {
     }
 
     /** Counts the attempt before the password is checked, and refuses it if the email is locked. */
-    void countAttempt(String email) {
+    public void countAttempt(String email) {
         String key = Sha256.hex(email);
         Instant now = clock.instant();
         int counted = jdbc.sql("""
@@ -51,13 +51,13 @@ class LoginThrottle {
     }
 
     /** For a password that turned out to be right. */
-    void clear(String email) {
+    public void clear(String email) {
         jdbc.sql("DELETE FROM login_throttles WHERE email_hash = :key")
                 .param("key", Sha256.hex(email))
                 .update();
     }
 
-    int deleteExpired() {
+    public int deleteExpired() {
         return jdbc.sql("DELETE FROM login_throttles WHERE resets_at <= :now")
                 .param("now", SqlTime.utc(clock.instant()))
                 .update();
