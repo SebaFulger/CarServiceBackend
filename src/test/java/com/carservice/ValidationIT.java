@@ -325,8 +325,8 @@ class ValidationIT {
         signIn(email, longest.substring(0, 36)).expectError(401, "INVALID_CREDENTIALS");
         for (var wrong : Map.of("ș".repeat(11), "TOO_SHORT", "ș".repeat(36) + "a", "TOO_LONG")
                 .entrySet()) {
-            api.post("/auth/register")
-                    .json(Bodies.with(Bodies.registration(newEmail()), "password", wrong.getKey()))
+            api.post("/auth/register/confirm")
+                    .json(Bodies.with(Bodies.newShop("unknown"), "password", wrong.getKey()))
                     .send()
                     .expectError(400, "VALIDATION_FAILED", "password " + wrong.getValue());
         }
@@ -412,9 +412,11 @@ class ValidationIT {
 
         Map<String, Request> valid = new LinkedHashMap<>();
         valid.put("POST /auth/register", new Request("/auth/register", Bodies.registration(newEmail()), 202));
+        String registration = shops.askForShop(newcomer);
+        valid.put("POST /auth/register/lookup", new Request("/auth/register/lookup", Bodies.link(registration), 200));
         valid.put(
                 "POST /auth/register/confirm",
-                new Request("/auth/register/confirm", Bodies.link(shops.askForShop(newcomer)), 204));
+                new Request("/auth/register/confirm", Bodies.newShop(registration), 204));
         valid.put(
                 "POST /auth/password-reset",
                 new Request("/auth/password-reset", new HashMap<>(Map.of("email", caller.email())), 202));

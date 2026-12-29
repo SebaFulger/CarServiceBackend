@@ -8,6 +8,7 @@ import static com.carservice.support.Bodies.invitation;
 import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.newCustomer;
 import static com.carservice.support.Bodies.newEmail;
+import static com.carservice.support.Bodies.newShop;
 import static com.carservice.support.Bodies.newVehicle;
 import static com.carservice.support.Bodies.newWork;
 import static com.carservice.support.Bodies.ownChange;
@@ -58,6 +59,7 @@ class RolesIT {
     /** The status each caller gets, in the order above. */
     private static final String TABLE = """
             POST /auth/register           | 202 202 202 202
+            POST /auth/register/lookup    | 200 200 200 200
             POST /auth/register/confirm   | 204 204 204 204
             POST /auth/password-reset     | 202 202 202 202
             POST /auth/password-reset/confirm | 204 204 204 204
@@ -192,7 +194,8 @@ class RolesIT {
         Session caller = anonymous ? team.owner() : team.withRole(cell.caller());
         Call request = switch (cell.endpoint()) {
             case "POST /auth/register" -> api.post("/auth/register").json(registration(newEmail()));
-            case "POST /auth/register/confirm" -> api.post(pathOf(cell)).json(link(shops.askForShop(newEmail())));
+            case "POST /auth/register/lookup" -> api.post(pathOf(cell)).json(link(shops.askForShop(newEmail())));
+            case "POST /auth/register/confirm" -> api.post(pathOf(cell)).json(newShop(shops.askForShop(newEmail())));
             case "POST /auth/password-reset" -> api.post(pathOf(cell)).json(Map.of("email", caller.email()));
             case "POST /auth/password-reset/confirm" ->
                 api.post(pathOf(cell))

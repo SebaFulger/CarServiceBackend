@@ -211,7 +211,7 @@ class OverlapIT {
             case "a registration" -> {
                 String token = shops.askForShop(email);
                 yield () -> api.post("/auth/register/confirm")
-                        .json(Bodies.link(token))
+                        .json(Bodies.newShop(token))
                         .send();
             }
             case "a new password" -> {
@@ -243,6 +243,28 @@ class OverlapIT {
                 .allSatisfy(answer -> answer.expectError(404, "LINK_NOT_VALID"));
     }
 
+    /** Every link for an address works, until one of them has made the account. */
+    @Test
+    void makesOneShopOutOfTwoLinksForOneAddress() {
+        String email = Bodies.newEmail();
+        List<String> tokens = List.of(shops.askForShop(email), shops.askForShop(email));
+
+        List<ApiResponse> answers = Race.between(
+                () -> api.post("/auth/register/confirm")
+                        .json(Bodies.newShop(tokens.getFirst()))
+                        .send(),
+                () -> api.post("/auth/register/confirm")
+                        .json(Bodies.newShop(tokens.getLast()))
+                        .send());
+
+        assertThat(answers).filteredOn(answer -> answer.status() == 204).hasSize(1);
+        assertThat(answers)
+                .filteredOn(answer -> answer.status() != 204)
+                .allSatisfy(answer -> answer.expectError(404, "LINK_NOT_VALID"));
+        assertThat(shopsWithoutAnyone()).isZero();
+        shops.signIn(email, TestShops.PASSWORD);
+    }
+
     /** Someone is invited by two shops and registers one of their own, and clicks on all three links at once. */
     @Test
     void givesAnAddressToTheFirstClick() {
@@ -259,7 +281,7 @@ class OverlapIT {
                         .json(Bodies.acceptance(elsewhere))
                         .send(),
                 () -> api.post("/auth/register/confirm")
-                        .json(Bodies.link(ownShop))
+                        .json(Bodies.newShop(ownShop))
                         .send());
 
         assertThat(answers).filteredOn(answer -> answer.status() == 204).hasSize(1);
@@ -272,11 +294,7 @@ class OverlapIT {
         if (registration.status() != 204) {
             registration.expectError(404, "LINK_NOT_VALID");
         }
-        assertThat(jdbc.sql("SELECT count(*) FROM shops s WHERE NOT EXISTS (SELECT FROM users WHERE shop_id = s.id)")
-                        .query(Long.class)
-                        .single())
-                .as("shops without anyone")
-                .isZero();
+        assertThat(shopsWithoutAnyone()).isZero();
     }
 
     @Test
@@ -393,6 +411,12 @@ class OverlapIT {
             }
             default -> throw new IllegalArgumentException(table);
         };
+    }
+
+    private long shopsWithoutAnyone() {
+        return jdbc.sql("SELECT count(*) FROM shops s WHERE NOT EXISTS (SELECT FROM users WHERE shop_id = s.id)")
+                .query(Long.class)
+                .single();
     }
 
     private ApiResponse edit(Target target) {

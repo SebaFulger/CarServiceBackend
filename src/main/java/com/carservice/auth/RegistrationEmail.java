@@ -11,10 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
 
-/**
- * The link that creates the shop, or for an address with an account, that it has one. Says nothing of what was typed in
- * the form: anyone could use it to send a text of their own to anybody.
- */
+/** The link that creates the shop, or for an address with an account, that it has one. */
 @Component
 class RegistrationEmail implements EmailAuthor {
 
@@ -41,7 +38,7 @@ class RegistrationEmail implements EmailAuthor {
             return new Email(EmailText.REGISTRATION_WITH_ACCOUNT, registration.language(), Map.of());
         }
         ShopToken token = ShopToken.generate(registration.id());
-        registrations.giveLink(registration, token.hash());
+        registrations.giveLink(registration.id(), token.hash());
         return new Email(EmailText.CONFIRM_REGISTRATION, registration.language(), Map.of("token", token.text()));
     }
 }

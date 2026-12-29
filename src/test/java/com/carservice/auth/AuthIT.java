@@ -65,9 +65,14 @@ class AuthIT {
     }
 
     @Test
-    void refusesALeakedPassword() {
-        register(newEmail(), LeakedPasswordService.LEAKED)
+    void refusesALeakedPasswordAndKeepsTheLink() {
+        String token = shops.askForShop(newEmail());
+
+        api.post("/auth/register/confirm")
+                .json(Bodies.with(Bodies.newShop(token), "password", LeakedPasswordService.LEAKED))
+                .send()
                 .expectError(400, "VALIDATION_FAILED", "password BREACHED_PASSWORD");
+        api.post("/auth/register/confirm").json(Bodies.newShop(token)).send().expect(204);
     }
 
     @Test
@@ -348,22 +353,20 @@ class AuthIT {
     @Test
     void namesEveryWrongFieldOfARegistration() {
         api.post("/auth/register")
-                .json(Map.of("shopName", " ", "fullName", "x".repeat(121), "email", "ana", "password", "scurta"))
+                .json(Map.of("email", "ana"))
+                .send()
+                .expectError(400, "VALIDATION_FAILED", "email INVALID_FORMAT", "language REQUIRED");
+        api.post("/auth/register/confirm")
+                .json(Map.of("shopName", " ", "fullName", "x".repeat(121), "password", "scurta"))
                 .send()
                 .expectError(
                         400,
                         "VALIDATION_FAILED",
-                        "email INVALID_FORMAT",
                         "fullName TOO_LONG",
                         "language REQUIRED",
                         "password TOO_SHORT",
-                        "shopName REQUIRED");
-    }
-
-    private ApiResponse register(String email, String password) {
-        return api.post("/auth/register")
-                .json(Bodies.with(Bodies.registration(email), "password", password))
-                .send();
+                        "shopName REQUIRED",
+                        "token REQUIRED");
     }
 
     private ApiResponse login(String email, String password) {

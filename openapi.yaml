@@ -17,6 +17,14 @@ info:
     - Lists put equal values in order of `id`, in the same direction as the sort, so pages do not overlap.
     - A one-time link carries its token after `#`, which browsers never send. The page posts it in a body, so that no
       token is ever in an address or a log. 404 `LINK_NOT_VALID` covers unknown, used, replaced and expired alike.
+      The links in emails are these four pages of the web app. A path stays as long as an old email can lead there:
+
+      | Page | Its button calls |
+      |---|---|
+      | `/confirm-registration#<token>` | `lookUpRegistration`, then `confirmRegistration` |
+      | `/accept-invitation#<token>` | `lookUpInvitation`, then `acceptInvitation` |
+      | `/reset-password#<token>` | `resetPassword` |
+      | `/confirm-email#<token>` | `confirmEmailChange` |
     - Every error has the `ApiError` body, and every response has an `X-Request-Id` header. An answer without
       them comes from the proxy: the API did not answer (502, 504), or the request could not be read (400, 414).
     - Every 429 has a `Retry-After` header, in seconds.
@@ -49,9 +57,10 @@ paths:
       operationId: registerShop
       summary: Ask for a new shop
       description: |
-        Always 202, and always the same work, whether or not the email has an account. Nothing is created yet. The
-        email that follows either has a link that creates the shop, valid for 48 hours, or says that the address
-        already has an account. Asking again sends a new link.
+        Always 202, and always the same work, whether or not the email has an account. Nothing is created yet, and
+        nothing about the shop or the person is asked: anyone can name any address. The email that follows either has a
+        link, valid for 48 hours, or says that the address already has an account. Every link that was sent works until
+        one of them has been used. After three in an hour, no other email follows, but those three still work.
       security: []
       requestBody:
         required: true
@@ -62,20 +71,43 @@ paths:
         "202": { description: An email is on its way }
         default: { $ref: "#/components/responses/Error" }
 
-  /auth/register/confirm:
+  /auth/register/lookup:
     post:
       tags: [auth]
-      operationId: confirmRegistration
-      summary: Create the shop and its first owner
+      operationId: lookUpRegistration
+      summary: The address behind a link for a new shop
       description: |
-        Called from a button on the page behind the link, because mail scanners open links by themselves. Does not sign
-        in. 404 `LINK_NOT_VALID` also if the email has got an account in the meantime.
+        Called from a button on the page behind the link, because mail scanners open links by themselves. 404
+        `LINK_NOT_VALID` also if the email has got an account in the meantime.
       security: []
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/LinkRequest" }
+      responses:
+        "200":
+          description: The email that the new account will have
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RegistrationPreview" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/register/confirm:
+    post:
+      tags: [auth]
+      operationId: confirmRegistration
+      summary: Create the shop and its first owner
+      description: |
+        The names and the password come from whoever reads the mailbox, and from nobody else. Does not sign in. 404 `LINK_NOT_VALID` also if the email has got an account in the meantime,
+        which is what the first of several links does to the others.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfirmRegistrationRequest" }
       responses:
         "204": { description: Shop and owner created }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -1134,14 +1166,29 @@ components:
 
     RegisterRequest:
       type: object
-      required: [shopName, fullName, email, password, language]
+      required: [email, language]
       properties:
+        email: { $ref: "#/components/schemas/Email" }
+        language:
+          description: Of the email.
+          $ref: "#/components/schemas/Language"
+
+    RegistrationPreview:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string }
+
+    ConfirmRegistrationRequest:
+      type: object
+      required: [token, shopName, fullName, password, language]
+      properties:
+        token: { type: string, minLength: 1, maxLength: 200 }
         shopName: { type: string, minLength: 1, maxLength: 120 }
         fullName: { type: string, minLength: 1, maxLength: 120 }
-        email: { type: string, format: email, maxLength: 254 }
         password: { $ref: "#/components/schemas/Password" }
         language:
-          description: Of the emails, and of the shop to begin with.
+          description: Of the shop to begin with.
           $ref: "#/components/schemas/Language"
 
     LinkRequest:

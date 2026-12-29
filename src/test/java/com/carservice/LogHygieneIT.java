@@ -181,8 +181,12 @@ class LogHygieneIT {
                 .json(Map.of("email", owner.email(), "password", "gresit-de-tot"))
                 .send()
                 .expectError(401, "INVALID_CREDENTIALS");
+        api.post("/auth/register/confirm")
+                .json(Bodies.with(Bodies.newShop("unknown"), "password", "gresit-de-tot"))
+                .send()
+                .expectError(404, "LINK_NOT_VALID");
         api.post("/auth/register")
-                .json(Bodies.with(Bodies.registration(owner.email()), "password", "gresit-de-tot"))
+                .json(Bodies.registration(owner.email()))
                 .send()
                 .expect(202);
         assertThat(mailbox.next(owner.email()).subject()).isEqualTo("Ai deja un cont CarService");

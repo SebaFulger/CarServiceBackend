@@ -75,7 +75,8 @@ class RateLimitFilter extends OncePerRequestFilter {
                     case REGISTER, REQUEST_PASSWORD_RESET -> Kind.ACCOUNT_REQUEST;
                     case LOGIN, MOBILE_LOGIN -> Kind.SIGN_IN;
                     case REFRESH, MOBILE_REFRESH -> Kind.REFRESH;
-                    case CONFIRM_REGISTRATION,
+                    case LOOK_UP_REGISTRATION,
+                            CONFIRM_REGISTRATION,
                             RESET_PASSWORD,
                             CONFIRM_EMAIL_CHANGE,
                             LOOK_UP_INVITATION,

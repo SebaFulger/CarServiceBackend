@@ -19,13 +19,18 @@ public final class Bodies {
     }
 
     public static Map<String, Object> registration(String email) {
+        return new HashMap<>(Map.of("email", email, "language", "RO"));
+    }
+
+    /** Sent from the page behind the link. */
+    public static Map<String, Object> newShop(String token) {
         return new HashMap<>(Map.of(
+                "token",
+                token,
                 "shopName",
                 "Atelier Nord",
                 "fullName",
                 "Ștefan Moldovan",
-                "email",
-                email,
                 "password",
                 TestShops.PASSWORD,
                 "language",

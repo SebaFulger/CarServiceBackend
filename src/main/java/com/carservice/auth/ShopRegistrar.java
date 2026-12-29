@@ -44,14 +44,13 @@ class ShopRegistrar {
         emails.add(EmailKind.REGISTRATION, registration.email(), null, registration.id());
     }
 
-    /** Creates the shop and its first owner. */
+    /** Creates the shop and its first owner. Of the registration only the address and the id are left to use. */
     @Transactional
-    void create(String tokenHash) {
+    void create(String tokenHash, ConfirmRegistrationRequest chosen, String passwordHash) {
         Registration confirmed =
                 registrations.take(tokenHash).orElseThrow(() -> new ApiException(ErrorCode.LINK_NOT_VALID));
-        Shop shop = shops.save(new Shop(confirmed.id(), confirmed.shopName(), confirmed.language()));
-        User owner =
-                users.save(new User(confirmed.email(), confirmed.fullName(), confirmed.passwordHash(), Role.OWNER));
+        Shop shop = shops.save(new Shop(confirmed.id(), chosen.shopName(), chosen.language()));
+        User owner = users.save(new User(confirmed.email(), chosen.fullName(), passwordHash, Role.OWNER));
         auditLog.recordChange(
                 owner.getId(), AuditAction.CREATED, AuditSubject.SHOP, shop.getId(), null, shop.details());
         auditLog.recordChange(

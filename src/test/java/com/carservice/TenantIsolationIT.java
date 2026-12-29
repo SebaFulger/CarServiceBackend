@@ -8,6 +8,7 @@ import static com.carservice.support.Bodies.invitation;
 import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.newCustomer;
 import static com.carservice.support.Bodies.newEmail;
+import static com.carservice.support.Bodies.newShop;
 import static com.carservice.support.Bodies.newVehicle;
 import static com.carservice.support.Bodies.newWork;
 import static com.carservice.support.Bodies.ownChange;
@@ -319,11 +320,17 @@ class TenantIsolationIT {
                         "INVITATION_NOT_FOUND",
                         their -> api.delete("/invitations/" + their.invitation())),
                 new Borrowing(
+                        "POST /auth/register/lookup",
+                        null,
+                        "LINK_NOT_VALID",
+                        their -> api.post("/auth/register/lookup")
+                                .json(link(movedTo(their.shop(), tokens.registration())))),
+                new Borrowing(
                         "POST /auth/register/confirm",
                         null,
                         "LINK_NOT_VALID",
                         their -> api.post("/auth/register/confirm")
-                                .json(link(movedTo(their.shop(), tokens.registration())))),
+                                .json(newShop(movedTo(their.shop(), tokens.registration())))),
                 new Borrowing(
                         "POST /auth/password-reset/confirm",
                         null,

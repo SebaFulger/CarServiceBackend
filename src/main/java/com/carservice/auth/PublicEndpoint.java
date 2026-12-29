@@ -10,6 +10,7 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 /** Everything that works without an access token. An endpoint that is not listed here needs one. */
 enum PublicEndpoint {
     REGISTER(HttpMethod.POST, "/api/v1/auth/register"),
+    LOOK_UP_REGISTRATION(HttpMethod.POST, "/api/v1/auth/register/lookup"),
     CONFIRM_REGISTRATION(HttpMethod.POST, "/api/v1/auth/register/confirm"),
     REQUEST_PASSWORD_RESET(HttpMethod.POST, "/api/v1/auth/password-reset"),
     RESET_PASSWORD(HttpMethod.POST, "/api/v1/auth/password-reset/confirm"),

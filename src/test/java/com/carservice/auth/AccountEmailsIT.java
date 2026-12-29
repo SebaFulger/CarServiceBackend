@@ -4,6 +4,7 @@ import static com.carservice.support.Bodies.acceptance;
 import static com.carservice.support.Bodies.emailChange;
 import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.newEmail;
+import static com.carservice.support.Bodies.newShop;
 import static com.carservice.support.Bodies.passwordChange;
 import static com.carservice.support.Bodies.passwordReset;
 import static com.carservice.support.Bodies.registration;
@@ -24,12 +25,15 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import tools.jackson.databind.JsonNode;
 
 /** Registration, a forgotten password and a new address, from the question to the click in the email. */
 @IntegrationTest
@@ -61,32 +65,73 @@ class AccountEmailsIT {
     void createsTheShopOnlyWhenTheAddressIsConfirmed() {
         String email = newEmail();
         askForShop(with(registration(email), "language", "EN"));
-        login(email, TestShops.PASSWORD).expectError(401, "INVALID_CREDENTIALS");
 
         Mail mail = mailbox.next(email);
 
         assertThat(mail.from()).isEqualTo("CarService <no-reply@carservice.test>");
         assertThat(mail.contentType()).startsWith("text/plain");
         assertThat(mail.subject()).isEqualTo("Confirm your address for CarService");
-        assertThat(mail.text())
-                .containsPattern("\nhttps://carservice\\.test/confirm-registration#[A-Za-z0-9_-]{64}\n")
-                .doesNotContain("Atelier Nord", "Ștefan");
+        assertThat(mail.text()).containsPattern("\nhttps://carservice\\.test/confirm-registration#[A-Za-z0-9_-]{64}\n");
         String token = mail.text().replaceAll("(?s).*#(\\S+).*", "$1");
+        assertThat(lookUpRegistration(token).expect(200).text()).isEqualTo("{\"email\":\"%s\"}".formatted(email));
+        login(email, TestShops.PASSWORD).expectError(401, "INVALID_CREDENTIALS");
         confirmRegistration(token).expect(204);
-        ApiResponse signedIn = login(email, TestShops.PASSWORD).expect(200);
-        assertThat(signedIn.json().get("user").get("shop").get("language").stringValue())
-                .isEqualTo("EN");
+        JsonNode user = login(email, TestShops.PASSWORD).expect(200).json().get("user");
+        assertThat(user.get("fullName").stringValue()).isEqualTo("Ștefan Moldovan");
+        assertThat(user.get("shop").get("name").stringValue()).isEqualTo("Atelier Nord");
+        // The language of the email is one choice, and that of the shop another.
+        assertThat(user.get("shop").get("language").stringValue()).isEqualTo("RO");
+        lookUpRegistration(token).expectError(404, "LINK_NOT_VALID");
         confirmRegistration(token).expectError(404, "LINK_NOT_VALID");
     }
 
-    @Test
-    void sendsANewLinkThatReplacesTheEarlierOne() {
+    /**
+     * Whoever registers an address of someone else must not get into the account, in whatever order the two ask. The
+     * stranger sends all that an older web app sent. Ana uses each of the links in turn, hers or his.
+     */
+    @ParameterizedTest
+    @CsvSource({"0, 1, 0", "0, 1, 1", "1, 0, 0", "1, 0, 1", "1, 1, 0", "1, 1, 1", "1, 1, 2", "0, 2, 2", "2, 0, 0"})
+    void letsNobodyIntoAnAccountWhoCannotReadItsMail(int strangerBefore, int strangerAfter, int used) {
         String email = newEmail();
-        String first = shops.askForShop(email);
-        String second = shops.askForShop(email);
+        String chosenByTheStranger = "parola-strainului-42";
+        Map<String, Object> ofTheStranger = registration(email);
+        ofTheStranger.putAll(
+                Map.of("shopName", "Altceva SRL", "fullName", "Un Străin", "password", chosenByTheStranger));
+        for (int i = 0; i < strangerBefore; i++) {
+            askForShop(ofTheStranger);
+        }
+        askForShop(registration(email));
+        for (int i = 0; i < strangerAfter; i++) {
+            askForShop(ofTheStranger);
+        }
 
-        confirmRegistration(first).expectError(404, "LINK_NOT_VALID");
-        confirmRegistration(second).expect(204);
+        List<String> tokens = Stream.generate(() -> mailbox.nextToken(email))
+                .limit(strangerBefore + 1 + strangerAfter)
+                .toList();
+        assertThat(tokens)
+                .allSatisfy(token -> assertThat(
+                                lookUpRegistration(token).expect(200).text())
+                        .isEqualTo("{\"email\":\"%s\"}".formatted(email)));
+        confirmRegistration(tokens.get(used)).expect(204);
+
+        login(email, chosenByTheStranger).expectError(401, "INVALID_CREDENTIALS");
+        assertThat(login(email, TestShops.PASSWORD)
+                        .expect(200)
+                        .json()
+                        .get("user")
+                        .get("shop")
+                        .get("name")
+                        .stringValue())
+                .isEqualTo("Atelier Nord");
+        assertThat(tokens).allSatisfy(token -> {
+            lookUpRegistration(token).expectError(404, "LINK_NOT_VALID");
+            confirmRegistration(token).expectError(404, "LINK_NOT_VALID");
+        });
+        // Ana has a password of her own. The stranger's was never stored, and neither was a name.
+        assertThat(jdbc.sql("""
+                                SELECT column_name FROM information_schema.columns
+                                WHERE table_name = 'registrations'""").query(String.class).list())
+                .containsExactlyInAnyOrder("id", "email", "language", "token_hash", "created_at", "expires_at");
     }
 
     @Test
@@ -114,7 +159,10 @@ class AccountEmailsIT {
             Map<String, Long> between = countRows();
             ApiResponse unknown = ask(question, "nobody-" + question.hashCode() + "@shop.test");
 
-            assertThat(growth(before, between)).isEqualTo(growth(between, countRows()));
+            assertThat(growth(before, between))
+                    .isEqualTo(growth(between, countRows()))
+                    .containsEntry("outgoing_emails", 1L)
+                    .containsEntry("registrations", question.equals("/auth/register") ? 1L : 0L);
             assertThat(known.expect(202).text()).isEqualTo(unknown.expect(202).text());
             assertThat(headersOf(known)).isEqualTo(headersOf(unknown));
             mailbox.unopened(owner.email());
@@ -141,6 +189,7 @@ class AccountEmailsIT {
         api.post("/auth/invitations/accept").json(acceptance(invitation)).send().expect(204);
         long before = count("shops");
 
+        lookUpRegistration(registration).expectError(404, "LINK_NOT_VALID");
         confirmRegistration(registration).expectError(404, "LINK_NOT_VALID");
 
         assertThat(count("shops")).isEqualTo(before);
@@ -300,8 +349,12 @@ class AccountEmailsIT {
         api.post("/auth/register").json(registration).send().expect(202);
     }
 
+    private ApiResponse lookUpRegistration(String token) {
+        return api.post("/auth/register/lookup").json(link(token)).send();
+    }
+
     private ApiResponse confirmRegistration(String token) {
-        return api.post("/auth/register/confirm").json(link(token)).send();
+        return api.post("/auth/register/confirm").json(newShop(token)).send();
     }
 
     private ApiResponse reset(String token) {

@@ -32,21 +32,14 @@ public final class TestShops {
 
     public void register(String email, String password) {
         api.post("/auth/register/confirm")
-                .json(Bodies.link(askForShop(email, password)))
+                .json(Bodies.with(Bodies.newShop(askForShop(email)), "password", password))
                 .send()
                 .expect(204);
     }
 
     /** @return the token from the email */
     public String askForShop(String email) {
-        return askForShop(email, PASSWORD);
-    }
-
-    private String askForShop(String email, String password) {
-        api.post("/auth/register")
-                .json(Bodies.with(Bodies.registration(email), "password", password))
-                .send()
-                .expect(202);
+        api.post("/auth/register").json(Bodies.registration(email)).send().expect(202);
         return mailbox.nextToken(email.toLowerCase());
     }
 

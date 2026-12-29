@@ -1,7 +1,7 @@
 package com.carservice.mail;
 
-import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.newEmail;
+import static com.carservice.support.Bodies.newShop;
 import static com.carservice.support.Bodies.registration;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -83,7 +83,7 @@ class EmailQueueIT {
 
         String token = mailbox.nextToken(email);
 
-        api.post("/auth/register/confirm").json(link(token)).send().expect(204);
+        api.post("/auth/register/confirm").json(newShop(token)).send().expect(204);
         assertThat(mailbox.unopened(email)).isEmpty();
         assertThat(log).contains(idOf(email) + " could not be sent: ").doesNotContain(email, token);
     }

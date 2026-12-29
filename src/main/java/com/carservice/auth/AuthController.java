@@ -40,12 +40,20 @@ class AuthController {
         registrations.request(request);
     }
 
+    /** A POST only because of the token, which must not be in an address. */
+    @PermitAll
+    @PostMapping("/register/lookup")
+    @Refuses(404)
+    RegistrationPreviewResponse lookUpRegistration(@Valid @RequestBody LinkRequest request) {
+        return registrations.lookUp(request.token());
+    }
+
     @PermitAll
     @PostMapping("/register/confirm")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Refuses(404)
-    void confirmRegistration(@Valid @RequestBody LinkRequest request) {
-        registrations.confirm(request.token());
+    void confirmRegistration(@Valid @RequestBody ConfirmRegistrationRequest request) {
+        registrations.confirm(request);
     }
 
     @PermitAll
