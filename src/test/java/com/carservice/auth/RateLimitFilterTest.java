@@ -111,7 +111,8 @@ class RateLimitFilterTest {
     void countsDocumentsOfAUserTogetherAndApartFromTheRest() throws Exception {
         String car = "/api/v1/vehicles/" + UUID.randomUUID();
         signIn();
-        assertAllowed(2, car + "/report.pdf", "10.0.0.1");
+        assertAllowed(1, car + "/report.pdf", "10.0.0.1");
+        assertAllowed(1, "/api/v1/exports/customers.csv", "10.0.0.1");
         assertAllowed(1, "/api/v1/service-records/" + UUID.randomUUID() + "/report.pdf", "10.0.0.1");
         assertRefused(car + "/report.pdf", "10.0.0.2");
 

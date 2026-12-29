@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import org.apache.coyote.BadRequestException;
+import org.apache.coyote.CloseNowException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
@@ -37,9 +38,21 @@ class UnexpectedErrorFilter extends OncePerRequestFilter {
             // From Tomcat while a filter read the body: the client sent broken chunks or closed the connection.
             answer(request, response, ErrorCode.MALFORMED_REQUEST);
         } catch (Exception e) {
+            if (response.isCommitted()) {
+                cutOff(e);
+            }
             log.error("Unexpected error in a filter", e);
             answer(request, response, ErrorCode.INTERNAL_ERROR);
         }
+    }
+
+    /** Ended in the usual way, half of a file would look like all of it. */
+    private static void cutOff(Exception e) throws CloseNowException {
+        // By then only a client that is gone, or that reads for too long, causes one of these.
+        if (!(e instanceof IOException)) {
+            log.error("Unexpected error in the middle of an answer", e);
+        }
+        throw new CloseNowException(e);
     }
 
     private void answer(HttpServletRequest request, HttpServletResponse response, ErrorCode code) throws IOException {

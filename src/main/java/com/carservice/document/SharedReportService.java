@@ -35,6 +35,7 @@ class SharedReportService {
     byte[] download(String linkToken, @Nullable Language language) {
         ShopToken token = ShopToken.ofLink(linkToken);
         return TenantScope.inShop(
-                token.shopId(), () -> reports.draw(() -> reader.shared(token).report(), language));
+                token.shopId(),
+                () -> reports.draw(token.shopId(), () -> reader.shared(token).report(), language));
     }
 }

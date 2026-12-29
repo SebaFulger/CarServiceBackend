@@ -1368,6 +1368,68 @@ paths:
         "429": { $ref: "#/components/responses/TooManyRequests" }
         default: { $ref: "#/components/responses/Error" }
 
+  /exports/customers.csv:
+    get:
+      tags: [documents]
+      operationId: exportCustomers
+      summary: All customers as CSV
+      description: |
+        Roles: OWNER. Archived ones too. UTF-8 with a byte order mark, separated by semicolons, with a decimal comma for
+        `RO` and a point for `EN`. A cell that starts with `=`, `+`, `-`, `@`, a tab or a line break gets an apostrophe in
+        front. 400 `EXPORT_TOO_LARGE` for more than 50,000 rows.
+      parameters:
+        - $ref: "#/components/parameters/Language"
+      responses:
+        "200":
+          description: CSV
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /exports/vehicles.csv:
+    get:
+      tags: [documents]
+      operationId: exportVehicles
+      summary: All vehicles as CSV
+      description: "Roles: OWNER. Same rules as `exportCustomers`."
+      parameters:
+        - $ref: "#/components/parameters/Language"
+      responses:
+        "200":
+          description: CSV
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /exports/service-records.csv:
+    get:
+      tags: [documents]
+      operationId: exportServiceRecords
+      summary: Work as CSV, one row for each job
+      description: "Roles: OWNER. Same rules as `exportCustomers`."
+      parameters:
+        - $ref: "#/components/parameters/Language"
+        - name: from
+          in: query
+          description: First service date, inclusive
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: Last service date, inclusive. Earlier than `from` is a 400.
+          schema: { type: string, format: date }
+      responses:
+        "200":
+          description: CSV
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
   /audit-log:
     get:
       tags: [audit-log]
@@ -1533,6 +1595,7 @@ components:
         - CURRENCY_LOCKED
         - STORAGE_FULL
         - FILE_NOT_ACCEPTED
+        - EXPORT_TOO_LARGE
         - PAYLOAD_TOO_LARGE
         - UNSUPPORTED_MEDIA_TYPE
         - TOO_MANY_ATTEMPTS

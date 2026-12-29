@@ -37,7 +37,8 @@ class ReportServiceTest {
             files,
             new DocumentTexts(),
             new PdfFonts(),
-            new DocumentProperties(1, Duration.ofMillis(10), LOGO_TIMEOUT, ONE_MEGABYTE),
+            new DocumentProperties(
+                    1, 1, 1, 1, Duration.ofMinutes(5), Duration.ofMillis(10), LOGO_TIMEOUT, ONE_MEGABYTE),
             Clock.systemUTC());
 
     @BeforeEach

@@ -76,6 +76,10 @@ public final class RunningJar implements AutoCloseable {
         }
     }
 
+    public int port() {
+        return port;
+    }
+
     public ApiClient api() {
         return api;
     }

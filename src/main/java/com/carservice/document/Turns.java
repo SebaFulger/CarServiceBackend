@@ -2,31 +2,53 @@ package com.carservice.document;
 
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.LoadingCache;
 import java.time.Duration;
+import java.util.UUID;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Lets only a few do something expensive at the same time. The others wait for a while, in the order they came, so that
- * a rush makes documents slow and nothing else.
+ * Lets only a few do something expensive at the same time, and of those only some for one shop. The others wait for a
+ * while, in the order they came, so that a rush makes documents slow and nothing else.
  */
 final class Turns {
 
     private static final Duration COME_BACK_AFTER = Duration.ofSeconds(10);
 
-    private final Semaphore free;
+    private final Semaphore all;
     private final Duration timeout;
 
-    Turns(int atOnce, Duration timeout) {
-        this.free = new Semaphore(atOnce, true);
+    /** Whoever holds a turn keeps the one of the shop in here. After that nobody needs it any more. */
+    private final LoadingCache<UUID, Semaphore> shops;
+
+    Turns(int atOnce, int perShop, Duration timeout) {
+        this.all = new Semaphore(atOnce, true);
         this.timeout = timeout;
+        this.shops = Caffeine.newBuilder().weakValues().build(shop -> new Semaphore(perShop, true));
     }
 
     /** @throws ApiException with RATE_LIMITED if nobody finishes in time. Otherwise end it, or it is never free again. */
-    Turn take() {
+    Turn take(UUID shopId) {
+        Semaphore ofShop = shops.get(shopId);
+        waitFor(ofShop);
+        try {
+            waitFor(all);
+        } catch (ApiException e) {
+            ofShop.release();
+            throw e;
+        }
+        return () -> {
+            all.release();
+            ofShop.release();
+        };
+    }
+
+    private void waitFor(Semaphore free) {
         try {
             if (free.tryAcquire(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
-                return free::release;
+                return;
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

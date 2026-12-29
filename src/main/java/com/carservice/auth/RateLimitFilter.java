@@ -47,7 +47,9 @@ class RateLimitFilter extends OncePerRequestFilter {
 
     /** Each of them reads a lot and takes a processor for a while. */
     private static final RequestMatcher DOCUMENTS = new OrRequestMatcher(
-            pathPattern("/api/v1/vehicles/{id}/report.pdf"), pathPattern("/api/v1/service-records/{id}/report.pdf"));
+            pathPattern("/api/v1/vehicles/{id}/report.pdf"),
+            pathPattern("/api/v1/service-records/{id}/report.pdf"),
+            pathPattern("/api/v1/exports/*"));
 
     private record Caller(Kind kind, Object userOrAddress) {}
 

@@ -36,6 +36,7 @@ public enum ErrorCode {
     CURRENCY_LOCKED(HttpStatus.CONFLICT, "The shop has amounts in its currency, so it stays."),
     STORAGE_FULL(HttpStatus.CONFLICT, "The shop has no room for more files."),
     FILE_NOT_ACCEPTED(HttpStatus.BAD_REQUEST, "The file is not one that the endpoint takes."),
+    EXPORT_TOO_LARGE(HttpStatus.BAD_REQUEST, "The file would have too many rows, ask for a shorter time."),
     PAYLOAD_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "The request body is too large."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "The endpoint does not take a body of this type."),
     TOO_MANY_ATTEMPTS(HttpStatus.TOO_MANY_REQUESTS, "Too many wrong passwords, try again later."),

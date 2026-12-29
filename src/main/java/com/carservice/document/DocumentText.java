@@ -42,16 +42,39 @@ enum DocumentText {
     FUEL_HYBRID,
     FUEL_PLUG_IN_HYBRID,
     FUEL_ELECTRIC,
-    FUEL_OTHER;
+    FUEL_OTHER,
+    LICENSE_PLATE,
+    VIN,
+    BRAND,
+    MODEL,
+    COLOUR,
+    INSPECTION_EXPIRES_ON,
+    INSURANCE_EXPIRES_ON,
+    ROAD_TAX_EXPIRES_ON,
+    NAME,
+    EMAIL,
+    ADDRESS,
+    PREFERRED_CHANNEL,
+    SMS_CONSENT_SINCE,
+    EMAIL_CONSENT_SINCE,
+    MARKETING_CONSENT_SINCE,
+    NOTES,
+    ADDED_ON,
+    ARCHIVED_ON,
+    SERVICE_DATE,
+    STATUS,
+    CURRENCY,
+    CHANNEL_PHONE,
+    CHANNEL_SMS,
+    CHANNEL_EMAIL,
+    STATUS_DRAFT,
+    STATUS_IN_PROGRESS,
+    STATUS_DONE,
+    STATUS_INVOICED;
 
     private final String key = StringUtils.uncapitalize(Arrays.stream(name().split("_"))
             .map(word -> StringUtils.capitalize(word.toLowerCase(Locale.ROOT)))
             .collect(Collectors.joining()));
-
-    /** For the text of a value from a fixed list, such as FUEL_DIESEL for DIESEL. */
-    static DocumentText of(String list, Enum<?> value) {
-        return valueOf(list + "_" + value.name());
-    }
 
     /** As the files spell it, such as {@code pageOf}. */
     String key() {

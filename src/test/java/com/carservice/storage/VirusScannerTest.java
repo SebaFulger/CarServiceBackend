@@ -68,9 +68,7 @@ class VirusScannerTest {
             assertTimeoutPreemptively(
                     Duration.ofSeconds(5),
                     () -> assertRefused(
-                            ErrorCode.UPLOADS_UNAVAILABLE,
-                            scannerAt(hanging.port(), Duration.ofSeconds(1)),
-                            TestFiles.jpegOf(LARGE)));
+                            ErrorCode.UPLOADS_UNAVAILABLE, scannerAt(hanging.port(), Duration.ofSeconds(1)), TestFiles.jpegOf(LARGE)));
         }
     }
 

@@ -126,6 +126,9 @@ class RolesIT {
             DELETE /share-links/{id}      | 204 204 403 401
             POST /share/report            | 200 200 200 200
             POST /share/report.pdf        | 200 200 200 200
+            GET /exports/customers.csv    | 200 403 403 401
+            GET /exports/vehicles.csv     | 200 403 403 401
+            GET /exports/service-records.csv | 200 403 403 401
             GET /search                   | 200 200 200 401
             GET /audit-log                | 200 403 403 401
             """;
@@ -247,6 +250,9 @@ class RolesIT {
                     "GET /vehicles",
                     "GET /service-records",
                     "GET /job-templates",
+                    "GET /exports/customers.csv",
+                    "GET /exports/vehicles.csv",
+                    "GET /exports/service-records.csv",
                     "GET /audit-log" -> api.get(pathOf(cell));
             case "PUT /users/me/password" ->
                 api.put("/users/me/password").json(passwordChange(caller.password(), caller.password()));

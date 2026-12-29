@@ -4,6 +4,7 @@ import static com.carservice.support.Bodies.acceptance;
 import static com.carservice.support.Bodies.colleagueChange;
 import static com.carservice.support.Bodies.customerChange;
 import static com.carservice.support.Bodies.emailChange;
+import static com.carservice.support.Bodies.emailConfirmation;
 import static com.carservice.support.Bodies.invitation;
 import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.newCustomer;
@@ -449,11 +450,17 @@ class TenantIsolationIT {
                         their -> api.post("/auth/password-reset/confirm")
                                 .json(passwordReset(movedTo(their.shop(), tokens.password())))),
                 new Borrowing(
+                        "POST /auth/email-change/lookup",
+                        null,
+                        "LINK_NOT_VALID",
+                        their -> api.post("/auth/email-change/lookup")
+                                .json(link(movedTo(their.shop(), tokens.email())))),
+                new Borrowing(
                         "POST /auth/email-change/confirm",
                         null,
                         "LINK_NOT_VALID",
                         their -> api.post("/auth/email-change/confirm")
-                                .json(link(movedTo(their.shop(), tokens.email())))),
+                                .json(emailConfirmation(movedTo(their.shop(), tokens.email()), TestShops.PASSWORD))),
                 new Borrowing(
                         "POST /auth/invitations/lookup",
                         null,
@@ -575,6 +582,9 @@ class TenantIsolationIT {
                         201,
                         me -> api.post("/job-templates").json(with(newTemplate(), "name", nameOfTheirTemplate()))),
                 new Own("GET /search", 200, me -> api.get("/search?q=distributia")),
+                new Own("GET /exports/customers.csv", 200, me -> api.get("/exports/customers.csv")),
+                new Own("GET /exports/vehicles.csv", 200, me -> api.get("/exports/vehicles.csv")),
+                new Own("GET /exports/service-records.csv", 200, me -> api.get("/exports/service-records.csv")),
                 new Own("GET /audit-log", 200, me -> api.get("/audit-log?action=SIGNED_IN")));
     }
 
@@ -588,6 +598,10 @@ class TenantIsolationIT {
 
         String myRows = String.join("\n", rows.of(me.owner().shopId()));
         assertThat(ID.matcher(answer.text()).results().map(MatchResult::group)).allMatch(myRows::contains);
+        if (request.endpoint().startsWith("GET ")) {
+            // Files have no ids to look for. What a caller has just typed may be in the answer to a change.
+            assertThat(answer.text()).doesNotContain(theirs.customerName(), theirs.plate(), theirs.vin());
+        }
         if (answer.text().contains("totalItems")) {
             assertThat(answer.json().get("totalItems").longValue()).isEqualTo(1);
         }

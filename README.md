@@ -141,6 +141,9 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.attachments.per-shop` | `5GB` | All files of a shop together, without deleted ones |
 | `app.logo.max-size`, `app.logo.max-pixels` | `1MB`, `2000` | The logo of a shop, and each side of it |
 | `app.documents.pdfs-at-once` | `4` | PDFs that are drawn at the same time, for all shops together |
+| `app.documents.pdfs-per-shop` | `2` | How many of those one shop can have |
+| `app.documents.exports-at-once`, `app.documents.exports-per-shop` | `12`, `3` | The same for CSV files |
+| `app.documents.longest-export` | `5m` | After this, a client that is still reading a CSV file is cut off |
 | `app.documents.turn-timeout` | `5s` | How long the next one waits for its turn. Then 429 `RATE_LIMITED` |
 | `app.documents.logo-timeout` | `2s` | After this, a PDF is made without the logo |
 | `app.documents.max-logo-size` | `1MB` | A larger file in the storage is not opened. Not less than `app.logo.max-size` |
@@ -199,6 +202,10 @@ API and only its pixels go into the document, so nothing hidden in the file reac
 A share link opens the page `/s` of the web app, with its token after `#`. The database keeps a hash. The page and its
 PDF are made from the same record, `ReportForStrangers`, which has no customer and no mechanic. A link that has been
 stopped, for whatever reason, gets the answer of one that never existed.
+
+A CSV file is read 500 rows at a time and sent at once, so it needs little memory whatever its size. Between two parts
+there is no transaction and no database connection. `X-Accel-Buffering: no` tells nginx not to collect it. If something
+fails in the middle, the connection is closed without the usual end, so that nobody takes half a file for all of it.
 
 ## Health and metrics
 

@@ -1,0 +1,108 @@
+package com.carservice.document;
+
+import com.carservice.common.Language;
+import com.carservice.tenancy.SignedInUser;
+import java.io.EOFException;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Service;
+
+/**
+ * Writes CSV files, some rows at a time. Between two parts there is neither a transaction nor a connection to the
+ * database, so a slow client costs a thread and little memory. Whoever reads for minutes is cut off.
+ */
+@Service
+class ExportService {
+
+    private static final int ROWS_AT_ONCE = 500;
+
+    /** Asked for only once it is certain that there will be a file. */
+    interface Destination {
+        OutputStream open() throws IOException;
+    }
+
+    private final ExportReader reader;
+    private final DocumentTexts texts;
+    private final DocumentProperties settings;
+    private final Clock clock;
+    private final Turns turns;
+
+    ExportService(ExportReader reader, DocumentTexts texts, DocumentProperties settings, Clock clock) {
+        this.reader = reader;
+        this.texts = texts;
+        this.settings = settings;
+        this.clock = clock;
+        this.turns = new Turns(settings.exportsAtOnce(), settings.exportsPerShop(), settings.turnTimeout());
+    }
+
+    /** @param language null for the one of the shop */
+    void customers(SignedInUser me, @Nullable Language language, Destination destination) throws IOException {
+        write(me, language, () -> reader.startCustomers(me), CustomerRow.COLUMNS, reader::readCustomers, destination);
+    }
+
+    /** @param language null for the one of the shop */
+    void vehicles(SignedInUser me, @Nullable Language language, Destination destination) throws IOException {
+        write(me, language, () -> reader.startVehicles(me), VehicleRow.COLUMNS, reader::readVehicles, destination);
+    }
+
+    /** @param language null for the one of the shop */
+    void serviceRecords(
+            SignedInUser me,
+            @Nullable Language language,
+            @Nullable LocalDate from,
+            @Nullable LocalDate to,
+            Destination destination)
+            throws IOException {
+        write(
+                me,
+                language,
+                () -> reader.startServiceRecords(me, from, to),
+                ServiceRecordRow.COLUMNS,
+                reader::readServiceRecords,
+                destination);
+    }
+
+    private void write(
+            SignedInUser me,
+            @Nullable Language language,
+            Supplier<ExportStart> beginning,
+            List<DocumentText> columns,
+            Function<List<UUID>, ? extends List<? extends ExportRow>> read,
+            Destination destination)
+            throws IOException {
+        try (var turn = turns.take(me.shopId())) {
+            Instant deadline = clock.instant().plus(settings.longestExport());
+            ExportStart start = beginning.get();
+            var csv = new CsvFormat(texts.in(language == null ? start.language() : language), start.zone());
+            OutputStream file = destination.open();
+            file.write(csv.head(columns));
+            for (int from = 0; from < start.ids().size(); from += ROWS_AT_ONCE) {
+                List<UUID> ids = start.ids()
+                        .subList(from, Math.min(from + ROWS_AT_ONCE, start.ids().size()));
+                file.write(csv.lines(inOrder(ids, read.apply(ids))));
+                // From here on a failure can only cut the file off, which the client then notices.
+                file.flush();
+                if (clock.instant().isAfter(deadline)) {
+                    throw new EOFException("The client takes too long to read an export");
+                }
+            }
+        }
+    }
+
+    /** Without those that have been deleted in the meantime. */
+    private static List<? extends ExportRow> inOrder(List<UUID> ids, List<? extends ExportRow> rows) {
+        Map<UUID, ExportRow> byId = rows.stream().collect(Collectors.toMap(ExportRow::id, Function.identity()));
+        return ids.stream().map(byId::get).filter(Objects::nonNull).toList();
+    }
+}

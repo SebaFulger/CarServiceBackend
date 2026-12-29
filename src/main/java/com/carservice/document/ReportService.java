@@ -38,22 +38,22 @@ class ReportService {
         this.fonts = fonts;
         this.settings = settings;
         this.clock = clock;
-        this.turns = new Turns(settings.pdfsAtOnce(), settings.turnTimeout());
+        this.turns = new Turns(settings.pdfsAtOnce(), settings.pdfsPerShop(), settings.turnTimeout());
     }
 
     /** @param language null for the one of the shop */
     byte[] history(SignedInUser me, UUID vehicleId, @Nullable Language language) {
-        return draw(() -> reader.history(me.shopId(), vehicleId), language);
+        return draw(me.shopId(), () -> reader.history(me.shopId(), vehicleId), language);
     }
 
     /** @param language null for the one of the shop */
     byte[] job(SignedInUser me, UUID serviceRecordId, @Nullable Language language) {
-        return draw(() -> reader.job(me.shopId(), serviceRecordId), language);
+        return draw(me.shopId(), () -> reader.job(me.shopId(), serviceRecordId), language);
     }
 
     /** Also reads the report only when its turn has come, or those that wait could fill the memory. */
-    byte[] draw(Supplier<Report> source, @Nullable Language language) {
-        try (var turn = turns.take()) {
+    byte[] draw(UUID shopId, Supplier<Report> source, @Nullable Language language) {
+        try (var turn = turns.take(shopId)) {
             Report report = source.get();
             Wording words = texts.in(language == null ? report.shop().language() : language);
             return ReportPdf.draw(report, words, fonts, logoOf(report), clock.instant());

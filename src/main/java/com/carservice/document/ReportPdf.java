@@ -193,12 +193,10 @@ final class ReportPdf {
         drawPlate();
         paper.write(car.brand() + " " + car.model(), heading, PdfPaper.LEFT, width);
         paper.space(2);
-        fact("VIN", car.vin(), PdfPaper.LEFT, width);
+        fact(DocumentText.VIN, car.vin(), PdfPaper.LEFT, width);
         fact(DocumentText.YEAR, car.year(), PdfPaper.LEFT, width);
         fact(DocumentText.ENGINE, car.engine(), PdfPaper.LEFT, width);
-        if (car.fuel() != null) {
-            fact(DocumentText.FUEL, words.of(DocumentText.of("FUEL", car.fuel())), PdfPaper.LEFT, width);
-        }
+        fact(DocumentText.FUEL, words.of("FUEL", car.fuel()), PdfPaper.LEFT, width);
         if (car.mileageKm() != null) {
             fact(DocumentText.MILEAGE, words.kilometres(car.mileageKm()), PdfPaper.LEFT, width);
         }
@@ -359,7 +357,7 @@ final class ReportPdf {
     }
 
     private String currency() {
-        return words.of(DocumentText.of("CURRENCY", report.shop().currency()));
+        return words.of("CURRENCY", report.shop().currency());
     }
 
     private static String joined(String separator, @Nullable String... parts) {

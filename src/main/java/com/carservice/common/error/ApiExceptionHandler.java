@@ -1,6 +1,7 @@
 package com.carservice.common.error;
 
 import com.carservice.common.web.RequestIdFilter;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.ConstraintViolation;
 import java.util.List;
 import java.util.Optional;
@@ -68,7 +69,20 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return answer(ErrorCode.MALFORMED_REQUEST, List.of(), HttpHeaders.EMPTY, request);
     }
 
+    /**
+     * Once a part of a file is out there is no other answer. {@link UnexpectedErrorFilter} then logs the error and has the
+     * connection closed.
+     */
     @ExceptionHandler
+    ResponseEntity<Object> handleAnythingElse(Exception e, WebRequest request, HttpServletResponse response)
+            throws Exception {
+        if (response.isCommitted()) {
+            throw e;
+        }
+        response.resetBuffer();
+        return handleUnexpected(e, request);
+    }
+
     ResponseEntity<Object> handleUnexpected(Exception e, WebRequest request) {
         log.error("Unexpected error", e);
         return answer(ErrorCode.INTERNAL_ERROR, List.of(), HttpHeaders.EMPTY, request);

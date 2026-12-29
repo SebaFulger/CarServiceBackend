@@ -1,6 +1,6 @@
 package com.carservice.customer;
 
-enum ContactChannel {
+public enum ContactChannel {
     PHONE,
     SMS,
     EMAIL

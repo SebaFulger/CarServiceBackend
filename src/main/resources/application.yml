@@ -170,6 +170,11 @@ app:
   documents:
     # Drawing one takes up to a second of a processor and some 30 MB. Others wait for their turn, then come back later.
     pdfs-at-once: 4
+    pdfs-per-shop: 2
+    # Each holds a thread for as long as its client reads, and a connection to the database only now and then.
+    exports-at-once: 12
+    exports-per-shop: 3
+    longest-export: 5m
     turn-timeout: 5s
     logo-timeout: 2s
     max-logo-size: 1MB
