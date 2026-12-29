@@ -1,0 +1,39 @@
+# Looks at the backups of each server every morning. It fails without a fresh one, and GitHub then sends an email to the
+# person who last changed the schedule. This also notices a server that does not answer at all.
+name: Backups
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    name: Look at ${{ matrix.server }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        server: [STAGING, PRODUCTION]
+    steps:
+      - name: Check out the API
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: CarService l
+          persist-credentials: false
+      - name: Look, if there is such a server
+        env:
+          SSH_TARGET: ${{ vars[format('{0}_HOST', matrix.server)] }}
+          SSH_KNOWN_HOSTS: ${{ vars[format('{0}_KNOWN_HOSTS', matrix.server)] }}
+          SSH_KEY: ${{ secrets[format('{0}_SSH_KEY', matrix.server)] }}
+        run: |
+          if [[ -z $SSH_TARGET ]]; then
+            echo "::notice title=No server::${{ matrix.server }}_HOST is not set, see docs/runbook.md."
+            exit 0
+          fi
+          "CarService l/ci/look-at-backups.sh"

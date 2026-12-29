@@ -6,6 +6,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 export PROJECT=carservice-check SITE=http://127.0.0.1:29201
+DEPLOY_USER=$(id -u):$(id -g)
+export DEPLOY_USER
 export WEB_PORT=29201 MAIL_PORT=29202 STORAGE_PORT=29203 GRAFANA_PORT=29204 HTTPS_PORT=29205
 
 for project in "$PROJECT" "$PROJECT-server"; do
@@ -49,12 +51,20 @@ sed -e 's/^SITE_DOMAIN=.*/SITE_DOMAIN=carservice.test/' -e 's|^WEB_FILES_ORIGIN=
   -e '/_DSN=$/!s/=$/=x/' deploy/.env.example >"$server/.env"
 sed -e 's/^APP_MAIL_FROM=.*/APP_MAIL_FROM=no-reply@carservice.test/' -e 's/^SPRING_MAIL_HOST=.*/SPRING_MAIL_HOST=mail/' \
   -e '/_SECRET=$/!s/=$/=x/' -e "s|_SECRET=\$|&$(openssl rand -base64 32)|" deploy/api.env.example >"$server/api.env"
+mkdir "$ANSWERS/bin"
 # macOS has no flock, and nobody else deploys here.
-if ! command -v flock >/dev/null; then
-  mkdir "$ANSWERS/bin"
-  ln -s "$(type -P true)" "$ANSWERS/bin/flock"
-  export PATH=$ANSWERS/bin:$PATH
-fi
+if ! command -v flock >/dev/null; then ln -s "$(type -P true)" "$ANSWERS/bin/flock"; fi
+# An hour of backups.sh takes a second here, and the server that look-at-backups.sh asks is this machine.
+cat >"$ANSWERS/sleep" <<'SCRIPT'
+#!/bin/sh
+exec /bin/sleep 1
+SCRIPT
+cat >"$ANSWERS/bin/ssh" <<'SCRIPT'
+#!/usr/bin/env bash
+exec bash -c "${!#}"
+SCRIPT
+chmod +x "$ANSWERS/sleep" "$ANSWERS/bin/ssh"
+export PATH=$ANSWERS/bin:$PATH
 
 compose config --quiet || fail "the compose files do not load with the settings of deploy/.env.example"
 remove_stack

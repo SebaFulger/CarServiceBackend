@@ -21,6 +21,8 @@ if ! flock --nonblock 9; then
 fi
 
 export RELEASE=${release##*/}
+DEPLOY_USER=$(id -u):$(id -g)
+export DEPLOY_USER
 compose() { docker compose --env-file "$home/.env" "$@"; }
 in_database() { compose exec -T db "$@"; }
 sql() { in_database psql --username postgres --no-align --tuples-only --quiet --set ON_ERROR_STOP=1 "$@"; }
@@ -41,7 +43,8 @@ trap finish EXIT
 in_database pg_restore --file /dev/null <"$file"
 
 changed=yes
-compose stop api
+# Without the second one, half a database could be saved as the backup of this night.
+compose stop api backups
 # After a failed try there may be no database.
 if [[ $(sql --command "SELECT count(*) FROM pg_database WHERE datname = 'carservice'") == 1 ]]; then
   echo "Saving what is there now"
@@ -76,4 +79,5 @@ SQL
   echo "Carried over: $(wc -l <<<"$erased" | tr -d ' ') erased customers and shops. The API erases them again tonight."
 fi
 
+compose start backups
 echo "The backup is in place, and the API is running."

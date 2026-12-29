@@ -78,6 +78,7 @@ services:
     environment:
       POSTGRES_PASSWORD: postgres
       DB_PASSWORD: carservice
+      BACKUP_PASSWORD: backup
     volumes:
       - db:/var/lib/postgresql/data
       - ./deploy/db/create-role.sh:/docker-entrypoint-initdb.d/create-role.sh:ro

@@ -10,15 +10,15 @@ tests them together and publishes them. A server is one machine with Docker. Eve
 |---|---|
 | `.env`, `api.env` | Settings and secrets |
 | `releases/<tag>/` | The files of each release: `compose.yaml`, `deploy.sh`, monitoring, and `deploy.log` of its last deploy |
-| `backups/` | The database from before each of the last deploys, for 30 days |
+| `backups/` | The database of every night, and from before each of the last deploys, for 30 days |
 | `releases.log` | What was deployed when, and whether it worked |
 | `db/` | A script that PostgreSQL runs once, on an empty database |
 
 **Tried on a test server on 2026-12-29:** deploying, going back, backups, restoring, replacing the signing key and the
 database passwords, renewing certificates, and Prometheus with Grafana, but these two by themselves and not as part of a
 deploy. **Not tried yet,** because it needs accounts or a real server: everything on GitHub, `docker login`, Let's Encrypt
-itself, and the tunnel to Grafana. `restore.sh`, the deletion of old backups and emails over TLS are tried by `ci/check.sh`
-in every run, but not yet on a server.
+itself, and the tunnel to Grafana. `ci/check.sh` tries the nightly backup, `restore.sh`, the deletion of old backups and
+emails over TLS in every run, but they have not run on a server yet.
 
 ## What the owner has to create
 
@@ -163,25 +163,50 @@ deploy. Restoring it loses everything that was entered since. Ask the owner firs
 
 ## Back up and restore
 
-Every deploy saves the database just before it changes anything, in a file with the time in UTC and the release:
+The container `carservice-backups-1` saves the database every night, a little after 01:00 UTC. Every deploy saves it too,
+just before it changes anything. The names have the time in UTC:
 
 | File | When | Kept |
 |---|---|---|
+| `<time>-nightly.dump` | Every night, and as soon as a new server starts | 30 days |
 | `<time>-before-r42-1.dump` | `r42-1` arrives, also when it comes back after another release | The last five |
 | `<time>-again-r42-1.dump` | `r42-1` is deployed again right after itself, for example after a failure | The last five |
 | `<time>-restore.dump` | A restore, see below | The last five |
 
 **Every file in this folder is deleted after 30 days,** whoever made it, because people who were erased have to be gone
-from backups too (ADR 0011). The container `carservice-old-backups-1` looks once an hour, and its log names what it
-deleted. **So a server without a deploy for 30 days has no backup.** Save the database by hand before that.
-
-All of them are on the same server, so copy one elsewhere from time to time, and delete the copy after 30 days as well:
-nothing here can do that for you. To save the database now, in a folder that only `deploy` can read:
+from backups too (ADR 0011). The same container looks once an hour, and its log names what it deleted. To save the
+database now, in a folder that only `deploy` can read:
 
 ```bash
 cd /opt/carservice &&
   docker exec carservice-db-1 pg_dump -U postgres -Fc carservice > "backups/$(date -u +%Y%m%dT%H%M%SZ)-by-hand.dump"
 ```
+
+**If a night has no backup,** the container tries again every hour. After 26 hours without a new one it becomes
+`unhealthy`. Every morning the workflow Backups on GitHub asks each server for this, and fails if it is unhealthy, stopped
+or does not answer. **GitHub then sends an email** to the person who last changed the schedule in
+`.github/workflows/backups.yml`. That person has to have emails switched on in GitHub under Settings, Notifications,
+Actions. Not tried yet, because nothing is on GitHub. To look by yourself:
+
+```bash
+docker ps --all --filter name=carservice-backups-1 && docker logs --tail 20 carservice-backups-1
+```
+
+Usually the disk is full, or PostgreSQL has another password than `BACKUP_PASSWORD` in `.env`, see
+[Replace a secret](#replace-a-secret). After the repair, `docker restart carservice-backups-1` makes the backup at once.
+It is also stopped while a restore runs, and stays stopped until one has finished.
+
+**All backups are on the same disk as the database.** They help after a mistake, a bad release or a damaged table. They do
+**not** help if the disk breaks, the server is deleted, the account at the provider is lost, or someone breaks in: then the
+database and every backup are gone together. So copy the newest one to another place, at least once a week. On your own
+computer, with a key of your own:
+
+```bash
+newest=$(ssh deploy@<server> 'ls /opt/carservice/backups/*-nightly.dump | tail -n 1') && scp "deploy@<server>:$newest" .
+```
+
+The file has names, phones and plates of all shops: keep it on an encrypted disk, and delete it 30 days after the time in
+its name. Nothing here can do that for you. Photos and documents are not in it, see [Files](#files).
 
 **To restore,** choose the file by its time. Find the deploy that did the damage in the first list, and take the newest
 file from before it in the second. That is the one this deploy has made itself:
@@ -236,6 +261,7 @@ Change the file, then deploy the release that is running once more. Only what us
 | Signing key | Move `APP_JWT_KEYS_0_ID` and `_SECRET` in `api.env` to `APP_JWT_KEYS_1_`, and put a new pair in their place, **with a name that was never used before,** such as the date `2026-12-29`. Nobody is signed out. After 15 minutes remove the old pair and deploy again. **If the key has leaked,** remove it at once: the web app asks for a new token by itself |
 | `DB_PASSWORD` | Tell PostgreSQL first: `docker exec -it carservice-db-1 psql -U postgres -c '\password carservice'`. Deploy right after, because the API cannot open new connections until then. PostgreSQL starts again too |
 | `POSTGRES_PASSWORD` | The same with `\password postgres` |
+| `BACKUP_PASSWORD` | The same with `\password backup`. PostgreSQL starts again too |
 | `GRAFANA_PASSWORD` | Nothing |
 | `SPRING_MAIL_PASSWORD` | Make a second password at the provider. Remove the old one after the deploy. An email that could not be sent is tried again for a day |
 | `APP_STORAGE_ACCESS_KEY`, `APP_STORAGE_SECRET_KEY` | Make a second key at the provider. Remove the old one after the deploy, but not in the first five minutes: addresses of files that were given out before stop working with it |
@@ -370,7 +396,8 @@ with the user `admin`:
 ssh -N -L 8430:127.0.0.1:8430 deploy@<server>
 ```
 
-Nobody is alerted. Someone has to look.
+Only a night without a backup sends an email, and so does a server that does not answer that morning, see
+[Back up and restore](#back-up-and-restore). For everything else someone has to look.
 
 ## Find a request
 

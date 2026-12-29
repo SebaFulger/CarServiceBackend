@@ -65,6 +65,7 @@ services:
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
       DB_PASSWORD: ${DB_PASSWORD}
+      BACKUP_PASSWORD: ${BACKUP_PASSWORD}
     volumes:
       - db:/var/lib/postgresql/data
       # A copy that deploy.sh keeps outside of the release. With a path that changes, every deploy would restart this.
@@ -79,23 +80,35 @@ services:
     mem_limit: 512m
     stop_grace_period: 60s
 
-  # Deletes each backup after 30 days, also one made by hand (ADR 0011).
-  old-backups:
+  # Saves the database every night, and deletes each backup after 30 days, also one made by hand (ADR 0011).
+  backups:
     <<: *service
-    # Only because the server has it anyway. The tmpfs takes the place of a volume that this image would make.
     image: postgres:16.16-alpine
-    entrypoint: [/delete-old-backups.sh]
-    network_mode: none
+    entrypoint: [/backups.sh]
+    # The user that deploys, who owns the folder and has to read the files.
+    user: ${DEPLOY_USER:?}
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [data]
+    environment:
+      PGHOST: db
+      PGUSER: backup
+      PGPASSWORD: ${BACKUP_PASSWORD:?}
     volumes:
-      - ./delete-old-backups.sh:/delete-old-backups.sh:ro
+      - ./backups.sh:/backups.sh:ro
       - ../../backups:/backups
+    healthcheck:
+      test: [CMD, /backups.sh, check]
+      interval: 1m
+      timeout: 10s
+      start_period: 10m
+      start_interval: 1s
     read_only: true
+    # In the place of a volume that this image would make.
     tmpfs: [/var/lib/postgresql/data]
     cap_drop: [ALL]
-    # The folder is open only to the user that deploys.
-    cap_add: [DAC_OVERRIDE]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 64m
+    mem_limit: 128m
     stop_grace_period: 1s
 
   prometheus:

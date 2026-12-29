@@ -21,6 +21,8 @@ if ! flock --nonblock 9; then
 fi
 
 export RELEASE=$tag
+DEPLOY_USER=$(id -u):$(id -g)
+export DEPLOY_USER
 compose() { docker compose --env-file "$home/.env" "$@"; }
 setting() { compose config --environment | sed -n "s/^$1=//p"; }
 record() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $tag $1" >>"$log"; }
@@ -99,7 +101,8 @@ trap - EXIT
 echo "$tag is running."
 
 # Clean up, now that the release works. The last five backups of each kind stay, for 30 days at most. restore.sh makes
-# the third kind. Of the images, the last two releases stay: an older one is downloaded again if someone needs it.
+# the third kind, and backups.sh looks after its own. Of the images, the last two releases stay: an older one is
+# downloaded again if someone needs it.
 for kind in before again restore; do
   find "$home/backups" -name "*Z-$kind*.dump" | sort -r | tail -n +6 | while read -r old; do rm -- "$old"; done
 done
