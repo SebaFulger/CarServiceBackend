@@ -1,15 +1,18 @@
 package com.carservice.common.openapi;
 
 import com.carservice.common.error.ApiError;
+import com.carservice.common.web.SentFile;
 import io.swagger.v3.core.converter.AnnotatedType;
 import io.swagger.v3.core.converter.ModelConverters;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Paths;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.media.BinarySchema;
 import io.swagger.v3.oas.models.media.Content;
 import io.swagger.v3.oas.models.media.MediaType;
 import io.swagger.v3.oas.models.media.Schema;
+import io.swagger.v3.oas.models.parameters.RequestBody;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
@@ -30,6 +33,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.method.HandlerMethod;
 
 /**
@@ -111,6 +115,9 @@ class OpenApiConfig {
                                 .addApiResponse(String.valueOf(status.value()), error(status.getReasonPhrase())));
             }
             operation.getResponses().setDefault(error("Any other error"));
+            if (takesAFile(handler)) {
+                operation.setRequestBody(new RequestBody().required(true).content(filesOf(handler)));
+            }
             if (readsTheRefreshCookie(handler)) {
                 operation.getParameters().removeIf(parameter -> "cookie".equals(parameter.getIn()));
                 operation.setSecurity(List.of(
@@ -125,6 +132,20 @@ class OpenApiConfig {
     private static boolean readsTheRefreshCookie(HandlerMethod handler) {
         return Arrays.stream(handler.getMethodParameters())
                 .anyMatch(parameter -> parameter.hasParameterAnnotation(CookieValue.class));
+    }
+
+    /** It comes as a request attribute, which springdoc leaves out. */
+    private static boolean takesAFile(HandlerMethod handler) {
+        return Arrays.stream(handler.getMethodParameters())
+                .anyMatch(parameter -> parameter.getParameterType() == SentFile.class);
+    }
+
+    private static Content filesOf(HandlerMethod handler) {
+        var content = new Content();
+        for (String type : handler.getMethodAnnotation(RequestMapping.class).consumes()) {
+            content.addMediaType(type, new MediaType().schema(new BinarySchema()));
+        }
+        return content;
     }
 
     private static SecurityScheme apiKey(SecurityScheme.In place, String name) {

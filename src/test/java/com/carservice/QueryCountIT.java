@@ -9,6 +9,7 @@ import com.carservice.support.Session;
 import com.carservice.support.TestShops;
 import jakarta.persistence.EntityManagerFactory;
 import java.util.List;
+import java.util.UUID;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.Test;
@@ -33,7 +34,9 @@ class QueryCountIT {
     void readsALongPageWithAsManyStatementsAsAShortOne() {
         Session owner = shops.registerOwner();
         List<Session> team = List.of(owner, shops.addColleague(owner, "MECHANIC"), shops.addColleague(owner, "OWNER"));
+        UUID car = shops.addVehicle(owner);
         for (int i = 0; i < ROWS; i++) {
+            shops.addFile(team.get(i % team.size()), car);
             shops.addWork(team.get(i % team.size()), shops.addVehicle(owner, shops.addCustomer(owner, "Dan Rus")));
             if (i >= team.size()) {
                 shops.addColleague(owner, "MECHANIC");
@@ -50,7 +53,8 @@ class QueryCountIT {
                 "/service-records",
                 "/service-records?q=dacia",
                 "/job-templates",
-                "/audit-log")) {
+                "/audit-log",
+                "/attachments?vehicleId=" + car)) {
             String size = list + (list.contains("?") ? "&" : "?") + "size=";
             assertThat(statementsOf(owner, size + ROWS, ROWS)).as(list).isEqualTo(statementsOf(owner, size + 1, 1));
         }

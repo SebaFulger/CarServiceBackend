@@ -34,6 +34,7 @@ import com.carservice.support.RegisteredEndpoints;
 import com.carservice.support.Session;
 import com.carservice.support.ShopRows;
 import com.carservice.support.Team;
+import com.carservice.support.TestFiles;
 import com.carservice.support.TestShops;
 import java.util.List;
 import java.util.Map;
@@ -88,6 +89,9 @@ class RolesIT {
             DELETE /invitations/{id}      | 204 403 403 401
             GET /shop                     | 200 200 200 401
             PUT /shop                     | 200 403 403 401
+            POST /uploads/attachments     | 201 201 403 401
+            GET /attachments              | 200 200 200 401
+            DELETE /attachments/{id}      | 204 204 403 401
             GET /customers                | 200 200 200 401
             POST /customers               | 201 201 403 401
             GET /customers/{id}           | 200 200 200 401
@@ -242,6 +246,14 @@ class RolesIT {
             case "POST /invitations" -> api.post("/invitations").json(invitation(newEmail()));
             case "DELETE /invitations/{id}" -> api.delete("/invitations/" + openInvitation());
             case "PUT /shop" -> api.put("/shop").json(shopChange(versionOfTheShop()));
+            case "POST /uploads/attachments" ->
+                api.post("/uploads/attachments?fileName=fata.jpg&vehicleId=" + addVehicle())
+                        .file("image/jpeg", TestFiles.jpeg());
+            case "GET /attachments" -> api.get("/attachments?vehicleId=" + addVehicle());
+            // A mechanic may delete only what they have sent themselves. AttachmentIT has the rest.
+            case "DELETE /attachments/{id}" ->
+                api.delete("/attachments/"
+                        + shops.addFile(cell.caller().equals("MECHANIC") ? caller : team.owner(), addVehicle()));
             case "POST /customers" -> api.post("/customers").json(newCustomer());
             case "GET /customers/{id}" -> api.get("/customers/" + addCustomer());
             case "PUT /customers/{id}" -> api.put("/customers/" + addCustomer()).json(customerChange(0));

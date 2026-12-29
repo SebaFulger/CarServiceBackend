@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -47,6 +48,7 @@ class ServiceRecordService {
     private final UserRepository users;
     private final ShopRepository shops;
     private final AuditLog auditLog;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
     ServiceRecordService(
@@ -58,6 +60,7 @@ class ServiceRecordService {
             UserRepository users,
             ShopRepository shops,
             AuditLog auditLog,
+            ApplicationEventPublisher events,
             Clock clock) {
         this.records = records;
         this.lines = lines;
@@ -67,6 +70,7 @@ class ServiceRecordService {
         this.users = users;
         this.shops = shops;
         this.auditLog = auditLog;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -144,6 +148,7 @@ class ServiceRecordService {
     @Transactional
     void delete(SignedInUser me, UUID id) {
         ServiceRecord record = records.findAndLock(id).orElseThrow(ServiceRecordService::notFound);
+        events.publishEvent(new ServiceRecordDeleted(id));
         auditLog.recordChange(
                 me.userId(), AuditAction.DELETED, AuditSubject.SERVICE_RECORD, id, record.details(linesOf(id)), null);
         records.delete(record);

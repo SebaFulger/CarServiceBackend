@@ -39,6 +39,22 @@ class TestEnvironment {
     }
 
     @Bean
+    DynamicPropertyRegistrar storageAddress() {
+        return registry ->
+                SharedStorage.settings().forEach((name, value) -> registry.add("app.storage." + name, () -> value));
+    }
+
+    @Bean
+    FakeClamd fakeClamd() {
+        return new FakeClamd();
+    }
+
+    @Bean
+    DynamicPropertyRegistrar scannerAddress(FakeClamd clamd) {
+        return registry -> registry.add("app.scanner-port", clamd::port);
+    }
+
+    @Bean
     ApiClient apiClient(Environment environment) {
         return new ApiClient(
                 () -> environment.getRequiredProperty("local.server.port", Integer.class),

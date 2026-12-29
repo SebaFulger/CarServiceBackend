@@ -124,6 +124,16 @@ public final class TestShops {
                 .id();
     }
 
+    /** Of a vehicle, sent by the caller. */
+    public UUID addFile(Session caller, UUID vehicle) {
+        return api.post("/uploads/attachments?fileName=fata.jpg&vehicleId=" + vehicle)
+                .as(caller)
+                .file("image/jpeg", TestFiles.jpeg())
+                .send()
+                .expect(201)
+                .id();
+    }
+
     public Session signIn(String email, String password) {
         ApiResponse response = api.post("/auth/login")
                 .json(Bodies.signIn(email, password))

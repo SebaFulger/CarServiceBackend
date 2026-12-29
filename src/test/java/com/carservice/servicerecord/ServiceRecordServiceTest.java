@@ -44,6 +44,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -80,8 +81,18 @@ class ServiceRecordServiceTest {
     private final UserRepository users = mock();
     private final ShopRepository shops = mock();
     private final AuditLog auditLog = mock();
+    private final ApplicationEventPublisher events = mock();
     private final ServiceRecordService service = new ServiceRecordService(
-            records, lines, mileageRule, queries, vehicles, users, shops, auditLog, Clock.fixed(NOW, ZoneOffset.UTC));
+            records,
+            lines,
+            mileageRule,
+            queries,
+            vehicles,
+            users,
+            shops,
+            auditLog,
+            events,
+            Clock.fixed(NOW, ZoneOffset.UTC));
 
     @BeforeEach
     void storeEverything() {
@@ -290,6 +301,16 @@ class ServiceRecordServiceTest {
         service.deleteAllOf(new VehicleDeleted(VEHICLE));
 
         verify(records).deleteAllOfVehicle(VEHICLE);
+    }
+
+    @Test
+    void tellsWhoeverHasSomethingOfADeletedRecord() {
+        Optional<ServiceRecord> stored = records.findById(RECORD);
+        when(records.findAndLock(RECORD)).thenReturn(stored);
+
+        service.delete(OWNER, RECORD);
+
+        verify(events).publishEvent(new ServiceRecordDeleted(RECORD));
     }
 
     @Test

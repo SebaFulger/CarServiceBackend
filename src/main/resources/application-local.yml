@@ -33,3 +33,11 @@ app:
   session:
     # Safari may drop secure cookies on http://localhost.
     secure-cookies: false
+  storage:
+    # versitygw, see README.md. Without it the application runs, and uploads are refused.
+    endpoint: http://localhost:7070
+    region: us-east-1
+    bucket: carservice
+    access-key: carservice
+    secret-key: carservice-local
+  scanner: none

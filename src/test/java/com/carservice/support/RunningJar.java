@@ -94,6 +94,11 @@ public final class RunningJar implements AutoCloseable {
         return Files.readAllLines(output);
     }
 
+    /** Like a machine that loses power: nothing can be finished. */
+    public void kill() throws InterruptedException {
+        process.destroyForcibly().waitFor();
+    }
+
     @Override
     public void close() {
         process.destroy();

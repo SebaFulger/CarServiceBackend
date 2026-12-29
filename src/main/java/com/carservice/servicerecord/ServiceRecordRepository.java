@@ -10,7 +10,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
-interface ServiceRecordRepository extends Repository<ServiceRecord, UUID> {
+public interface ServiceRecordRepository extends Repository<ServiceRecord, UUID> {
 
     ServiceRecord saveAndFlush(ServiceRecord record);
 

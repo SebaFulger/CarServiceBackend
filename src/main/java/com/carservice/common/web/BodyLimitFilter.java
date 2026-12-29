@@ -20,30 +20,53 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * Reads the whole body before the session is checked. Otherwise someone who loses access while their request is arriving
  * could send the rest and have it carried out. Refuses large bodies, also those sent in chunks without saying how long
  * they are.
+ *
+ * <p>Only files may be larger. One waits on disk, and a controller gets it as the request attribute {@code sentFile}.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 2)
 class BodyLimitFilter extends OncePerRequestFilter {
 
+    private static final String UPLOADS = "/api/v1/uploads/";
+    private static final String SENT_FILE = "sentFile";
+    private static final byte[] NOTHING = {};
+
     private final int maxBytes;
+    private final int maxFileBytes;
     private final ApiErrorWriter errors;
 
     BodyLimitFilter(RequestProperties properties, ApiErrorWriter errors) {
         this.maxBytes = Math.toIntExact(properties.maxBodySize().toBytes());
+        this.maxFileBytes = Math.toIntExact(properties.maxFileSize().toBytes());
         this.errors = errors;
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        if (request.getContentLengthLong() > maxBytes) {
+        boolean upload = request.getRequestURI().startsWith(UPLOADS);
+        if (request.getContentLengthLong() > (upload ? maxFileBytes : maxBytes)) {
             errors.write(request, response, ErrorCode.PAYLOAD_TOO_LARGE);
+        } else if (upload) {
+            receiveFile(request, response, chain);
         } else {
             byte[] body = request.getInputStream().readNBytes(maxBytes + 1);
             if (body.length > maxBytes) {
                 errors.write(request, response, ErrorCode.PAYLOAD_TOO_LARGE);
             } else {
                 chain.doFilter(new RequestWithReadBody(request, body), response);
+            }
+        }
+    }
+
+    private void receiveFile(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        try (SentFile file = SentFile.receive(request.getInputStream(), request.getContentType(), maxFileBytes)) {
+            if (file.size() > maxFileBytes) {
+                errors.write(request, response, ErrorCode.PAYLOAD_TOO_LARGE);
+            } else {
+                request.setAttribute(SENT_FILE, file);
+                chain.doFilter(new RequestWithReadBody(request, NOTHING), response);
             }
         }
     }

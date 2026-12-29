@@ -29,3 +29,10 @@ app:
     refreshes-per-minute: 1000000
     links-per-minute: 1000000
     other-per-minute: 1000000
+  storage:
+    # DeletionJobIT runs it when it wants to.
+    cleanup-cron: "-"
+    timeout: 3s
+  scanner: clamav
+  scanner-host: localhost
+  scanner-timeout: 3s

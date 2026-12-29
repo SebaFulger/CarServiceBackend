@@ -1,0 +1,102 @@
+package com.carservice.storage;
+
+import com.carservice.common.Ids;
+import com.carservice.common.error.ApiException;
+import com.carservice.common.error.ErrorCode;
+import com.carservice.common.web.SentFile;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * The files of all shops (ADR 0008). A key is made here or comes from a row that the tenant filter let through, never
+ * from a request. It says nothing about anyone, and an address made from it opens that one file for a few minutes.
+ */
+@Component
+public class FileStorage {
+
+    private static final Logger log = LoggerFactory.getLogger(FileStorage.class);
+
+    private final ObjectStore objects;
+    private final VirusScanner scanner;
+    private final ScheduledDeletions deletions;
+    private final StorageProperties settings;
+
+    FileStorage(ObjectStore objects, VirusScanner scanner, ScheduledDeletions deletions, StorageProperties settings) {
+        this.objects = objects;
+        this.scanner = scanner;
+        this.deletions = deletions;
+        this.settings = settings;
+        if (!isOpen()) {
+            log.warn("Uploads are off. They need APP_STORAGE_ENDPOINT and APP_SCANNER, see README.md");
+        }
+    }
+
+    private boolean isOpen() {
+        return settings.isConfigured() && scanner.isConfigured();
+    }
+
+    /** @throws ApiException with UPLOADS_UNAVAILABLE without a storage, or if nobody has decided about the scanner */
+    public void requireOpen() {
+        if (!isOpen()) {
+            throw new ApiException(ErrorCode.UPLOADS_UNAVAILABLE);
+        }
+    }
+
+    /**
+     * Scans a file and then stores it. Its deletion is scheduled first, so nothing is left behind wherever this breaks
+     * off. Never inside a transaction, which would hold a connection and its locks while others answer.
+     *
+     * @throws ApiException with FILE_NOT_ACCEPTED or UPLOADS_UNAVAILABLE
+     */
+    @Transactional(propagation = Propagation.NEVER)
+    public StoredFile store(UUID shopId, SentFile file, FileType type) {
+        requireOpen();
+        scanner.requireClean(file);
+        UUID id = Ids.next();
+        String key = keyOf(shopId, id);
+        Instant deletedAt = deletions.schedule(List.of(key), settings.unsavedAfter());
+        try {
+            objects.put(key, file, type);
+        } catch (Exception e) {
+            log.warn("The storage did not take a file: {}", e.toString());
+            throw new ApiException(ErrorCode.UPLOADS_UNAVAILABLE);
+        }
+        return new StoredFile(id, key, deletedAt);
+    }
+
+    /**
+     * Part of the transaction that saves the row which names the file.
+     *
+     * @throws ApiException with UPLOADS_UNAVAILABLE if that took so long that the file is being deleted
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void keep(StoredFile file) {
+        if (!deletions.cancel(file.key(), file.deletedAt())) {
+            throw new ApiException(ErrorCode.UPLOADS_UNAVAILABLE);
+        }
+    }
+
+    /** Part of the transaction that deletes the rows. The files stay as long as a backup may still name them. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void deleteLater(Collection<String> keys) {
+        deletions.schedule(keys, settings.deletedAfter());
+    }
+
+    /** Empty without a storage. */
+    public Optional<String> addressOf(String key) {
+        return settings.isConfigured() ? Optional.of(objects.addressOf(key)) : Optional.empty();
+    }
+
+    /** For a row that has the id of its {@link StoredFile}. */
+    public static String keyOf(UUID shopId, UUID id) {
+        return shopId + "/" + id;
+    }
+}

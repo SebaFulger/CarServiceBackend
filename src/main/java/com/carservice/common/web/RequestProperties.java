@@ -7,4 +7,5 @@ import org.springframework.validation.annotation.Validated;
 
 @Validated
 @ConfigurationProperties("app.request")
-record RequestProperties(@NotNull DataSize maxBodySize) {}
+record RequestProperties(
+        @NotNull DataSize maxBodySize, @NotNull DataSize maxFileSize) {}

@@ -1,5 +1,6 @@
 package com.carservice.support;
 
+import com.carservice.common.web.SentFile;
 import jakarta.servlet.http.HttpServletResponse;
 import java.lang.reflect.Parameter;
 import java.util.Arrays;
@@ -28,7 +29,9 @@ import org.springframework.web.servlet.mvc.method.RequestMappingInfoHandlerMappi
 public final class RegisteredEndpoints {
 
     private static final String BASE_PATH = "/api/v1";
-    private static final Set<Class<?>> FROM_THE_SERVER = Set.of(CsrfToken.class, HttpServletResponse.class);
+    /** Or without any id in it, such as a file. */
+    private static final Set<Class<?>> FROM_THE_SERVER =
+            Set.of(CsrfToken.class, HttpServletResponse.class, SentFile.class);
 
     private final Collection<RequestMappingInfoHandlerMapping> mappings;
 

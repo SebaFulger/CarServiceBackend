@@ -12,11 +12,14 @@ import com.carservice.support.Mailbox;
 import com.carservice.support.RunningJar;
 import com.carservice.support.SentryInbox;
 import com.carservice.support.Session;
+import com.carservice.support.SharedStorage;
+import com.carservice.support.TestFiles;
 import com.carservice.support.TestShops;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.slf4j.LoggerFactory;
@@ -73,11 +76,13 @@ class LogHygieneIT {
             api.get("/vehicles?q=Aurel").as(owner).send().expect(200);
             api.get("/customers?q=Aurel").as(owner).send().expect(200);
             api.get("/search?q=Aurel").as(owner).send().expect(200);
+            handleFiles(owner);
             api.get("/clients/Aurel").as(owner).send().expectError(404, "NOT_FOUND");
 
             assertClean(log, owner);
             assertClean(log, phone);
-            assertThat(log).doesNotContain(links);
+            assertThat(log).doesNotContain(links).doesNotContain("X-Amz-Signature", "Aurel.jpg");
+            assertThat(log).contains("The storage did not take a file");
             assertThat(log).contains("search_key(?)", "an old refresh token came back");
         } finally {
             sql.setLevel(null);
@@ -241,6 +246,18 @@ class LogHygieneIT {
         Map<String, Object> wrong = new HashMap<>(VEHICLE);
         wrong.put("year", "Aurel");
         api.post("/vehicles").as(owner).json(wrong).send().expectError(400, "VALIDATION_FAILED", "year INVALID_FORMAT");
+    }
+
+    private void handleFiles(Session owner) {
+        UUID car = shops.addVehicle(owner);
+        String path = "/uploads/attachments?fileName=Aurel.jpg&vehicleId=" + car;
+        api.post(path).as(owner).file("image/jpeg", TestFiles.jpeg()).send().expect(201);
+        api.get("/attachments?vehicleId=" + car).as(owner).send().expect(200);
+        SharedStorage.whileSilent(() -> api.post(path)
+                .as(owner)
+                .file("image/jpeg", TestFiles.jpeg())
+                .send()
+                .expectError(503, "UPLOADS_UNAVAILABLE"));
     }
 
     private void refuseCustomers(Session owner) {

@@ -128,10 +128,19 @@ public final class ApiClient {
             return header("Content-Type", contentType);
         }
 
+        public Call file(String contentType, byte[] content) {
+            body = BodyPublishers.ofByteArray(content);
+            return header("Content-Type", contentType);
+        }
+
         /** Sends JSON in chunks, without a Content-Length. */
         public Call chunkedJson(String content) {
-            body = BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(content.getBytes()));
-            return header("Content-Type", "application/json");
+            return chunkedFile("application/json", content.getBytes());
+        }
+
+        public Call chunkedFile(String contentType, byte[] content) {
+            body = BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(content));
+            return header("Content-Type", contentType);
         }
 
         public ApiResponse send() {

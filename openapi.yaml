@@ -49,6 +49,8 @@ tags:
     description: Work done on vehicles
   - name: job-templates
     description: Common jobs that fill in a new service record
+  - name: files
+    description: Photos, documents and the shop's logo
   - name: search
     description: Search as you type over the whole shop
   - name: audit-log
@@ -1074,6 +1076,97 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         default: { $ref: "#/components/responses/Error" }
 
+  /uploads/attachments:
+    post:
+      tags: [files]
+      operationId: uploadAttachment
+      summary: Add a photo or a document to a vehicle or a job
+      description: |
+        Roles: OWNER, MECHANIC. The body is the file itself, at most 10 MB. Its first bytes have to match the content
+        type. The API checks and scans the file before it stores it.
+
+        - 400 `FILE_NOT_ACCEPTED`: not a real JPEG, PNG or PDF, or the scan found something.
+        - 404 `VEHICLE_NOT_FOUND`, or `SERVICE_RECORD_NOT_FOUND` also if the job belongs to another vehicle.
+        - 409 `STORAGE_FULL`: the shop has used its 5 GB.
+        - 503 `UPLOADS_UNAVAILABLE`: the storage or the scanner does not answer, or is not configured.
+
+        Renew the access token first if it has less than a minute left. nginx refuses an expired one while the file is
+        still being sent, and Safari then reports a network error instead of the 401.
+      parameters:
+        - name: vehicleId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: serviceRecordId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: kind
+          in: query
+          schema: { $ref: "#/components/schemas/AttachmentKind", default: OTHER }
+        - name: fileName
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: { type: string, format: binary }
+          image/png:
+            schema: { type: string, format: binary }
+          application/pdf:
+            schema: { type: string, format: binary }
+      responses:
+        "201":
+          description: File stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Attachment" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /attachments:
+    get:
+      tags: [files]
+      operationId: listAttachments
+      summary: Files of a vehicle or a job
+      description: |
+        Roles: any. Newest first. An id that does not exist in the shop gives an empty page. Each `url` works for five
+        minutes, for anyone who has it: ask again instead of keeping it.
+      parameters:
+        - name: vehicleId
+          in: query
+          description: Includes the files of the vehicle's jobs.
+          required: true
+          schema: { type: string, format: uuid }
+        - name: serviceRecordId
+          in: query
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: One page of files
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AttachmentPage" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /attachments/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      tags: [files]
+      operationId: deleteAttachment
+      summary: Delete a file
+      description: "Roles: OWNER, MECHANIC. A mechanic may delete only what they uploaded, and gets 403 otherwise."
+      responses:
+        "204": { description: File deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
   /search:
     get:
       tags: [search]
@@ -1183,13 +1276,19 @@ components:
     Conflict:
       description: |
         `EMAIL_TAKEN`, `LICENSE_PLATE_TAKEN`, `VIN_TAKEN` and `TEMPLATE_NAME_TAKEN` name the field in `fieldErrors` with
-        code `TAKEN`, `MILEAGE_CONFLICT` with code `OUT_OF_ORDER`. `STALE_VERSION`, `LAST_OWNER` and `CURRENCY_LOCKED`
-        concern the whole resource.
+        code `TAKEN`, `MILEAGE_CONFLICT` with code `OUT_OF_ORDER`. `STALE_VERSION`, `LAST_OWNER`, `CURRENCY_LOCKED` and
+        `STORAGE_FULL` concern the whole resource.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ApiError" }
     TooManyRequests:
       description: "`TOO_MANY_ATTEMPTS` after repeated wrong passwords, `RATE_LIMITED` otherwise"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+
+    Unavailable:
+      description: "`UPLOADS_UNAVAILABLE`"
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ApiError" }
@@ -1232,6 +1331,7 @@ components:
         - VEHICLE_NOT_FOUND
         - SERVICE_RECORD_NOT_FOUND
         - JOB_TEMPLATE_NOT_FOUND
+        - ATTACHMENT_NOT_FOUND
         - USER_NOT_FOUND
         - INVITATION_NOT_FOUND
         - LINK_NOT_VALID
@@ -1245,11 +1345,14 @@ components:
         - LAST_OWNER
         - MILEAGE_CONFLICT
         - CURRENCY_LOCKED
+        - STORAGE_FULL
+        - FILE_NOT_ACCEPTED
         - PAYLOAD_TOO_LARGE
         - UNSUPPORTED_MEDIA_TYPE
         - TOO_MANY_ATTEMPTS
         - RATE_LIMITED
         - INTERNAL_ERROR
+        - UPLOADS_UNAVAILABLE
 
     FieldError:
       type: object
@@ -1969,6 +2072,37 @@ components:
           maxItems: 50
           items: { $ref: "#/components/schemas/JobTemplateLine" }
         version: { type: integer, format: int32 }
+
+    AttachmentKind:
+      type: string
+      enum: [BEFORE, AFTER, OTHER]
+
+    Attachment:
+      type: object
+      required: [id, vehicleId, kind, fileName, contentType, sizeBytes, uploadedBy, createdAt, url]
+      properties:
+        id: { type: string, format: uuid }
+        vehicleId: { type: string, format: uuid }
+        serviceRecordId: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/AttachmentKind" }
+        fileName: { type: string }
+        contentType: { type: string }
+        sizeBytes: { type: integer, format: int32 }
+        uploadedBy: { $ref: "#/components/schemas/MechanicSummary" }
+        createdAt: { type: string, format: date-time }
+        url: { type: string, description: Signed address in the storage. Works for five minutes. }
+
+    AttachmentPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Attachment" }
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
 
     SearchResults:
       type: object

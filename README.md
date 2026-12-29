@@ -61,6 +61,14 @@ http://localhost:8025. Without it the API runs too, and emails wait for up to a 
 docker run -d --name carservice-mail -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit:v1.35.1
 ```
 
+Photos and documents go into an object storage. Without it the API runs too, and refuses them:
+
+```bash
+docker run -d --name carservice-storage -p 127.0.0.1:7070:7070 \
+  -e ROOT_ACCESS_KEY=carservice -e ROOT_SECRET_KEY=carservice-local \
+  --entrypoint sh versity/versitygw:v1.12.0 -c 'mkdir -p /data/carservice && exec versitygw posix /data'
+```
+
 Then start the API:
 
 ```bash
@@ -95,6 +103,14 @@ Without the `local` profile, these have no default and come from the environment
 | `APP_MAIL_FROM` | The sender, such as `CarService <no-reply@example.ro>` |
 | `APP_SITE_URL` | The address of the web app, such as `https://example.ro`, without a slash at the end. Every link in an email starts with it |
 
+Two more decide about files. Without them the API starts, and refuses uploads with 503:
+
+| Variable | What it is |
+|---|---|
+| `APP_STORAGE_ENDPOINT`, `APP_STORAGE_REGION`, `APP_STORAGE_BUCKET`, `APP_STORAGE_ACCESS_KEY`, `APP_STORAGE_SECRET_KEY` | A private bucket in a storage that speaks S3. All of them or none |
+| `APP_STORAGE_PUBLIC_ENDPOINT` | The address of the storage for browsers, if it is not the one above |
+| `APP_SCANNER`, `APP_SCANNER_HOST` | `clamav` and the host of a clamd, or `none`, which stores files without looking for viruses |
+
 To replace the key, move the old one to `APP_JWT_KEYS_1_ID` and `APP_JWT_KEYS_1_SECRET`, and put the new one in its
 place, under a new name. If both have the same name, the API does not start. The first key signs and all of them verify,
 so nobody is signed out. After 15 minutes the old one can go.
@@ -121,6 +137,14 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.invitations.per-day` | `20` | Per shop |
 | `app.email-changes.per-day` | `10` | Requests for another email address, per shop |
 | `app.request.max-body-size` | `64KB` | Larger requests are refused |
+| `app.request.max-file-size` | `10MB` | The same for files, under `/uploads/`. nginx has both limits too |
+| `app.attachments.per-shop` | `5GB` | All files of a shop together, without deleted ones |
+| `app.storage.timeout`, `app.scanner-timeout` | `10s` each | Then an upload is refused. Together less than the 30 seconds that nginx waits |
+| `app.scanner-port` | `3310` | Of clamd |
+| `app.storage.address-lifetime` | `5m` | How long the address of a file works |
+| `app.storage.unsaved-after` | `1h` | When a file is deleted whose upload broke off after it was stored |
+| `app.storage.deleted-after` | `30d` | How long a deleted file stays in the storage. As long as the oldest backup, so that a restored database finds it |
+| `app.storage.cleanup-cron` | `40 * * * * *` | When files are deleted from the storage, a hundred at a time. One that fails is tried again after ten minutes |
 | `app.rate-limits.account-requests-per-hour` | `10` | Registrations and password resets together, per IP address |
 | `app.rate-limits.sign-ins-per-minute` | `20` | Per IP address |
 | `app.rate-limits.refreshes-per-minute` | `60` | Per IP address |
@@ -147,6 +171,18 @@ answer tells whether an address has an account, and an email survives a mail ser
 
 The texts are in `src/main/resources/emails`, one file for each email and language. The first line is the subject. A link
 has its token after `#`, and exists only in the email: the database keeps a hash.
+
+## Files
+
+The body of an upload is the file itself. It waits in the temporary folder, under no name, until the request is over. So
+twenty uploads at once need up to 200 MB there, which is memory in the image, and almost nothing of the heap.
+
+What a file is, its first bytes say, and they have to agree with the content type. Then clamd looks at it, and only then
+it is stored. An answer that names a file has a signed address, which opens that one file for five minutes. The name of
+a file is only text: it is in no key, address, header or log.
+
+Before a file is stored, its deletion is written down, and saving the row takes that back. So whatever breaks in between,
+nothing is left behind (ADR 0008).
 
 ## Health and metrics
 

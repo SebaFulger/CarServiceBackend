@@ -34,6 +34,7 @@ import com.carservice.support.IntegrationTest;
 import com.carservice.support.RegisteredEndpoints;
 import com.carservice.support.Session;
 import com.carservice.support.ShopRows;
+import com.carservice.support.TestFiles;
 import com.carservice.support.TestShops;
 import com.carservice.tenancy.Role;
 import com.carservice.user.User;
@@ -91,6 +92,7 @@ class TenantIsolationIT {
             UUID vehicle,
             UUID work,
             UUID template,
+            UUID file,
             String email,
             String plate,
             String vin,
@@ -149,6 +151,7 @@ class TenantIsolationIT {
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
+            UUID.randomUUID(),
             newEmail(),
             "B99NIM",
             "WVWZZZ1KZAW000999",
@@ -176,6 +179,7 @@ class TenantIsolationIT {
                 vehicle,
                 shops.addWork(theirMechanic, vehicle),
                 shops.addTemplate(stranger),
+                shops.addFile(theirMechanic, vehicle),
                 theirMechanic.email(),
                 car.get("licensePlate").toString().replace(" ", ""),
                 car.get("vin").toString(),
@@ -248,6 +252,35 @@ class TenantIsolationIT {
                         "mechanicId",
                         "USER_NOT_FOUND",
                         their -> api.post("/service-records").json(newWork(mine.vehicle(), their.user()))),
+                new Borrowing(
+                        "GET /attachments",
+                        "vehicleId",
+                        "empty page",
+                        their -> api.get("/attachments?vehicleId=" + their.vehicle())),
+                new Borrowing(
+                        "GET /attachments",
+                        "serviceRecordId",
+                        "empty page",
+                        their -> api.get(
+                                "/attachments?vehicleId=" + mine.vehicle() + "&serviceRecordId=" + their.work())),
+                new Borrowing(
+                        "DELETE /attachments/{id}",
+                        "id",
+                        "ATTACHMENT_NOT_FOUND",
+                        their -> api.delete("/attachments/" + their.file())),
+                new Borrowing(
+                        "POST /uploads/attachments",
+                        "vehicleId",
+                        "VEHICLE_NOT_FOUND",
+                        their -> api.post("/uploads/attachments?fileName=x.jpg&vehicleId=" + their.vehicle())
+                                .file("image/jpeg", TestFiles.jpeg())),
+                new Borrowing(
+                        "POST /uploads/attachments",
+                        "serviceRecordId",
+                        "SERVICE_RECORD_NOT_FOUND",
+                        their -> api.post("/uploads/attachments?fileName=x.jpg&vehicleId=" + mine.vehicle()
+                                        + "&serviceRecordId=" + their.work())
+                                .file("image/jpeg", TestFiles.jpeg())),
                 new Borrowing(
                         "GET /job-templates/{id}",
                         "id",

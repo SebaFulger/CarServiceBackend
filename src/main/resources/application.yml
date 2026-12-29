@@ -49,6 +49,11 @@ spring:
           ssl:
             # The certificate has to be for the host above, or anyone in between could read the links.
             checkserveridentity: true
+  task:
+    scheduling:
+      pool:
+        # One for each job, so that emails do not wait for a storage that is slow.
+        size: 4
   servlet:
     multipart:
       enabled: false
@@ -143,6 +148,22 @@ app:
     per-day: 10
   request:
     max-body-size: 64KB
+    # Only under /uploads/. nginx has the same limits.
+    max-file-size: 10MB
+  storage:
+    # Where it is comes from the environment. Without an address uploads are off, and the rest works.
+    timeout: 10s
+    address-lifetime: 5m
+    unsaved-after: 1h
+    # As long as the oldest backup, so that a restored row finds its file.
+    deleted-after: 30d
+    cleanup-cron: "40 * * * * *"
+  # What looks for viruses comes from APP_SCANNER and APP_SCANNER_HOST. Unless someone decides, uploads are off.
+  # Together with the storage it has to take less than the 30 seconds that nginx waits.
+  scanner-port: 3310
+  scanner-timeout: 10s
+  attachments:
+    per-shop: 5GB
   rate-limits:
     account-requests-per-hour: 10
     sign-ins-per-minute: 20

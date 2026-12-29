@@ -67,6 +67,8 @@ class ArchitectureTest {
             .definedBy("com.carservice.auth..")
             .layer("document")
             .definedBy("com.carservice.document..")
+            .layer("attachment")
+            .definedBy("com.carservice.attachment..")
             .layer("servicerecord")
             .definedBy("com.carservice.servicerecord..")
             .layer("jobtemplate")
@@ -81,6 +83,8 @@ class ArchitectureTest {
             .definedBy("com.carservice.shop..")
             .layer("mail")
             .definedBy("com.carservice.mail..")
+            .layer("storage")
+            .definedBy("com.carservice.storage..")
             .layer("audit")
             .definedBy("com.carservice.audit..")
             .layer("tenancy")
@@ -91,28 +95,67 @@ class ArchitectureTest {
             .mayNotBeAccessedByAnyLayer()
             .whereLayer("document")
             .mayOnlyBeAccessedByLayers("auth")
-            .whereLayer("servicerecord")
+            .whereLayer("attachment")
             .mayOnlyBeAccessedByLayers("auth", "document")
+            .whereLayer("servicerecord")
+            .mayOnlyBeAccessedByLayers("auth", "document", "attachment")
             .whereLayer("jobtemplate")
-            .mayOnlyBeAccessedByLayers("auth", "document", "servicerecord")
+            .mayOnlyBeAccessedByLayers("auth", "document", "attachment", "servicerecord")
             .whereLayer("vehicle")
-            .mayOnlyBeAccessedByLayers("auth", "document", "servicerecord", "jobtemplate")
+            .mayOnlyBeAccessedByLayers("auth", "document", "attachment", "servicerecord", "jobtemplate")
             .whereLayer("customer")
-            .mayOnlyBeAccessedByLayers("auth", "document", "servicerecord", "jobtemplate", "vehicle")
+            .mayOnlyBeAccessedByLayers("auth", "document", "attachment", "servicerecord", "jobtemplate", "vehicle")
             .whereLayer("user")
-            .mayOnlyBeAccessedByLayers("auth", "document", "servicerecord", "jobtemplate", "vehicle", "customer")
+            .mayOnlyBeAccessedByLayers(
+                    "auth", "document", "attachment", "servicerecord", "jobtemplate", "vehicle", "customer")
             .whereLayer("shop")
             .mayOnlyBeAccessedByLayers(
-                    "auth", "document", "servicerecord", "jobtemplate", "vehicle", "customer", "user")
+                    "auth", "document", "attachment", "servicerecord", "jobtemplate", "vehicle", "customer", "user")
             .whereLayer("mail")
             .mayOnlyBeAccessedByLayers(
-                    "auth", "document", "servicerecord", "jobtemplate", "vehicle", "customer", "user", "shop")
+                    "auth",
+                    "document",
+                    "attachment",
+                    "servicerecord",
+                    "jobtemplate",
+                    "vehicle",
+                    "customer",
+                    "user",
+                    "shop")
+            .whereLayer("storage")
+            .mayOnlyBeAccessedByLayers(
+                    "auth",
+                    "document",
+                    "attachment",
+                    "servicerecord",
+                    "jobtemplate",
+                    "vehicle",
+                    "customer",
+                    "user",
+                    "shop")
             .whereLayer("audit")
             .mayOnlyBeAccessedByLayers(
-                    "auth", "document", "servicerecord", "jobtemplate", "vehicle", "customer", "user", "shop")
+                    "auth",
+                    "document",
+                    "attachment",
+                    "servicerecord",
+                    "jobtemplate",
+                    "vehicle",
+                    "customer",
+                    "user",
+                    "shop")
             .whereLayer("tenancy")
             .mayOnlyBeAccessedByLayers(
-                    "auth", "servicerecord", "jobtemplate", "vehicle", "customer", "user", "shop", "mail", "audit");
+                    "auth",
+                    "attachment",
+                    "servicerecord",
+                    "jobtemplate",
+                    "vehicle",
+                    "customer",
+                    "user",
+                    "shop",
+                    "mail",
+                    "audit");
 
     @ArchTest
     static final ArchRule controllersKnowNeitherRepositoriesNorEntities = noClasses()
@@ -171,6 +214,8 @@ class ArchitectureTest {
             .doNotHaveFullyQualifiedName("com.carservice.auth.Registrations")
             .and()
             .doNotHaveFullyQualifiedName("com.carservice.mail.EmailQueue")
+            .and()
+            .doNotHaveFullyQualifiedName("com.carservice.storage.ScheduledDeletions")
             .should()
             .dependOnClassesThat()
             .resideInAnyPackage("org.springframework.jdbc..", "java.sql..", "javax.sql..")
@@ -179,6 +224,15 @@ class ArchitectureTest {
                     "it creates a native query",
                     call -> call.getTarget().getName().startsWith("createNative")
                             || call.getTarget().getName().equals("createStoredProcedureQuery")));
+
+    /** Whoever could name a key could open any file. */
+    @ArchTest
+    static final ArchRule onlyItsOwnPackageKnowsTheStorage = noClasses()
+            .that()
+            .resideOutsideOfPackage("com.carservice.storage")
+            .should()
+            .dependOnClassesThat()
+            .resideInAnyPackage("software.amazon.awssdk..");
 
     @ArchTest
     static final ArchRule repositoriesHaveNoNativeQueries =

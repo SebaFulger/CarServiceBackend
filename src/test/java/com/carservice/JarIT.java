@@ -7,11 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertTimeout;
 import com.carservice.support.RunningJar;
 import com.carservice.support.Session;
 import com.carservice.support.SharedPostgres;
+import com.carservice.support.TestFiles;
 import com.carservice.support.TestShops;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.jar.JarFile;
 import java.util.zip.ZipEntry;
 import org.flywaydb.core.Flyway;
@@ -59,6 +61,24 @@ class JarIT {
     void refusesToStartWithoutAMailServer() {
         assertThatThrownBy(() -> new RunningJar("no_mail", Map.of("SPRING_MAIL_HOST", "")).close())
                 .hasMessageContaining("Set SPRING_MAIL_HOST");
+    }
+
+    @Test
+    void worksWithoutAStorageAndRefusesUploads() throws IOException {
+        try (var jar = new RunningJar("no_storage", Map.of())) {
+            Session owner = jar.shops().registerOwner();
+            UUID car = jar.shops().addVehicle(owner);
+
+            jar.api()
+                    .post("/uploads/attachments?fileName=a.jpg&vehicleId=" + car)
+                    .as(owner)
+                    .file("image/jpeg", TestFiles.jpeg())
+                    .send()
+                    .expectError(503, "UPLOADS_UNAVAILABLE");
+
+            jar.api().get("/attachments?vehicleId=" + car).as(owner).send().expect(200);
+            assertThat(jar.log()).anyMatch(line -> line.contains("Uploads are off"));
+        }
     }
 
     @Test

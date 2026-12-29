@@ -18,6 +18,7 @@ public enum ErrorCode {
     VEHICLE_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such vehicle."),
     SERVICE_RECORD_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such service record."),
     JOB_TEMPLATE_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such job template."),
+    ATTACHMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such file."),
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such user."),
     INVITATION_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such invitation."),
     LINK_NOT_VALID(HttpStatus.NOT_FOUND, "The link does not work, or not any more."),
@@ -31,11 +32,14 @@ public enum ErrorCode {
     LAST_OWNER(HttpStatus.CONFLICT, "The shop needs at least one active owner."),
     MILEAGE_CONFLICT(HttpStatus.CONFLICT, "The mileage does not fit what is already known."),
     CURRENCY_LOCKED(HttpStatus.CONFLICT, "The shop has amounts in its currency, so it stays."),
+    STORAGE_FULL(HttpStatus.CONFLICT, "The shop has no room for more files."),
+    FILE_NOT_ACCEPTED(HttpStatus.BAD_REQUEST, "The file is not one that the endpoint takes."),
     PAYLOAD_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "The request body is too large."),
-    UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Request bodies are JSON only."),
+    UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "The endpoint does not take a body of this type."),
     TOO_MANY_ATTEMPTS(HttpStatus.TOO_MANY_REQUESTS, "Too many wrong passwords, try again later."),
     RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many requests, try again later."),
-    INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong on the server.");
+    INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong on the server."),
+    UPLOADS_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Files cannot be stored or shown now, try again later.");
 
     private final HttpStatus status;
     private final String message;

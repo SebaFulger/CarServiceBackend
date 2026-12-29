@@ -18,6 +18,7 @@
 	<properties>
 		<java.version>21</java.version>
 		<archunit.version>1.5.1</archunit.version>
+		<awssdk.version>2.61.8</awssdk.version>
 		<bucket4j.version>8.23.0</bucket4j.version>
 		<jacoco.version>0.8.16</jacoco.version>
 		<palantir-java-format.version>2.103.0</palantir-java-format.version>
@@ -25,6 +26,18 @@
 		<spotless.version>3.12.0</spotless.version>
 		<springdoc.version>3.1.1</springdoc.version>
 	</properties>
+
+	<dependencyManagement>
+		<dependencies>
+			<dependency>
+				<groupId>software.amazon.awssdk</groupId>
+				<artifactId>bom</artifactId>
+				<version>${awssdk.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
 
 	<dependencies>
 		<dependency>
@@ -75,6 +88,29 @@
 			<version>${springdoc.version}</version>
 			<!-- For local runs and tests: Spring Boot leaves optional dependencies out of the jar. -->
 			<optional>true</optional>
+		</dependency>
+		<dependency>
+			<groupId>software.amazon.awssdk</groupId>
+			<artifactId>s3</artifactId>
+			<exclusions>
+				<!-- The client below uses what Java has. These would bring Netty and two versions of Apache's. -->
+				<exclusion>
+					<groupId>software.amazon.awssdk</groupId>
+					<artifactId>netty-nio-client</artifactId>
+				</exclusion>
+				<exclusion>
+					<groupId>software.amazon.awssdk</groupId>
+					<artifactId>apache-client</artifactId>
+				</exclusion>
+				<exclusion>
+					<groupId>software.amazon.awssdk</groupId>
+					<artifactId>apache5-client</artifactId>
+				</exclusion>
+			</exclusions>
+		</dependency>
+		<dependency>
+			<groupId>software.amazon.awssdk</groupId>
+			<artifactId>url-connection-client</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>io.micrometer</groupId>
