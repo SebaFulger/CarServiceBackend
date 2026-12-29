@@ -59,7 +59,7 @@ class SearchIT {
     @CsvSource({
         "ANA pop,         1, 1, 0",
         "0700 000 102,    1, 1, 0",
-        "0700000102,      1, 1, 0",
+        "+40700000102,    1, 1, 0",
         "ana.pop@client,  1, 1, 0",
         "cj 12 stf,       0, 1, 0",
         "dacia logan,     0, 1, 0",

@@ -194,6 +194,49 @@ class ListsIT {
         }
     }
 
+    /** A phone shows who is calling as +40, and people write the number down in their own way. */
+    @ParameterizedTest
+    @ValueSource(strings = {"0744 123 456", "+40 744 123 456", "0040744123456", "0744.123-456", "+40744123456"})
+    void findsAPhoneNumberHoweverItIsWritten(String stored) {
+        Session shop = shops.registerOwner();
+        UUID customer = api.post("/customers")
+                .as(shop)
+                .json(Bodies.with(Bodies.newCustomer(), "phone", stored))
+                .send()
+                .expect(201)
+                .id();
+        shops.addWork(shop, shops.addVehicle(shop, customer));
+
+        for (String typed : List.of(
+                "0744123456",
+                "0744 123 456",
+                "+40744123456",
+                "+40 744 123 456",
+                "+40-744.123.456",
+                "0040744123456",
+                "0040 744 123 456",
+                "+40 744")) {
+            for (String list : List.of("/customers", "/vehicles", "/service-records")) {
+                assertThat(api.get(list + "?q=" + encoded(typed))
+                                .as(shop)
+                                .send()
+                                .expect(200)
+                                .json()
+                                .get("totalItems")
+                                .longValue())
+                        .as(list + " with " + typed)
+                        .isEqualTo(1);
+            }
+            JsonNode found = api.get("/search?q=" + encoded(typed))
+                    .as(shop)
+                    .send()
+                    .expect(200)
+                    .json();
+            assertThat(found.get("customers").size()).as("search for " + typed).isEqualTo(1);
+            assertThat(found.get("vehicles").size()).as("search for " + typed).isEqualTo(1);
+        }
+    }
+
     @Test
     void countsBothEndsOfADateRange() {
         assertThat(countOf("from=2026-01-15&to=2026-01-15")).isEqualTo(3);
