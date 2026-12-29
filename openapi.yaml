@@ -860,7 +860,8 @@ paths:
       operationId: listServiceRecords
       summary: List and search work
       description: |
-        Roles: any. Filters combine. A vehicle or mechanic id that does not exist in the shop gives an empty page.
+        Roles: any. Filters combine. An id that does not exist in the shop gives an empty page. With `vehicleId` this is
+        the timeline of a vehicle.
       parameters:
         - name: q
           in: query
@@ -871,9 +872,16 @@ paths:
         - name: vehicleId
           in: query
           schema: { type: string, format: uuid }
+        - name: customerId
+          in: query
+          description: Who brought the vehicle in.
+          schema: { type: string, format: uuid }
         - name: mechanicId
           in: query
           schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/ServiceRecordStatus" }
         - name: from
           in: query
           description: First service date, inclusive
@@ -906,7 +914,8 @@ paths:
         any colleague. A mechanic may only name themselves, and gets 403 otherwise.
         404 `VEHICLE_NOT_FOUND` or `USER_NOT_FOUND` if one of them does not exist in the shop.
 
-        The customer is the one the vehicle has now.
+        The customer is the one the vehicle has now. The total is the sum of the lines, each rounded to two decimals,
+        half up. A mechanic who sets `INVOICED` gets 403.
       requestBody:
         required: true
         content:
@@ -919,6 +928,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ServiceRecord" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         default: { $ref: "#/components/responses/Error" }
 
   /service-records/{id}:
@@ -944,6 +954,8 @@ paths:
       description: |
         Roles: OWNER, MECHANIC. The vehicle does not change. Only an owner may change `mechanicId`; a mechanic who sends
         a different one gets 403. A colleague who has since been removed may stay on the record.
+        The lines are replaced as a whole. Any status may follow any other, but only an owner may set `INVOICED` or
+        change a record that has it; a mechanic gets 403.
       requestBody:
         required: true
         content:
@@ -1739,19 +1751,70 @@ components:
 
     ServiceRecord:
       type: object
-      required: [id, vehicle, mechanic, serviceDate, mileageKm, description, total, createdAt, updatedAt, version]
+      required: [id, vehicle, mechanic, serviceDate, mileageKm, description, status, lines, total, createdAt, updatedAt, version]
       properties:
         id: { type: string, format: uuid }
         vehicle: { $ref: "#/components/schemas/VehicleSummary" }
         mechanic: { $ref: "#/components/schemas/MechanicSummary" }
-        customer: { $ref: "#/components/schemas/CustomerSummary" }
         serviceDate: { type: string, format: date }
+        customer: { $ref: "#/components/schemas/CustomerSummary" }
         mileageKm: { type: integer, format: int32 }
         description: { type: string }
-        total: { type: number, description: In the shop's currency. }
+        status: { $ref: "#/components/schemas/ServiceRecordStatus" }
+        warrantyNote: { type: string }
+        lines:
+          type: array
+          items: { $ref: "#/components/schemas/WorkLine" }
+        total: { type: number, description: Sum of the lines in the shop's currency. }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         version: { type: integer, format: int32 }
+
+    ServiceRecordItem:
+      type: object
+      description: A service record in a list, without its lines.
+      required: [id, vehicle, mechanic, serviceDate, mileageKm, description, status, total, createdAt, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        vehicle: { $ref: "#/components/schemas/VehicleSummary" }
+        customer: { $ref: "#/components/schemas/CustomerSummary" }
+        mechanic: { $ref: "#/components/schemas/MechanicSummary" }
+        serviceDate: { type: string, format: date }
+        mileageKm: { type: integer, format: int32 }
+        description: { type: string }
+        status: { $ref: "#/components/schemas/ServiceRecordStatus" }
+        warrantyNote: { type: string }
+        total: { type: number }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, format: int32 }
+
+    ServiceRecordStatus:
+      type: string
+      enum: [DRAFT, IN_PROGRESS, DONE, INVOICED]
+
+    WorkLineKind:
+      type: string
+      enum: [LABOR, PART]
+
+    WorkLine:
+      type: object
+      required: [kind, description, quantity, unitPrice, lineTotal]
+      properties:
+        kind: { $ref: "#/components/schemas/WorkLineKind" }
+        description: { type: string }
+        quantity: { type: number }
+        unitPrice: { type: number }
+        lineTotal: { type: number }
+
+    WorkLineInput:
+      type: object
+      required: [kind, description, quantity, unitPrice]
+      properties:
+        kind: { $ref: "#/components/schemas/WorkLineKind" }
+        description: { type: string, minLength: 1, maxLength: 200 }
+        quantity: { type: number, minimum: 0.001, maximum: 999999.999, description: At most three decimals. }
+        unitPrice: { type: number, minimum: 0, maximum: 9999999999.99, description: At most two decimals. }
 
     ServiceRecordPage:
       type: object
@@ -1759,7 +1822,7 @@ components:
       properties:
         items:
           type: array
-          items: { $ref: "#/components/schemas/ServiceRecord" }
+          items: { $ref: "#/components/schemas/ServiceRecordItem" }
         page: { type: integer, format: int32 }
         size: { type: integer, format: int32 }
         totalItems: { type: integer, format: int64 }
@@ -1767,34 +1830,42 @@ components:
 
     CreateServiceRecordRequest:
       type: object
-      required: [vehicleId, mechanicId, serviceDate, mileageKm, description, total]
+      required: [vehicleId, mechanicId, serviceDate, mileageKm, description, status]
       properties:
         vehicleId: { type: string, format: uuid }
         mechanicId: { type: string, format: uuid }
         serviceDate: { type: string, format: date, description: From 1950-01-01 to today in the shop's time zone. }
         mileageKm: { type: integer, format: int32, minimum: 0, maximum: 9999999 }
         description: { type: string, minLength: 1, maxLength: 4000 }
-        total:
-          type: number
-          minimum: 0
-          maximum: 9999999999.99
-          description: At most two decimals.
+        status: { $ref: "#/components/schemas/ServiceRecordStatus" }
+        warrantyNote: { type: string, maxLength: 200 }
+        lines:
+          type: array
+          maxItems: 50
+          description: |
+            In the order they are shown. May be empty or left out. An error in one is reported on `lines[2].quantity`. If
+            the total would be over 9999999999.99, the error is `OUT_OF_RANGE` on `lines`.
+          items: { $ref: "#/components/schemas/WorkLineInput" }
 
     UpdateServiceRecordRequest:
       type: object
       description: Same field rules as `CreateServiceRecordRequest`.
-      required: [mechanicId, serviceDate, mileageKm, description, total, version]
+      required: [mechanicId, serviceDate, mileageKm, description, status, version]
       properties:
         mechanicId: { type: string, format: uuid }
         serviceDate: { type: string, format: date, description: From 1950-01-01 to today in the shop's time zone. }
         mileageKm: { type: integer, format: int32, minimum: 0, maximum: 9999999 }
         description: { type: string, minLength: 1, maxLength: 4000 }
-        total: { type: number, minimum: 0, maximum: 9999999999.99 }
+        status: { $ref: "#/components/schemas/ServiceRecordStatus" }
+        warrantyNote: { type: string, maxLength: 200 }
+        lines:
+          type: array
+          maxItems: 50
+          description: |
+            In the order they are shown. May be empty or left out. An error in one is reported on `lines[2].quantity`. If
+            the total would be over 9999999999.99, the error is `OUT_OF_RANGE` on `lines`.
+          items: { $ref: "#/components/schemas/WorkLineInput" }
         version: { type: integer, format: int32 }
-
-    WorkLineKind:
-      type: string
-      enum: [LABOR, PART]
 
     JobTemplate:
       type: object

@@ -221,7 +221,7 @@ class ValidationIT {
                         "UU1KSD0A65800000", "INVALID_FORMAT",
                         "UU1KSD0A6580000012", "INVALID_FORMAT",
                         "OU1KSD0A658000001", "INVALID_FORMAT");
-            case "total", "labourRate", "unitPrice" -> Map.of(new BigDecimal("5.005"), "TOO_MANY_DECIMALS");
+            case "labourRate", "unitPrice" -> Map.of(new BigDecimal("5.005"), "TOO_MANY_DECIMALS");
             case "quantity" -> Map.of(new BigDecimal("5.0005"), "TOO_MANY_DECIMALS");
             case "year" -> Map.of(3000, "OUT_OF_RANGE");
             case "serviceDate" -> Map.of("9999-12-31", "IN_FUTURE");
@@ -316,6 +316,10 @@ class ValidationIT {
             Map<String, Object> atTheLimit = new HashMap<>();
             for (Field field : fields()) {
                 if (!field.endpoint().equals(endpoint)) {
+                    continue;
+                }
+                // Together they would be over the limit of the total. ServiceRecordIT has each of them.
+                if (limit.equals("maximum") && endpoint.contains("/service-records") && field.is("type", "number")) {
                     continue;
                 }
                 if (field.rules().containsKey(limit)) {

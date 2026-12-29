@@ -8,6 +8,8 @@ import org.jspecify.annotations.Nullable;
 record ServiceRecordFilter(
         @Nullable String text,
         @Nullable UUID vehicleId,
+        @Nullable UUID customerId,
         @Nullable UUID mechanicId,
+        @Nullable ServiceRecordStatus status,
         @Nullable LocalDate from,
         @Nullable LocalDate to) {}

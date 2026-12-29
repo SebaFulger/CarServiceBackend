@@ -38,24 +38,26 @@ class ServiceRecordController {
 
     @RolesAllowed({"OWNER", "MECHANIC", "READ_ONLY"})
     @GetMapping
-    PageResponse<ServiceRecordResponse> listServiceRecords(
+    PageResponse<ServiceRecordItem> listServiceRecords(
             @RequestParam(required = false) @Size(max = 100) String q,
             @RequestParam(required = false) UUID vehicleId,
+            @RequestParam(required = false) UUID customerId,
             @RequestParam(required = false) UUID mechanicId,
+            @RequestParam(required = false) ServiceRecordStatus status,
             @RequestParam(required = false) LocalDate from,
             @RequestParam(required = false) LocalDate to,
             @RequestParam(defaultValue = "0") @Min(0) @Max(Paging.LAST_PAGE) Integer page,
             @RequestParam(defaultValue = Paging.DEFAULT_SIZE) @Min(1) @Max(Paging.MAX_SIZE) Integer size,
             @RequestParam(defaultValue = "SERVICE_DATE") ServiceRecordSort sort,
             @RequestParam(defaultValue = "DESC") SortDirection direction) {
-        var filter = new ServiceRecordFilter(q, vehicleId, mechanicId, from, to);
+        var filter = new ServiceRecordFilter(q, vehicleId, customerId, mechanicId, status, from, to);
         return records.list(filter, Paging.page(page, size, sort, direction));
     }
 
     @RolesAllowed({"OWNER", "MECHANIC"})
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @Refuses(404)
+    @Refuses({404, 409})
     ServiceRecordResponse createServiceRecord(
             @AuthenticationPrincipal SignedInUser me, @Valid @RequestBody CreateServiceRecordRequest request) {
         return records.create(me, request);

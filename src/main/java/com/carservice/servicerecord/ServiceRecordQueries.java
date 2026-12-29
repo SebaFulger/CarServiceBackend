@@ -36,22 +36,22 @@ class ServiceRecordQueries {
         this.cb = entityManager.getCriteriaBuilder();
     }
 
-    Optional<ServiceRecordResponse> find(UUID id) {
-        var query = cb.createQuery(ServiceRecordResponse.class);
+    Optional<ServiceRecordItem> find(UUID id) {
+        var query = cb.createQuery(ServiceRecordItem.class);
         Root<ServiceRecord> work = query.from(ServiceRecord.class);
         select(query, work, vehicleOf(work), customerOf(work)).where(cb.equal(work.get("id"), id));
         return entityManager.createQuery(query).getResultStream().findFirst();
     }
 
-    Page<ServiceRecordResponse> findAll(ServiceRecordFilter filter, Pageable page) {
-        var query = cb.createQuery(ServiceRecordResponse.class);
+    Page<ServiceRecordItem> findAll(ServiceRecordFilter filter, Pageable page) {
+        var query = cb.createQuery(ServiceRecordItem.class);
         Root<ServiceRecord> work = query.from(ServiceRecord.class);
         Join<ServiceRecord, Vehicle> vehicle = vehicleOf(work);
         Join<ServiceRecord, Customer> customer = customerOf(work);
         select(query, work, vehicle, customer)
                 .where(matching(filter, work, vehicle, customer))
                 .orderBy(QueryUtils.toOrders(page.getSort(), work, cb));
-        List<ServiceRecordResponse> items = entityManager
+        List<ServiceRecordItem> items = entityManager
                 .createQuery(query)
                 .setFirstResult(Math.toIntExact(page.getOffset()))
                 .setMaxResults(page.getPageSize())
@@ -78,15 +78,15 @@ class ServiceRecordQueries {
         return customer;
     }
 
-    private CriteriaQuery<ServiceRecordResponse> select(
-            CriteriaQuery<ServiceRecordResponse> query,
+    private CriteriaQuery<ServiceRecordItem> select(
+            CriteriaQuery<ServiceRecordItem> query,
             Root<ServiceRecord> work,
             Join<ServiceRecord, Vehicle> vehicle,
             Join<ServiceRecord, Customer> customer) {
         Join<ServiceRecord, User> mechanic = work.join(User.class);
         mechanic.on(mechanic.get("id").equalTo(work.get("mechanicId")));
         return query.select(cb.construct(
-                ServiceRecordResponse.class,
+                ServiceRecordItem.class,
                 work.get("id"),
                 vehicle.get("id"),
                 vehicle.get("licensePlate"),
@@ -100,6 +100,8 @@ class ServiceRecordQueries {
                 work.get("serviceDate"),
                 work.get("mileageKm"),
                 work.get("description"),
+                work.get("status"),
+                work.get("warrantyNote"),
                 work.get("total"),
                 work.get("createdAt"),
                 work.get("updatedAt"),
@@ -114,6 +116,12 @@ class ServiceRecordQueries {
         List<Predicate> conditions = new ArrayList<>();
         if (filter.vehicleId() != null) {
             conditions.add(cb.equal(work.get("vehicleId"), filter.vehicleId()));
+        }
+        if (filter.customerId() != null) {
+            conditions.add(cb.equal(work.get("customerId"), filter.customerId()));
+        }
+        if (filter.status() != null) {
+            conditions.add(cb.equal(work.get("status"), filter.status()));
         }
         if (filter.mechanicId() != null) {
             conditions.add(cb.equal(work.get("mechanicId"), filter.mechanicId()));

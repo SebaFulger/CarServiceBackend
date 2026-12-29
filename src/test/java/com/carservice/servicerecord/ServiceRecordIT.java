@@ -1,6 +1,7 @@
 package com.carservice.servicerecord;
 
 import static com.carservice.support.ApiClient.encoded;
+import static com.carservice.support.Bodies.line;
 import static com.carservice.support.Bodies.with;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -13,8 +14,9 @@ import com.carservice.support.Session;
 import com.carservice.support.Team;
 import com.carservice.support.TestClock;
 import com.carservice.support.TestShops;
-import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -63,6 +65,9 @@ class ServiceRecordIT {
                         "serviceDate",
                         "mileageKm",
                         "description",
+                        "status",
+                        "warrantyNote",
+                        "lines",
                         "total",
                         "createdAt",
                         "updatedAt",
@@ -73,6 +78,9 @@ class ServiceRecordIT {
         assertThat(record.get("mechanic").toString())
                 .isEqualTo("{\"id\":\"" + mechanic.userId() + "\",\"fullName\":\"Ioana Rusu\"}");
         assertThat(record.get("serviceDate").stringValue()).isEqualTo("2026-01-15");
+        assertThat(created.text()).contains("""
+                        "lines":[{"kind":"LABOR","description":"Manoperă distribuție","quantity":4.500,"unitPrice":180.00,"lineTotal":810.00},\
+                        {"kind":"PART","description":"Kit distribuție","quantity":1.000,"unitPrice":1170.50,"lineTotal":1170.50}]""");
         assertThat(created.text()).contains("\"total\":1980.50");
         assertThat(get(mechanic, created.id()).expect(200).json()).isEqualTo(record);
     }
@@ -86,6 +94,9 @@ class ServiceRecordIT {
         assertThat(get(owner, id).expect(200).json().get("customer").toString())
                 .isEqualTo("{\"id\":\"%s\",\"name\":\"Ana Pop\",\"phone\":\"0700 000 102\"}".formatted(ana));
         assertThat(records(owner, "?q=" + encoded("ana distributia"))).containsExactly(id.toString());
+        shops.addWork(owner, shops.addVehicle(owner, shops.addCustomer(owner, "Dan Rus")));
+        assertThat(records(owner, "?customerId=" + ana)).containsExactly(id.toString());
+        assertThat(records(owner, "?customerId=" + UUID.randomUUID())).isEmpty();
     }
 
     @Test
@@ -141,7 +152,7 @@ class ServiceRecordIT {
 
         ApiResponse created = api.post("/service-records")
                 .as(owner)
-                .body("application/json", body(vehicle, owner, sent))
+                .body("application/json", bodyWithPrice(vehicle, owner, sent))
                 .send()
                 .expect(201);
 
@@ -162,9 +173,126 @@ class ServiceRecordIT {
 
         api.post("/service-records")
                 .as(owner)
-                .body("application/json", body(UUID.randomUUID(), owner, sent))
+                .body("application/json", bodyWithPrice(UUID.randomUUID(), owner, sent))
                 .send()
-                .expectError(400, "VALIDATION_FAILED", "total " + code);
+                .expectError(400, "VALIDATION_FAILED", "lines[0].unitPrice " + code);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "0.333, 0.10, 0.03",
+        "1.5, 10.01, 15.02",
+        "0.5, 0.01, 0.01",
+        "0.499, 0.01, 0.00",
+        "0.001, 9999999999.99, 10000000.00",
+        "999999.999, 9999.99, 9999989990.00"
+    })
+    void roundsALineHalfUp(String quantity, String unitPrice, String expected) {
+        Session owner = shops.registerOwner();
+        UUID vehicle = addVehicle(owner, "CJ 12 STF");
+
+        ApiResponse created = create(owner, withLines(vehicle, owner, line("PART", "x", quantity, unitPrice)))
+                .expect(201);
+
+        assertThat(created.text()).contains("\"lineTotal\":" + expected + "}", "\"total\":" + expected + ",");
+        assertThat(sumInTheDatabase(created.id())).isEqualTo(expected);
+    }
+
+    @Test
+    void addsUpWhatIsRoundedAlready() {
+        Session owner = shops.registerOwner();
+        UUID vehicle = addVehicle(owner, "CJ 12 STF");
+        Map<String, Object> halfACent = line("PART", "Șaibă", "0.5", "0.01");
+
+        assertThat(create(owner, withLines(vehicle, owner, halfACent, halfACent, halfACent))
+                        .expect(201)
+                        .text())
+                .contains("\"total\":0.03,");
+        assertThat(create(owner, withLines(vehicle, owner)).expect(201).text())
+                .contains("\"lines\":[],\"total\":0.00,");
+    }
+
+    @Test
+    void takesFiftyLinesUpToTheLargestTotal() {
+        Session owner = shops.registerOwner();
+        UUID vehicle = addVehicle(owner, "CJ 12 STF");
+        Map<String, Object> line = line("PART", "x", "1", "199999999.99");
+        List<Map<String, Object>> lines = new ArrayList<>(Collections.nCopies(49, line));
+        lines.add(line("PART", "x", "1", "200000000.48"));
+
+        assertThat(create(owner, with(work(vehicle, owner), "lines", lines))
+                        .expect(201)
+                        .text())
+                .contains("\"total\":9999999999.99,");
+
+        lines.set(49, line("PART", "x", "1", "200000000.49"));
+        create(owner, with(work(vehicle, owner), "lines", lines))
+                .expectError(400, "VALIDATION_FAILED", "lines OUT_OF_RANGE");
+        create(owner, withLines(vehicle, owner, line("PART", "x", "999999.999", "9999999999.99")))
+                .expectError(400, "VALIDATION_FAILED", "lines OUT_OF_RANGE");
+        UUID existing = shops.addWork(owner, vehicle);
+        update(owner, existing, with(correction(vehicle, owner, 0), "lines", lines))
+                .expectError(400, "VALIDATION_FAILED", "lines OUT_OF_RANGE");
+        create(owner, with(work(vehicle, owner), "lines", Collections.nCopies(51, line("PART", "x", "1", "1"))))
+                .expectError(400, "VALIDATION_FAILED", "lines TOO_LONG");
+    }
+
+    @Test
+    void replacesTheLinesAsAWhole() {
+        Session owner = shops.registerOwner();
+        UUID vehicle = addVehicle(owner, "CJ 12 STF");
+        UUID id = shops.addWork(owner, vehicle);
+        Map<String, Object> change = with(work(vehicle, owner), "version", 0);
+
+        // The same sum and the same number of lines, so only a line says that something is different.
+        change.put(
+                "lines",
+                List.of(
+                        line("PART", "Kit distribuție Dacia", "1", "1170.50"),
+                        line("LABOR", "Manoperă distribuție", "4.5", "180")));
+        JsonNode changed = update(owner, id, change).expect(200).json();
+        assertThat(changed.get("version").intValue()).isEqualTo(1);
+        assertThat(changed.get("lines").get(0).get("description").stringValue()).isEqualTo("Kit distribuție Dacia");
+        assertThat(get(owner, id).json()).isEqualTo(changed);
+        update(owner, id, change).expectError(409, "STALE_VERSION");
+
+        change.remove("lines");
+        change.remove("warrantyNote");
+        change.put("version", 1);
+        JsonNode emptied = update(owner, id, change).expect(200).json();
+        assertThat(emptied.get("lines").isEmpty()).isTrue();
+        assertThat(emptied.has("warrantyNote")).isFalse();
+        assertThat(emptied.get("total").decimalValue()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void letsAnyStatusFollowAnyOtherExceptThatOnlyAnOwnerTouchesAnInvoice() {
+        Team team = shops.registerTeam();
+        Session mechanic = team.mechanic();
+        UUID vehicle = addVehicle(team.owner(), "CJ 12 STF");
+        create(mechanic, with(work(vehicle, mechanic), "status", "INVOICED")).expectError(403, "FORBIDDEN");
+        UUID id = shops.addWork(mechanic, vehicle);
+        int version = 0;
+        for (String status : List.of("DRAFT", "IN_PROGRESS", "DONE", "IN_PROGRESS")) {
+            assertThat(update(mechanic, id, with(correction(vehicle, mechanic, version), "status", status))
+                            .expect(200)
+                            .json()
+                            .get("status")
+                            .stringValue())
+                    .isEqualTo(status);
+            version++;
+        }
+
+        Map<String, Object> invoiced = with(correction(vehicle, mechanic, version), "status", "INVOICED");
+        update(mechanic, id, invoiced).expectError(403, "FORBIDDEN");
+        update(team.owner(), id, invoiced).expect(200);
+
+        Map<String, Object> asItIs = with(invoiced, "version", version + 1);
+        update(mechanic, id, asItIs).expectError(403, "FORBIDDEN");
+        update(mechanic, id, with(asItIs, "status", "DONE")).expectError(403, "FORBIDDEN");
+        delete(mechanic, id).expectError(403, "FORBIDDEN");
+        assertThat(get(mechanic, id).json().get("status").stringValue()).isEqualTo("INVOICED");
+        update(team.owner(), id, with(asItIs, "status", "DONE")).expect(200);
     }
 
     @Test
@@ -286,6 +414,8 @@ class ServiceRecordIT {
 
         assertThat(records(owner, "")).containsExactly(clutch, oil, brakes);
         assertThat(records(owner, "?vehicleId=" + octavia)).containsExactly(oil, brakes);
+        assertThat(records(owner, "?status=DONE&vehicleId=" + octavia)).containsExactly(oil, brakes);
+        assertThat(records(owner, "?status=INVOICED")).isEmpty();
         assertThat(records(owner, "?mechanicId=" + mechanic.userId() + "&vehicleId=" + octavia))
                 .containsExactly(oil);
         assertThat(records(owner, "?from=2026-01-11&to=2026-01-20")).containsExactly(clutch, oil);
@@ -313,6 +443,8 @@ class ServiceRecordIT {
         "from=11.01.2026, from INVALID_FORMAT",
         "to=2026-02-30, to INVALID_FORMAT",
         "vehicleId=1, vehicleId INVALID_FORMAT",
+        "customerId=1, customerId INVALID_FORMAT",
+        "status=OPEN, status INVALID_VALUE",
         "sort=DESCRIPTION, sort INVALID_VALUE"
     })
     void refusesAWrongFilter(String query, String fieldError) {
@@ -337,7 +469,7 @@ class ServiceRecordIT {
                         "mechanicId REQUIRED",
                         "mileageKm OUT_OF_RANGE",
                         "serviceDate REQUIRED",
-                        "total REQUIRED",
+                        "status REQUIRED",
                         "vehicleId REQUIRED");
         create(owner, with(work(UUID.randomUUID(), owner), "serviceDate", "2026-12-21T22:30:00Z"))
                 .expectError(400, "VALIDATION_FAILED", "serviceDate INVALID_FORMAT");
@@ -376,6 +508,19 @@ class ServiceRecordIT {
 
         assertThat(answers).containsOnlyOnce(204).containsOnly(204, 404);
         get(owner, id).expectError(404, "SERVICE_RECORD_NOT_FOUND");
+    }
+
+    @SafeVarargs
+    private static Map<String, Object> withLines(UUID vehicle, Session mechanic, Map<String, Object>... lines) {
+        return with(work(vehicle, mechanic), "lines", List.of(lines));
+    }
+
+    /** Of what the database has made of each line. */
+    private String sumInTheDatabase(UUID work) {
+        return jdbc.sql("SELECT sum(line_total)::text FROM work_lines WHERE service_record_id = ?")
+                .param(work)
+                .query(String.class)
+                .single();
     }
 
     private UUID addVehicle(Session caller, String plate) {
@@ -428,7 +573,8 @@ class ServiceRecordIT {
                                 "serviceDate", serviceDate,
                                 "mileageKm", mileageKm,
                                 "description", description,
-                                "total", new BigDecimal(total)))
+                                "status", "DONE",
+                                "lines", List.of(Bodies.line("LABOR", "Manoperă", "1", total))))
                 .expect(201)
                 .id()
                 .toString();
@@ -465,8 +611,9 @@ class ServiceRecordIT {
         return work;
     }
 
-    private static String body(UUID vehicle, Session mechanic, String total) {
+    private static String bodyWithPrice(UUID vehicle, Session mechanic, String price) {
         return """
-                {"vehicleId":"%s","mechanicId":"%s","serviceDate":"2026-01-15","mileageKm":1,"description":"x","total":%s}""".formatted(vehicle, mechanic.userId(), total);
+                {"vehicleId":"%s","mechanicId":"%s","serviceDate":"2026-01-15","mileageKm":1,"description":"x","status":"DONE",\
+                "lines":[{"kind":"PART","description":"x","quantity":1,"unitPrice":%s}]}""".formatted(vehicle, mechanic.userId(), price);
     }
 }

@@ -17,13 +17,17 @@ import com.carservice.vehicle.PastWorkReassigned;
 import com.carservice.vehicle.Vehicle;
 import com.carservice.vehicle.VehicleDeleted;
 import com.carservice.vehicle.VehicleRepository;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -32,7 +36,11 @@ class ServiceRecordService {
     /** Any earlier day is a slip, such as 0026 for 2026. */
     private static final LocalDate FIRST_DAY = LocalDate.of(1950, 1, 1);
 
+    /** What the column holds. Only reached with more than one line, or with a large quantity. */
+    private static final BigDecimal LARGEST_TOTAL = new BigDecimal("9999999999.99");
+
     private final ServiceRecordRepository records;
+    private final WorkLineRepository lines;
     private final ServiceRecordQueries queries;
     private final VehicleRepository vehicles;
     private final UserRepository users;
@@ -42,6 +50,7 @@ class ServiceRecordService {
 
     ServiceRecordService(
             ServiceRecordRepository records,
+            WorkLineRepository lines,
             ServiceRecordQueries queries,
             VehicleRepository vehicles,
             UserRepository users,
@@ -49,6 +58,7 @@ class ServiceRecordService {
             AuditLog auditLog,
             Clock clock) {
         this.records = records;
+        this.lines = lines;
         this.queries = queries;
         this.vehicles = vehicles;
         this.users = users;
@@ -58,53 +68,68 @@ class ServiceRecordService {
     }
 
     @Transactional(readOnly = true)
-    PageResponse<ServiceRecordResponse> list(ServiceRecordFilter filter, Pageable page) {
+    PageResponse<ServiceRecordItem> list(ServiceRecordFilter filter, Pageable page) {
         Days.requireInOrder(filter.from(), filter.to());
         return PageResponse.from(queries.findAll(filter, page));
     }
 
-    @Transactional(readOnly = true)
+    /** With one view of the database, or the total could be from before a change and the lines from after it. */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     ServiceRecordResponse get(UUID id) {
-        return queries.find(id).orElseThrow(ServiceRecordService::notFound);
+        ServiceRecordItem record = queries.find(id).orElseThrow(ServiceRecordService::notFound);
+        return ServiceRecordResponse.from(record, lines.findWithTotals(id));
     }
 
     @Transactional
     ServiceRecordResponse create(SignedInUser me, CreateServiceRecordRequest request) {
         // The first amount fixes the currency, so the currency must not change while it is being saved.
         shops.findAndLockShared(me.shopId()).orElseThrow();
-        requirePossibleDay(me, request.serviceDate());
-        requireOwnerToName(me, request.mechanicId(), me.userId());
+        WorkDetails details = request.details();
+        requirePossibleDay(me, details.serviceDate());
+        requirePossibleTotal(details);
+        requireOwnerToName(me, details.mechanicId(), me.userId());
+        requireOwnerToInvoice(me, details);
         Vehicle vehicle = vehicles.findAndLock(request.vehicleId())
                 .orElseThrow(() -> new ApiException(ErrorCode.VEHICLE_NOT_FOUND));
-        requireColleague(request.mechanicId());
+        requireColleague(details.mechanicId());
         ServiceRecord record =
-                records.saveAndFlush(new ServiceRecord(vehicle.getId(), vehicle.getCustomerId(), request.details()));
+                records.saveAndFlush(new ServiceRecord(vehicle.getId(), vehicle.getCustomerId(), details));
+        addLines(record.getId(), details.lines());
         passMileageOn(record, vehicle);
-        logChange(me, AuditAction.CREATED, record.getId(), null, record.details());
+        logChange(me, AuditAction.CREATED, record.getId(), null, details);
         return get(record.getId());
     }
 
     /** Locks the vehicle before it reads the record, as whoever deletes the vehicle or gives it away does. */
     @Transactional
     ServiceRecordResponse update(SignedInUser me, UUID id, UpdateServiceRecordRequest request) {
-        requirePossibleDay(me, request.serviceDate());
+        WorkDetails after = request.details();
+        requirePossibleDay(me, after.serviceDate());
+        requirePossibleTotal(after);
         Vehicle vehicle =
                 records.findVehicleId(id).flatMap(vehicles::findAndLock).orElseThrow(ServiceRecordService::notFound);
         ServiceRecord record = records.findById(id).orElseThrow(ServiceRecordService::notFound);
         record.requireVersion(request.version());
-        requireOwnerToName(me, request.mechanicId(), record.getMechanicId());
+        WorkDetails before = record.details(linesOf(id));
+        requireOwnerToName(me, after.mechanicId(), before.mechanicId());
+        requireOwnerToInvoice(me, before);
+        requireOwnerToInvoice(me, after);
         // A colleague who has left may stay on the record, but cannot be put on it.
-        if (!request.mechanicId().equals(record.getMechanicId())) {
-            requireColleague(request.mechanicId());
+        if (!after.mechanicId().equals(before.mechanicId())) {
+            requireColleague(after.mechanicId());
         }
-        WorkDetails before = record.details();
-        record.updateDetails(request.details());
-        records.saveAndFlush(record);
-        if (record.getMileageKm() != before.mileageKm()
-                || !record.getServiceDate().equals(before.serviceDate())) {
-            passMileageOn(record, vehicle);
+        if (!after.equals(before)) {
+            record.updateDetails(after, clock.instant());
+            records.saveAndFlush(record);
+            if (!after.lines().equals(before.lines())) {
+                lines.deleteAllOf(id);
+                addLines(id, after.lines());
+            }
+            if (after.mileageKm() != before.mileageKm() || !after.serviceDate().equals(before.serviceDate())) {
+                passMileageOn(record, vehicle);
+            }
+            logChange(me, AuditAction.UPDATED, id, before, after);
         }
-        logChange(me, AuditAction.UPDATED, id, before, record.details());
         return get(id);
     }
 
@@ -112,8 +137,8 @@ class ServiceRecordService {
     @Transactional
     void delete(SignedInUser me, UUID id) {
         ServiceRecord record = records.findAndLock(id).orElseThrow(ServiceRecordService::notFound);
+        logChange(me, AuditAction.DELETED, id, record.details(linesOf(id)), null);
         records.delete(record);
-        logChange(me, AuditAction.DELETED, id, record.details(), null);
     }
 
     /** Part of the transaction that deletes the vehicle, which it has already locked. */
@@ -145,6 +170,18 @@ class ServiceRecordService {
         }
     }
 
+    private void addLines(UUID id, List<LineDetails> added) {
+        lines.saveAll(IntStream.range(0, added.size())
+                .mapToObj(position -> new WorkLine(id, position, added.get(position)))
+                .toList());
+    }
+
+    private List<LineDetails> linesOf(UUID id) {
+        return lines.findByServiceRecordIdOrderByPosition(id).stream()
+                .map(WorkLine::details)
+                .toList();
+    }
+
     private void logChange(
             SignedInUser me, AuditAction action, UUID id, @Nullable WorkDetails before, @Nullable WorkDetails after) {
         auditLog.recordChange(me.userId(), action, AuditSubject.SERVICE_RECORD, id, before, after);
@@ -154,6 +191,19 @@ class ServiceRecordService {
     private static void requireOwnerToName(SignedInUser me, UUID mechanicId, UUID expected) {
         if (me.role() != Role.OWNER && !mechanicId.equals(expected)) {
             throw new ApiException(ErrorCode.FORBIDDEN);
+        }
+    }
+
+    /** An invoice is out of the shop, so nobody else may change what it says, or say that there is one. */
+    private static void requireOwnerToInvoice(SignedInUser me, WorkDetails work) {
+        if (me.role() != Role.OWNER && work.status() == ServiceRecordStatus.INVOICED) {
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
+    }
+
+    private static void requirePossibleTotal(WorkDetails work) {
+        if (work.total().compareTo(LARGEST_TOTAL) > 0) {
+            throw ApiException.invalidField("lines", FieldErrorCode.OUT_OF_RANGE);
         }
     }
 

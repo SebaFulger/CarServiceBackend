@@ -3,9 +3,13 @@ package com.carservice.servicerecord;
 import com.carservice.tenancy.BusinessEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import org.hibernate.annotations.SoftDelete;
 import org.hibernate.annotations.SoftDeleteType;
@@ -27,6 +31,13 @@ class ServiceRecord extends BusinessEntity {
     private LocalDate serviceDate;
     private int mileageKm;
     private String description;
+
+    @Enumerated(EnumType.STRING)
+    private ServiceRecordStatus status;
+
+    private String warrantyNote;
+
+    /** The sum of the lines, which are rows of their own. */
     private BigDecimal total;
 
     /** Computed by the database from the description. Only for queries. */
@@ -38,30 +49,29 @@ class ServiceRecord extends BusinessEntity {
     ServiceRecord(UUID vehicleId, @Nullable UUID customerId, WorkDetails details) {
         this.vehicleId = vehicleId;
         this.customerId = customerId;
-        updateDetails(details);
+        setDetails(details);
     }
 
-    final void updateDetails(WorkDetails details) {
+    void updateDetails(WorkDetails details, Instant now) {
+        setDetails(details);
+        touch(now);
+    }
+
+    private void setDetails(WorkDetails details) {
         this.mechanicId = details.mechanicId();
         this.serviceDate = details.serviceDate();
         this.mileageKm = details.mileageKm();
         this.description = details.description();
+        this.status = details.status();
+        this.warrantyNote = details.warrantyNote();
         this.total = details.total();
     }
 
-    WorkDetails details() {
-        return new WorkDetails(mechanicId, serviceDate, mileageKm, description, total);
-    }
-
-    LocalDate getServiceDate() {
-        return serviceDate;
+    WorkDetails details(List<LineDetails> lines) {
+        return new WorkDetails(mechanicId, serviceDate, mileageKm, description, status, warrantyNote, lines, total);
     }
 
     int getMileageKm() {
         return mileageKm;
-    }
-
-    UUID getMechanicId() {
-        return mechanicId;
     }
 }

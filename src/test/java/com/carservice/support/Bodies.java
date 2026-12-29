@@ -148,6 +148,7 @@ public final class Bodies {
         return with(newVehicle(), "version", version);
     }
 
+    /** Adds up to 1980.50. */
     public static Map<String, Object> newWork(UUID vehicle, UUID mechanic) {
         return new HashMap<>(Map.of(
                 "vehicleId",
@@ -160,10 +161,17 @@ public final class Bodies {
                 125_000,
                 "description",
                 "Înlocuit distribuția",
-                "total",
-                new BigDecimal("1980.50")));
+                "status",
+                "DONE",
+                "warrantyNote",
+                "12 luni la piese",
+                "lines",
+                List.of(
+                        line("LABOR", "Manoperă distribuție", "4.5", "180"),
+                        line("PART", "Kit distribuție", "1", "1170.50"))));
     }
 
+    /** Adds up to 2230.00. */
     public static Map<String, Object> workChange(UUID mechanic, int version) {
         return new HashMap<>(Map.of(
                 "mechanicId",
@@ -174,10 +182,29 @@ public final class Bodies {
                 125_010,
                 "description",
                 "Înlocuit distribuția și pompa de apă",
-                "total",
-                new BigDecimal("2230.00"),
+                "status",
+                "DONE",
+                "warrantyNote",
+                "12 luni la piese",
+                "lines",
+                List.of(
+                        line("LABOR", "Manoperă distribuție", "4.5", "180"),
+                        line("PART", "Kit distribuție", "1", "1170.50"),
+                        line("PART", "Pompă de apă", "1", "249.50")),
                 "version",
                 version));
+    }
+
+    public static Map<String, Object> line(String kind, String description, String quantity, String unitPrice) {
+        return Map.of(
+                "kind",
+                kind,
+                "description",
+                description,
+                "quantity",
+                new BigDecimal(quantity),
+                "unitPrice",
+                new BigDecimal(unitPrice));
     }
 
     /** The name is one that no other body has. */
@@ -198,15 +225,7 @@ public final class Bodies {
                                 "Manoperă schimb ulei",
                                 "quantity",
                                 new BigDecimal("0.5")),
-                        Map.of(
-                                "kind",
-                                "PART",
-                                "description",
-                                "Ulei 5W-30",
-                                "quantity",
-                                new BigDecimal("4.3"),
-                                "unitPrice",
-                                new BigDecimal("48.90")))));
+                        line("PART", "Ulei 5W-30", "4.3", "48.90"))));
     }
 
     public static Map<String, Object> templateChange(int version) {

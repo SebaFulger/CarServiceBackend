@@ -10,11 +10,15 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.carservice.audit.AuditAction;
+import com.carservice.audit.AuditLog;
+import com.carservice.audit.AuditSubject;
 import com.carservice.common.Language;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ApiFieldError;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
+import com.carservice.jobtemplate.WorkLineKind;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopCurrencyChanging;
 import com.carservice.shop.ShopRepository;
@@ -31,6 +35,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -58,18 +63,25 @@ class ServiceRecordServiceTest {
     private static final SignedInUser OWNER = signedIn(Role.OWNER);
     private static final SignedInUser MECHANIC = signedIn(Role.MECHANIC);
 
+    private static final LineDetails LABOUR =
+            new LineDetails(WorkLineKind.LABOR, "Manoperă", new BigDecimal("1.5"), new BigDecimal("180"));
+    private static final LineDetails OIL =
+            new LineDetails(WorkLineKind.PART, "Ulei", new BigDecimal("1"), new BigDecimal("120.50"));
+
     private final ServiceRecordRepository records = mock();
+    private final WorkLineRepository lines = mock();
     private final ServiceRecordQueries queries = mock();
     private final VehicleRepository vehicles = mock();
     private final Vehicle vehicle = mock();
     private final UserRepository users = mock();
     private final ShopRepository shops = mock();
+    private final AuditLog auditLog = mock();
     private final ServiceRecordService service = new ServiceRecordService(
-            records, queries, vehicles, users, shops, mock(), Clock.fixed(NOW, ZoneOffset.UTC));
+            records, lines, queries, vehicles, users, shops, auditLog, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @BeforeEach
     void storeEverything() {
-        ServiceRecord record = new ServiceRecord(VEHICLE, CUSTOMER, details(FORMER_COLLEAGUE));
+        ServiceRecord record = new ServiceRecord(VEHICLE, CUSTOMER, details(FORMER_COLLEAGUE, LABOUR, OIL));
         ReflectionTestUtils.setField(record, "id", RECORD);
         ReflectionTestUtils.setField(record, "version", 2);
         when(shops.findById(SHOP)).thenReturn(Optional.of(new Shop(SHOP, "Atelier Nord", Language.RO)));
@@ -87,7 +99,9 @@ class ServiceRecordServiceTest {
             ReflectionTestUtils.setField(saved, "id", RECORD);
             return saved;
         });
-        when(queries.find(RECORD)).thenReturn(Optional.of(mock(ServiceRecordResponse.class)));
+        when(lines.findByServiceRecordIdOrderByPosition(RECORD))
+                .thenReturn(List.of(new WorkLine(RECORD, 0, LABOUR), new WorkLine(RECORD, 1, OIL)));
+        when(queries.find(RECORD)).thenReturn(Optional.of(mock(ServiceRecordItem.class)));
     }
 
     @Test
@@ -256,10 +270,85 @@ class ServiceRecordServiceTest {
     }
 
     @Test
-    void storesAmountsWithTwoDecimalsAndNeverRounds() {
-        assertThat(amount("1e3")).isEqualTo(new BigDecimal("1000.00"));
-        assertThat(amount("12.5")).isEqualTo(new BigDecimal("12.50"));
-        assertThatExceptionOfType(ArithmeticException.class).isThrownBy(() -> amount("0.001"));
+    void storesAmountsWithTheDecimalsOfTheDatabaseAndNeverRoundsThem() {
+        assertThat(line("2", "1e3").unitPrice()).isEqualTo(new BigDecimal("1000.00"));
+        assertThat(line("4.5", "1").quantity()).isEqualTo(new BigDecimal("4.500"));
+        assertThatExceptionOfType(ArithmeticException.class).isThrownBy(() -> line("1", "0.001"));
+        assertThatExceptionOfType(ArithmeticException.class).isThrownBy(() -> line("0.0001", "1"));
+    }
+
+    @Test
+    void roundsEachLineHalfUpAndAddsUpWhatIsRounded() {
+        assertThat(line("0.333", "0.10").total()).isEqualTo(new BigDecimal("0.03"));
+        assertThat(line("1.5", "10.01").total()).isEqualTo(new BigDecimal("15.02"));
+        assertThat(details(COLLEAGUE, line("0.5", "0.01"), line("0.5", "0.01")).total())
+                .isEqualTo(new BigDecimal("0.02"));
+        assertThat(details(COLLEAGUE).total()).isEqualTo(new BigDecimal("0.00"));
+    }
+
+    @Test
+    void refusesATotalThatDoesNotFit() {
+        var almost = new WorkLineRequest(WorkLineKind.PART, "x", new BigDecimal("1"), new BigDecimal("9999999999.99"));
+        var oneBan = new WorkLineRequest(WorkLineKind.PART, "x", new BigDecimal("1"), new BigDecimal("0.01"));
+
+        assertThat(service.create(OWNER, work(COLLEAGUE, ServiceRecordStatus.DONE, almost)))
+                .isNotNull();
+        assertInvalid(
+                "lines",
+                FieldErrorCode.OUT_OF_RANGE,
+                () -> service.create(OWNER, work(COLLEAGUE, ServiceRecordStatus.DONE, almost, oneBan)));
+        assertInvalid(
+                "lines",
+                FieldErrorCode.OUT_OF_RANGE,
+                () -> service.update(OWNER, RECORD, change(ServiceRecordStatus.DONE, almost, oneBan)));
+    }
+
+    @Test
+    void letsOnlyAnOwnerSetOrTouchAnInvoice() {
+        assertRefused(
+                ErrorCode.FORBIDDEN,
+                () -> service.create(MECHANIC, work(MECHANIC.userId(), ServiceRecordStatus.INVOICED)));
+        assertRefused(
+                ErrorCode.FORBIDDEN, () -> service.update(MECHANIC, RECORD, change(ServiceRecordStatus.INVOICED)));
+        verify(records, never()).saveAndFlush(any());
+
+        service.update(OWNER, RECORD, change(ServiceRecordStatus.INVOICED));
+
+        assertRefused(ErrorCode.FORBIDDEN, () -> service.update(MECHANIC, RECORD, change(ServiceRecordStatus.DONE)));
+        assertRefused(
+                ErrorCode.FORBIDDEN, () -> service.update(MECHANIC, RECORD, change(ServiceRecordStatus.INVOICED)));
+        assertThat(service.update(OWNER, RECORD, change(ServiceRecordStatus.DONE)))
+                .isNotNull();
+    }
+
+    @Test
+    void replacesTheLinesAfterTheRecordItself() {
+        service.update(OWNER, RECORD, change(ServiceRecordStatus.DONE, request(OIL)));
+
+        var order = inOrder(records, lines);
+        order.verify(records).saveAndFlush(any());
+        order.verify(lines).deleteAllOf(RECORD);
+        order.verify(lines).saveAll(any());
+        // Otherwise a change of lines alone would leave the version as it is.
+        assertThat(records.findById(RECORD).orElseThrow().getUpdatedAt()).isEqualTo(NOW);
+        verify(auditLog)
+                .recordChange(
+                        OWNER.userId(),
+                        AuditAction.UPDATED,
+                        AuditSubject.SERVICE_RECORD,
+                        RECORD,
+                        details(FORMER_COLLEAGUE, LABOUR, OIL),
+                        details(FORMER_COLLEAGUE, OIL));
+    }
+
+    @Test
+    void writesNothingIfNothingHasChangedAndLeavesTheLinesIfTheyHaveNot() {
+        service.update(OWNER, RECORD, change(ServiceRecordStatus.DONE, request(LABOUR), request(OIL)));
+        verify(records, never()).saveAndFlush(any());
+
+        service.update(OWNER, RECORD, change(ServiceRecordStatus.DRAFT, request(LABOUR), request(OIL)));
+        verify(records).saveAndFlush(any());
+        verify(lines, never()).deleteAllOf(any());
     }
 
     private void newestIs(UUID id) {
@@ -268,30 +357,46 @@ class ServiceRecordServiceTest {
         when(records.findFirstByVehicleIdOrderByServiceDateDescIdDesc(VEHICLE)).thenReturn(Optional.of(newest));
     }
 
-    private static BigDecimal amount(String sent) {
-        return new WorkDetails(COLLEAGUE, TODAY, 1, "x", new BigDecimal(sent)).total();
+    private static LineDetails line(String quantity, String unitPrice) {
+        return new LineDetails(WorkLineKind.PART, "x", new BigDecimal(quantity), new BigDecimal(unitPrice));
+    }
+
+    private static WorkLineRequest request(LineDetails line) {
+        return new WorkLineRequest(line.kind(), line.description(), line.quantity(), line.unitPrice());
     }
 
     private static SignedInUser signedIn(Role role) {
         return new SignedInUser(UUID.randomUUID(), SHOP, UUID.randomUUID(), role);
     }
 
-    private static WorkDetails details(UUID mechanic) {
-        return new WorkDetails(mechanic, TODAY, 125_000, "Schimb ulei", new BigDecimal("390.50"));
+    private static WorkDetails details(UUID mechanic, LineDetails... lines) {
+        return new WorkDetails(mechanic, TODAY, 125_000, "Schimb ulei", ServiceRecordStatus.DONE, null, List.of(lines));
     }
 
     private static CreateServiceRecordRequest work(UUID mechanic, LocalDate serviceDate) {
         return new CreateServiceRecordRequest(
-                VEHICLE, mechanic, serviceDate, 125_000, "Schimb ulei", new BigDecimal("390.50"));
+                VEHICLE, mechanic, serviceDate, 125_000, "Schimb ulei", ServiceRecordStatus.DONE, null, null);
+    }
+
+    private static CreateServiceRecordRequest work(
+            UUID mechanic, ServiceRecordStatus status, WorkLineRequest... lines) {
+        return new CreateServiceRecordRequest(
+                VEHICLE, mechanic, TODAY, 125_000, "Schimb ulei", status, null, List.of(lines));
     }
 
     private static UpdateServiceRecordRequest correction(UUID mechanic, LocalDate serviceDate, int version) {
         return new UpdateServiceRecordRequest(
-                mechanic, serviceDate, 125_000, "Schimb ulei", new BigDecimal("390.50"), version);
+                mechanic, serviceDate, 125_000, "Schimb ulei", ServiceRecordStatus.DONE, null, null, version);
+    }
+
+    /** Of the stored record, which has a line of labour and one of oil. */
+    private static UpdateServiceRecordRequest change(ServiceRecordStatus status, WorkLineRequest... lines) {
+        return new UpdateServiceRecordRequest(
+                FORMER_COLLEAGUE, TODAY, 125_000, "Schimb ulei", status, null, List.of(lines), 2);
     }
 
     private static ServiceRecordFilter between(LocalDate from, LocalDate to) {
-        return new ServiceRecordFilter(null, null, null, from, to);
+        return new ServiceRecordFilter(null, null, null, null, null, from, to);
     }
 
     private static void assertInvalid(String field, FieldErrorCode problem, Executable call) {

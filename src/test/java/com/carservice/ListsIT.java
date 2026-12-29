@@ -67,7 +67,7 @@ class ListsIT {
             Map<String, Object> work = Bodies.newWork(vehicle, owner.userId());
             work.put("serviceDate", i % 2 == 0 ? "2026-01-15" : "2026-01-16");
             work.put("mileageKm", i % 2);
-            work.put("total", i % 2);
+            work.put("lines", List.of(Bodies.line("PART", "Ulei", "1", String.valueOf(i % 2))));
             create("/service-records", work);
 
             if (i > 1) {

@@ -5,6 +5,7 @@ import com.carservice.vehicle.VehicleSummary;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
@@ -16,43 +17,29 @@ record ServiceRecordResponse(
         LocalDate serviceDate,
         int mileageKm,
         String description,
+        ServiceRecordStatus status,
+        @Nullable String warrantyNote,
+        List<WorkLineResponse> lines,
         BigDecimal total,
         Instant createdAt,
         Instant updatedAt,
         int version) {
 
-    /** For the query. With the summaries built inside the select, Hibernate 7.4 sorts by the wrong column. */
-    ServiceRecordResponse(
-            UUID id,
-            UUID vehicleId,
-            String licensePlate,
-            String brand,
-            String model,
-            @Nullable UUID customerId,
-            @Nullable String customerName,
-            @Nullable String customerPhone,
-            UUID mechanicId,
-            String mechanicName,
-            LocalDate serviceDate,
-            int mileageKm,
-            String description,
-            BigDecimal total,
-            Instant createdAt,
-            Instant updatedAt,
-            int version) {
-        this(
-                id,
-                new VehicleSummary(vehicleId, licensePlate, brand, model),
-                customerId == null ? null : new CustomerSummary(customerId, customerName, customerPhone),
-                new MechanicSummary(mechanicId, mechanicName),
-                serviceDate,
-                mileageKm,
-                description,
-                total,
-                createdAt,
-                updatedAt,
-                version);
+    static ServiceRecordResponse from(ServiceRecordItem record, List<WorkLineResponse> lines) {
+        return new ServiceRecordResponse(
+                record.id(),
+                record.vehicle(),
+                record.customer(),
+                record.mechanic(),
+                record.serviceDate(),
+                record.mileageKm(),
+                record.description(),
+                record.status(),
+                record.warrantyNote(),
+                lines,
+                record.total(),
+                record.createdAt(),
+                record.updatedAt(),
+                record.version());
     }
-
-    record MechanicSummary(UUID id, String fullName) {}
 }

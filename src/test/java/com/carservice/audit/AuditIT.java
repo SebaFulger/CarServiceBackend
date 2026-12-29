@@ -92,6 +92,7 @@ class AuditIT {
                         {"field":"serviceDate","before":"2026-01-15","after":"2026-01-16"},\
                         {"field":"mileageKm","before":"125000","after":"125010"},\
                         {"field":"description"},\
+                        {"field":"lines","before":"2","after":"3"},\
                         {"field":"total","before":"1980.50","after":"2230.00"}]""".formatted(team.mechanic().userId(), team.owner().userId()));
         assertThat(story.get(2).get("user").get("id").stringValue())
                 .isEqualTo(team.mechanic().userId().toString());
@@ -412,6 +413,8 @@ class AuditIT {
                                 "dCi",
                                 "gri",
                                 "distribu",
+                                "Pomp",
+                                "12 luni",
                                 "ulei",
                                 "Ulei",
                                 "6 luni",

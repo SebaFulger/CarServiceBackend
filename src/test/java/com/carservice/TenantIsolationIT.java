@@ -213,6 +213,11 @@ class TenantIsolationIT {
                         their -> api.get("/service-records?mechanicId=" + their.user())),
                 new Borrowing(
                         "GET /service-records",
+                        "customerId",
+                        "empty page",
+                        their -> api.get("/service-records?customerId=" + their.customer())),
+                new Borrowing(
+                        "GET /service-records",
                         null,
                         "empty page",
                         their -> api.get("/service-records?q=" + their.customerName())),
