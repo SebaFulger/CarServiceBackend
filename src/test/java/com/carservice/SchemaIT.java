@@ -48,6 +48,7 @@ class SchemaIT {
     void addsDemoDataOnlyOnce() {
         DataSource database = SharedPostgres.createDatabase("demo");
         migrate(database, MIGRATIONS, DEMO);
+        long customers = count(database, "customers");
         long vehicles = count(database, "vehicles");
         long records = count(database, "service_records");
 
@@ -55,6 +56,7 @@ class SchemaIT {
 
         assertThat(count(database, "shops")).isEqualTo(2);
         assertThat(count(database, "users")).isEqualTo(6);
+        assertThat(count(database, "customers")).isPositive().isEqualTo(customers);
         assertThat(count(database, "vehicles")).isPositive().isEqualTo(vehicles);
         assertThat(count(database, "service_records")).isPositive().isEqualTo(records);
     }
