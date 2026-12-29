@@ -16,8 +16,9 @@ cd "CarService l"
 docker compose up --build
 ```
 
-There is nothing to configure. The first start takes a few minutes. Then open http://localhost:8480 and sign in as
-`owner@nord.test` with the password `cheie-dinamometrica`. The other demo accounts are listed below.
+There is nothing to configure. The first start takes a few minutes. Then open http://localhost:8480, choose "Intră în
+cont" (Sign in), and use `owner@nord.test` with the password `cheie-dinamometrica`. The other demo accounts are listed
+below.
 
 | Address | What it is |
 |---|---|
