@@ -23,12 +23,14 @@ public interface ServiceRecordRepository extends Repository<ServiceRecord, UUID>
 
     /**
      * Whether other work on the vehicle was done later. Of work on the same day, what was entered last counts as later.
+     * The work in question is still there with the day it had before.
      *
      * @param id of the work in question, null if it is new
      */
     @Query("""
             select count(r) > 0 from ServiceRecord r
-            where r.vehicleId = :vehicleId and (r.serviceDate > :day or r.serviceDate = :day and r.id > :id)""")
+            where r.vehicleId = :vehicleId and r.id is distinct from :id
+              and (r.serviceDate > :day or r.serviceDate = :day and r.id > :id)""")
     boolean existsAfter(UUID vehicleId, LocalDate day, @Nullable UUID id);
 
     /** Of other work on the vehicle, the last that was entered for the nearest earlier day. */

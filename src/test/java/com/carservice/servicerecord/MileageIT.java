@@ -24,7 +24,7 @@ import tools.jackson.databind.JsonNode;
  * Does this mileage fit? The example of ADR 0014, row by row, and what surrounds it.
  *
  * <p>A history is written as steps, each with the day of the job. A mechanic adds, edits the mileage, moves to another
- * day, or changes only the text. An owner deletes, and with a reason insists on a new job, corrects one, or sets the
+ * day, does both at once, or changes only the text. An owner deletes, and with a reason insists on a new job, corrects one, or sets the
  * vehicle, where "-" empties it. A step that ends in "!" has to be refused.
  */
 @IntegrationTest
@@ -115,6 +115,27 @@ class MileageIT {
         assertHistory(history, vehicle, overrides);
     }
 
+    /** A mechanic must not get the vehicle down by giving its newest work another day (ADR 0014). */
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "add 01-01 100; add 01-10 200; edit 01-10 150! | 200 | 0",
+                // Still the newest work on its new day, between the two and next to the first.
+                "add 01-01 100; add 01-10 200; shift 01-10 01-05 120! | 200 | 0",
+                "add 01-01 100; add 01-10 200; shift 01-10 01-01 50! | 200 | 0",
+                "add 01-10 200; shift 01-10 01-05 50! | 200 | 0",
+                "add 01-01 100; add 01-10 200; shift 01-10 01-05 210 | 210 | 0",
+                // The other way round: it becomes the newest, and has less than the vehicle.
+                "add 01-01 100; add 01-10 200; shift 01-01 01-15 150! | 200 | 0",
+                "add 01-01 100; add 01-10 200; shift 01-01 01-15 250 | 250 | 0",
+                // No longer the newest. The vehicle keeps what is known.
+                "add 01-05 100; add 01-10 200; shift 01-10 01-01 50 | 200 | 0"
+            })
+    void keepsTheMileageOfTheVehicleWhenItsNewestWorkMoves(String history, int vehicle, int overrides) {
+        assertHistory(history, vehicle, overrides);
+    }
+
     private void assertHistory(String steps, int mileage, int overrides) {
         UUID car = shops.addVehicle(owner);
         // Each history begins with a vehicle whose mileage nobody knows.
@@ -150,6 +171,11 @@ class MileageIT {
                         jobs.get(day),
                         Map.of("mileageKm", Integer.parseInt(words[2]), "mileageOverrideReason", "O cifră în plus"));
             case "move" -> change(mechanic, jobs.get(day), Map.of("serviceDate", "2026-" + words[2]));
+            case "shift" ->
+                change(
+                        mechanic,
+                        jobs.get(day),
+                        Map.of("serviceDate", "2026-" + words[2], "mileageKm", Integer.parseInt(words[3])));
             case "text" -> change(mechanic, jobs.get(day), Map.of("description", "Ceas de bord înlocuit"));
             case "delete" ->
                 api.delete("/service-records/" + jobs.get(day)).as(owner).send();
