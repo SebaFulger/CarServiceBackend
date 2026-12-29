@@ -1,0 +1,103 @@
+package com.carservice.admin;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import com.carservice.admin.AdminShops.State;
+import com.carservice.audit.AuditAction;
+import com.carservice.audit.AuditLog;
+import com.carservice.audit.AuditSubject;
+import com.carservice.common.error.ApiException;
+import com.carservice.common.error.ErrorCode;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class AdminShopServiceTest {
+
+    private static final UUID SHOP = UUID.randomUUID();
+    private static final State ACTIVE = new State(false, 3);
+    private static final State SUSPENDED = new State(true, 3);
+    private static final ChangeShopStateRequest REQUEST = new ChangeShopStateRequest("Trimite spam", 3);
+    private static final AdminShopResponse ANSWER =
+            new AdminShopResponse(SHOP, "Atelier Nord", ShopState.ACTIVE, Instant.EPOCH, null, null, 1, 0, 0, 0, 0, 4);
+
+    private final AdminShops shops = mock();
+    private final AuditLog auditLog = mock();
+    private final AdminShopService service = new AdminShopService(shops, auditLog);
+
+    @BeforeEach
+    void answerWithTheShop() {
+        when(shops.get(SHOP)).thenReturn(ANSWER);
+    }
+
+    @Test
+    void suspendsAShopAndTellsItsOwnersWhy() {
+        store(ACTIVE);
+
+        assertThat(service.suspend(SHOP, REQUEST)).isEqualTo(ANSWER);
+
+        verify(shops).suspend(SHOP);
+        verify(auditLog).recordByPlatformAdmin(AuditAction.SUSPENDED, AuditSubject.SHOP, SHOP, "Trimite spam");
+    }
+
+    @Test
+    void letsAShopBackInAndTellsItsOwnersWhy() {
+        store(SUSPENDED);
+
+        assertThat(service.reactivate(SHOP, REQUEST)).isEqualTo(ANSWER);
+
+        verify(shops).reactivate(SHOP);
+        verify(auditLog).recordByPlatformAdmin(AuditAction.REACTIVATED, AuditSubject.SHOP, SHOP, "Trimite spam");
+    }
+
+    /** A closed shop is suspended as well, and keeps its date. */
+    @Test
+    void changesNothingThatIsAlreadySo() {
+        store(SUSPENDED);
+        assertThat(service.suspend(SHOP, REQUEST)).isEqualTo(ANSWER);
+        store(ACTIVE);
+        assertThat(service.reactivate(SHOP, REQUEST)).isEqualTo(ANSWER);
+
+        assertNothingChanged();
+    }
+
+    @Test
+    void refusesAnOldVersionAndAShopThatIsGone() {
+        store(new State(false, 4));
+        assertRefused(ErrorCode.STALE_VERSION);
+
+        when(shops.findAndLock(SHOP)).thenReturn(Optional.empty());
+        assertRefused(ErrorCode.SHOP_NOT_FOUND);
+        assertNothingChanged();
+    }
+
+    private void store(State state) {
+        when(shops.findAndLock(SHOP)).thenReturn(Optional.of(state));
+    }
+
+    private void assertNothingChanged() {
+        verify(shops, never()).suspend(any());
+        verify(shops, never()).reactivate(any());
+        verifyNoInteractions(auditLog);
+    }
+
+    private void assertRefused(ErrorCode code) {
+        assertThatExceptionOfType(ApiException.class)
+                .isThrownBy(() -> service.suspend(SHOP, REQUEST))
+                .extracting(ApiException::code)
+                .isEqualTo(code);
+        assertThatExceptionOfType(ApiException.class)
+                .isThrownBy(() -> service.reactivate(SHOP, REQUEST))
+                .extracting(ApiException::code)
+                .isEqualTo(code);
+    }
+}

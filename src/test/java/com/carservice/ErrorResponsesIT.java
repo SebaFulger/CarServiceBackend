@@ -44,7 +44,7 @@ class ErrorResponsesIT {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/api/v1/admin/shops", "/", "/error", "/v3/api-docs", "/swagger-ui/index.html"})
+    @ValueSource(strings = {"/", "/error", "/v3/api-docs", "/swagger-ui/index.html"})
     void keepsSignedInUsersInsideTheApi(String path) {
         Session owner = shops.registerOwner();
 

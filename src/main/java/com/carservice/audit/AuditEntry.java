@@ -41,9 +41,10 @@ class AuditEntry extends TenantOwnedEntity {
 
     protected AuditEntry() {}
 
-    /** @param userId null for the system */
+    /** @param userId only of a user */
     AuditEntry(
             Instant occurredAt,
+            AuditActor actorKind,
             @Nullable UUID userId,
             AuditAction action,
             AuditSubject subjectType,
@@ -51,7 +52,7 @@ class AuditEntry extends TenantOwnedEntity {
             List<AuditChange> changes,
             @Nullable String reason) {
         this.occurredAt = occurredAt;
-        this.actorKind = userId == null ? AuditActor.SYSTEM : AuditActor.USER;
+        this.actorKind = actorKind;
         this.userId = userId;
         this.action = action;
         this.subjectType = subjectType;

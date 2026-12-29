@@ -190,3 +190,8 @@ app:
     links-per-minute: 60
     documents-per-minute: 20
     other-per-minute: 600
+  admin:
+    # Of platform admins, who are not people of a shop.
+    session-lifetime: 1h
+    sign-ins-per-minute: 5
+    requests-per-minute: 600

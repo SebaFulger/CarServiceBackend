@@ -1,6 +1,9 @@
 package com.carservice;
 
 import static com.tngtech.archunit.base.DescribedPredicate.describe;
+import static com.tngtech.archunit.base.DescribedPredicate.not;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
@@ -31,6 +34,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.data.jpa.repository.NativeQuery;
@@ -175,6 +179,27 @@ class ArchitectureTest {
                     "mail",
                     "audit");
 
+    /** A platform admin never sees shop data, so nothing of the platform area can even reach it (ADR 0009). */
+    @ArchTest
+    static final ArchRule thePlatformAreaKnowsNoFeature = noClasses()
+            .that()
+            .resideInAPackage("com.carservice.admin..")
+            .should()
+            .dependOnClassesThat(resideInAPackage("com.carservice..")
+                    .and(not(resideInAnyPackage(
+                            "com.carservice.admin..",
+                            "com.carservice.audit..",
+                            "com.carservice.tenancy..",
+                            "com.carservice.common.."))));
+
+    @ArchTest
+    static final ArchRule nothingKnowsThePlatformArea = noClasses()
+            .that()
+            .resideOutsideOfPackage("com.carservice.admin..")
+            .should()
+            .dependOnClassesThat()
+            .resideInAPackage("com.carservice.admin..");
+
     @ArchTest
     static final ArchRule controllersKnowNeitherRepositoriesNorEntities = noClasses()
             .that()
@@ -208,8 +233,27 @@ class ArchitectureTest {
             .and()
             .areDeclaredInClassesThat()
             .haveSimpleNameNotStartingWith("ErrorPage")
+            .and()
+            .areDeclaredInClassesThat()
+            .resideOutsideOfPackage("com.carservice.admin..")
             .should()
             .beAnnotatedWith(ROLES_ALLOWED)
+            .orShould()
+            .beAnnotatedWith(PermitAll.class);
+
+    @ArchTest
+    static final ArchRule thePlatformAreaIsForPlatformAdmins = methods()
+            .that()
+            .areMetaAnnotatedWith(RequestMapping.class)
+            .and()
+            .areDeclaredInClassesThat()
+            .resideInAPackage("com.carservice.admin..")
+            .should()
+            .beAnnotatedWith(describe(
+                    "@RolesAllowed for platform admins only",
+                    annotation -> annotation.getRawType().isEquivalentTo(RolesAllowed.class)
+                            && List.of(annotation.as(RolesAllowed.class).value())
+                                    .equals(List.of("PLATFORM_ADMIN"))))
             .orShould()
             .beAnnotatedWith(PermitAll.class);
 
@@ -224,13 +268,18 @@ class ArchitectureTest {
             .beAssignableTo(TenantOwnedEntity.class);
 
     /**
-     * Hibernate does not add the shop to native SQL. Each of these is alone with a table that belongs to no shop, and
-     * Erasures calls two functions that name the shop in every condition.
+     * Hibernate does not add the shop to native SQL. Each of these is alone with a table that belongs to no shop, but for
+     * two: Erasures calls functions that name the shop in every condition, and AdminShops reads a view with names of shops
+     * and numbers.
      */
     @ArchTest
     static final ArchRule nativeSqlStaysWithTheTablesOutsideTheShops = noClasses()
             .that()
             .doNotHaveFullyQualifiedName("com.carservice.common.security.LoginThrottle")
+            .and()
+            .doNotHaveFullyQualifiedName("com.carservice.admin.AdminAccounts")
+            .and()
+            .doNotHaveFullyQualifiedName("com.carservice.admin.AdminShops")
             .and()
             .doNotHaveFullyQualifiedName("com.carservice.auth.Registrations")
             .and()

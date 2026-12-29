@@ -12,6 +12,7 @@ import com.carservice.support.IntegrationTest;
 import com.carservice.support.LeakedPasswordService;
 import com.carservice.support.Session;
 import com.carservice.support.ShopRows;
+import com.carservice.support.TestAdmins;
 import com.carservice.support.TestClock;
 import com.carservice.support.TestShops;
 import java.math.BigDecimal;
@@ -57,6 +58,9 @@ class ValidationIT {
 
     @Autowired
     private TestShops shops;
+
+    @Autowired
+    private TestAdmins admins;
 
     @Autowired
     private ShopRows rows;
@@ -547,6 +551,16 @@ class ValidationIT {
                         "/users/me/password",
                         Bodies.passwordChange(caller.password(), "alta-cheie-dinamometrica"),
                         204));
+        String elsewhere = "/admin/shops/" + shops.registerOwner().shopId();
+        valid.put(
+                "POST /admin/sessions",
+                new Request("/admin/sessions", Bodies.signIn(admins.create(), TestAdmins.PASSWORD), 201));
+        valid.put(
+                "POST /admin/shops/{id}/suspend",
+                new Request(elsewhere + "/suspend", Map.of("reason", "Trimite spam", "version", 0), 200));
+        valid.put(
+                "POST /admin/shops/{id}/reactivate",
+                new Request(elsewhere + "/reactivate", Map.of("reason", "S-a lămurit", "version", 1), 200));
         // After this one nothing else works.
         valid.put("POST /shop/closure", new Request("/shop/closure", Bodies.closure("alta-cheie-dinamometrica"), 200));
         return valid;
@@ -579,7 +593,10 @@ class ValidationIT {
     }
 
     private ApiClient.Call call(Session caller, String endpoint, Request request) {
-        return api.call(endpoint.split(" ")[0], request.path()).as(caller);
+        ApiClient.Call call = api.call(endpoint.split(" ")[0], request.path());
+        return endpoint.contains(" /admin/")
+                ? call.header("Authorization", "Bearer " + admins.signIn())
+                : call.as(caller);
     }
 
     private void assertSignsInOnlyWith(String email, String password) {

@@ -646,7 +646,10 @@ class TenantIsolationIT {
             }
         }
 
-        assertThat(covered).isEqualTo(endpoints.ids());
+        SortedMap<String, SortedSet<String>> ofShops = endpoints.ids();
+        // Nobody of a shop gets into the platform area. AdminIT and RolesIT try each endpoint.
+        ofShops.keySet().removeIf(endpoint -> endpoint.contains(" /admin/"));
+        assertThat(covered).isEqualTo(ofShops);
     }
 
     private ApiResponse send(Borrowing borrowing, Belongings from) {

@@ -8,8 +8,9 @@ info:
     - The shop always comes from the session. No request names a shop.
     - An id that belongs to another shop behaves exactly like an id that does not exist.
     - Values that are not set are left out. The API never sends `null`.
-    - In a request, `null` and blank text count as left out. Text is trimmed before it is checked and stored, and
-      emails are lowercased. Passwords are taken exactly as typed.
+    - In a request, `null` and blank text count as left out, and so does text in which nothing can be seen, such as
+      zero-width spaces. Text is trimmed before it is checked and stored, and emails are lowercased. Passwords are taken
+      exactly as typed.
     - Unknown properties and parameters are ignored.
     - `PUT` replaces the whole resource: an optional field that is left out is cleared.
     - An update sends back the `version` it was based on, and the answer carries the new one. If someone saved first,
@@ -58,6 +59,8 @@ tags:
     description: PDF reports, share links and CSV exports
   - name: audit-log
     description: Who did what, and when
+  - name: admin
+    description: Platform admins. Their accounts, tokens and tables have nothing to do with the shops'.
 
 paths:
   /auth/register:
@@ -813,6 +816,8 @@ paths:
             Searches plate, VIN, brand, model, customer name and phone. Case, diacritics and punctuation do not
             matter, and every word has to match. Blank lists everything. Other text without any letter or digit
             finds nothing.
+            A phone number is found however its country code is written, here and in what is stored: `07…`, `+40…` and
+            `0040…` are the same.
           schema: { type: string, maxLength: 100 }
         - name: customerId
           in: query
@@ -1548,12 +1553,133 @@ paths:
               schema: { $ref: "#/components/schemas/AuditEntryPage" }
         default: { $ref: "#/components/responses/Error" }
 
+  /admin/sessions:
+    post:
+      tags: [admin]
+      operationId: signInAdmin
+      summary: Sign in as a platform admin
+      description: |
+        The accounts of shops do not work here, and those of admins work nowhere else. The token is opaque, lasts one hour
+        and cannot be renewed. No cookie is set.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "201":
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminSession" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/sessions/current:
+    delete:
+      tags: [admin]
+      operationId: signOutAdmin
+      summary: End the admin session
+      security:
+        - adminToken: []
+      responses:
+        "204": { description: Signed out }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/shops:
+    get:
+      tags: [admin]
+      operationId: listShops
+      summary: Shops and how much they use
+      description: Names of shops and numbers. Nothing about their customers, vehicles, work or people.
+      security:
+        - adminToken: []
+      parameters:
+        - name: q
+          in: query
+          description: Searches the name of the shop, with the same rules as the vehicle search.
+          schema: { type: string, maxLength: 100 }
+        - name: state
+          in: query
+          schema: { $ref: "#/components/schemas/ShopState" }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - name: sort
+          in: query
+          schema: { $ref: "#/components/schemas/AdminShopSort", default: CREATED_AT }
+        - name: direction
+          in: query
+          schema: { $ref: "#/components/schemas/SortDirection", default: DESC }
+      responses:
+        "200":
+          description: One page of shops
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminShopPage" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/shops/{id}/suspend:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [admin]
+      operationId: suspendShop
+      summary: Lock a shop out
+      description: Ends all its sessions and stops its share links. Its data stays. The owners see the reason in their log.
+      security:
+        - adminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangeShopStateRequest" }
+      responses:
+        "200":
+          description: Shop suspended
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminShop" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/shops/{id}/reactivate:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [admin]
+      operationId: reactivateShop
+      summary: Let a shop back in
+      description: Also opens a closed shop again, as long as it has not been erased.
+      security:
+        - adminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangeShopStateRequest" }
+      responses:
+        "200":
+          description: Shop active
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminShop" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    adminToken:
+      type: http
+      scheme: bearer
+      description: From `signInAdmin`. Not a JWT.
     refreshCookie:
       type: apiKey
       in: cookie
@@ -1579,7 +1705,6 @@ components:
       name: size
       in: query
       schema: { type: integer, format: int32, minimum: 1, maximum: 100, default: 20 }
-
     Language:
       name: language
       in: query
@@ -1615,7 +1740,6 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ApiError" }
-
     Unavailable:
       description: "`UPLOADS_UNAVAILABLE`"
       content:
@@ -1665,6 +1789,7 @@ components:
         - SHARE_LINK_NOT_FOUND
         - USER_NOT_FOUND
         - INVITATION_NOT_FOUND
+        - SHOP_NOT_FOUND
         - LINK_NOT_VALID
         - METHOD_NOT_ALLOWED
         - NOT_ACCEPTABLE
@@ -2732,3 +2857,54 @@ components:
         size: { type: integer, format: int32 }
         totalItems: { type: integer, format: int64 }
         totalPages: { type: integer, format: int32 }
+
+    AdminSession:
+      type: object
+      required: [token, expiresAt]
+      properties:
+        token: { type: string }
+        expiresAt: { type: string, format: date-time }
+
+    ShopState:
+      type: string
+      enum: [ACTIVE, SUSPENDED, CLOSED]
+
+    AdminShopSort:
+      type: string
+      enum: [NAME, CREATED_AT]
+
+    AdminShop:
+      type: object
+      required: [id, name, state, createdAt, users, customers, vehicles, serviceRecords, storedBytes, version]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        state: { $ref: "#/components/schemas/ShopState" }
+        createdAt: { type: string, format: date-time }
+        closedAt: { type: string, format: date-time }
+        lastSignInAt: { type: string, format: date-time, description: "Of a session that is not over yet or ended lately." }
+        users: { type: integer, format: int64 }
+        customers: { type: integer, format: int64 }
+        vehicles: { type: integer, format: int64 }
+        serviceRecords: { type: integer, format: int64 }
+        storedBytes: { type: integer, format: int64 }
+        version: { type: integer, format: int32 }
+
+    AdminShopPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AdminShop" }
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
+
+    ChangeShopStateRequest:
+      type: object
+      required: [reason, version]
+      properties:
+        reason: { type: string, minLength: 3, maxLength: 500 }
+        version: { type: integer, format: int32 }

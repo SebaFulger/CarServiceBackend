@@ -82,6 +82,11 @@ class TestEnvironment {
     }
 
     @Bean
+    TestAdmins testAdmins(ApiClient api, JdbcClient jdbc) {
+        return new TestAdmins(api, jdbc);
+    }
+
+    @Bean
     ShopRows shopRows(JdbcClient jdbc) {
         return new ShopRows(jdbc);
     }

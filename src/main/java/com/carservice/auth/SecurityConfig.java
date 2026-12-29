@@ -83,9 +83,6 @@ class SecurityConfig {
                         .permitAll()
                         .requestMatchers(PublicEndpoint::matches)
                         .permitAll()
-                        // For platform admins, who get their own sign-in in Phase 3.
-                        .requestMatchers("/api/v1/admin/**")
-                        .denyAll()
                         .requestMatchers("/api/v1/**")
                         .authenticated()
                         .anyRequest()

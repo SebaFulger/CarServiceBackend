@@ -161,6 +161,8 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.rate-limits.refreshes-per-minute` | `60` | Per IP address |
 | `app.rate-limits.links-per-minute` | `60` | Everything behind a link from an email, and pages behind a share link, per IP address |
 | `app.rate-limits.documents-per-minute` | `20` | PDF, CSV and exports of a customer together, per signed-in user, or per IP address behind a share link |
+| `app.admin.session-lifetime` | `1h` | How long a platform admin stays signed in. There is no renewal |
+| `app.admin.sign-ins-per-minute`, `app.admin.requests-per-minute` | `5`, `600` | Of platform admins, per IP address and per admin |
 | `app.rate-limits.other-per-minute` | `600` | Per signed-in user, or per IP address when nobody is signed in |
 | `sentry.dsn` | none, so off | The address of a Sentry project. Each error with an exception is reported there: its type, the lines of code and the request's id, without any message |
 | `sentry.environment`, `sentry.release` | none | Go with each report. Without the first, Sentry files it under `production` |

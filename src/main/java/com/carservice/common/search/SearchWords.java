@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
  * Splits what someone typed into a search box. Whatever is not a letter or a digit separates words, so "CJ-12-STF"
  * and "cj 12 stf" mean the same, and nothing is left that LIKE would take for a wildcard.
  */
-final class SearchWords {
+public final class SearchWords {
 
     private static final Pattern SEPARATORS = Pattern.compile("[^\\p{L}\\p{Nd}]+");
 
@@ -25,7 +25,7 @@ final class SearchWords {
 
     private SearchWords() {}
 
-    static List<String> in(String text) {
+    public static List<String> in(String text) {
         String national = COUNTRY_CODE.matcher(text).replaceAll("0");
         return Arrays.stream(SEPARATORS.split(national))
                 .filter(word -> !word.isEmpty())

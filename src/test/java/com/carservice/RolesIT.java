@@ -37,6 +37,7 @@ import com.carservice.support.RegisteredEndpoints;
 import com.carservice.support.Session;
 import com.carservice.support.ShopRows;
 import com.carservice.support.Team;
+import com.carservice.support.TestAdmins;
 import com.carservice.support.TestFiles;
 import com.carservice.support.TestShops;
 import java.util.List;
@@ -137,6 +138,11 @@ class RolesIT {
             GET /exports/service-records.csv | 200 403 403 401
             GET /search                   | 200 200 200 401
             GET /audit-log                | 200 403 403 401
+            POST /admin/sessions          | 201 201 201 201
+            DELETE /admin/sessions/current | 401 401 401 401
+            GET /admin/shops              | 401 401 401 401
+            POST /admin/shops/{id}/suspend | 401 401 401 401
+            POST /admin/shops/{id}/reactivate | 401 401 401 401
             """;
 
     private record Cell(String endpoint, String caller, int status) {}
@@ -146,6 +152,9 @@ class RolesIT {
 
     @Autowired
     private TestShops shops;
+
+    @Autowired
+    private TestAdmins admins;
 
     @Autowired
     private ShopRows rows;
@@ -183,7 +192,7 @@ class RolesIT {
     void keepsThePlatformAreaClosedToEveryRole(String role) {
         for (String path : List.of("/admin", "/admin/shops", "/admin/shops/" + UUID.randomUUID())) {
             for (String method : List.of("GET", "POST", "PUT", "DELETE")) {
-                api.call(method, path).as(team.withRole(role)).send().expectError(403, "FORBIDDEN");
+                api.call(method, path).as(team.withRole(role)).send().expectError(401, "UNAUTHENTICATED");
             }
         }
     }
@@ -289,6 +298,13 @@ class RolesIT {
             case "DELETE /attachments/{id}" ->
                 api.delete("/attachments/"
                         + shops.addFile(cell.caller().equals("MECHANIC") ? caller : team.owner(), addVehicle()));
+            // Not even the owner of the shop. AdminIT has what an admin gets.
+            case "POST /admin/sessions" -> api.post(pathOf(cell)).json(signIn(admins.create(), TestAdmins.PASSWORD));
+            case "DELETE /admin/sessions/current" -> api.delete(pathOf(cell));
+            case "GET /admin/shops" -> api.get(pathOf(cell));
+            case "POST /admin/shops/{id}/suspend", "POST /admin/shops/{id}/reactivate" ->
+                api.post(pathOf(cell).replace("{id}", team.owner().shopId().toString()))
+                        .json(Map.of("reason", "Trimite spam", "version", versionOfTheShop()));
             case "POST /customers" -> api.post("/customers").json(newCustomer());
             case "GET /customers/{id}" -> api.get("/customers/" + addCustomer());
             case "PUT /customers/{id}" -> api.put("/customers/" + addCustomer()).json(customerChange(0));

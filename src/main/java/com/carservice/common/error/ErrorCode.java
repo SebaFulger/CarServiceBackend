@@ -23,6 +23,7 @@ public enum ErrorCode {
     SHARE_LINK_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such share link."),
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such user."),
     INVITATION_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such invitation."),
+    SHOP_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such shop."),
     LINK_NOT_VALID(HttpStatus.NOT_FOUND, "The link does not work, or not any more."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "The endpoint does not support this method."),
     NOT_ACCEPTABLE(

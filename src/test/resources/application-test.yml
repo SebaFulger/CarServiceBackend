@@ -41,3 +41,7 @@ app:
   scanner: clamav
   scanner-host: localhost
   scanner-timeout: 3s
+  admin:
+    # All tests share one address. AdminSignInIT sets its own limit.
+    sign-ins-per-minute: 1000000
+    requests-per-minute: 1000000

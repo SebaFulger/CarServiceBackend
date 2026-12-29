@@ -18,6 +18,7 @@ import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.servers.Server;
 import jakarta.annotation.security.PermitAll;
+import jakarta.annotation.security.RolesAllowed;
 import java.util.Arrays;
 import java.util.List;
 import org.springdoc.core.customizers.OpenApiCustomizer;
@@ -50,6 +51,8 @@ class OpenApiConfig {
     private static final String BEARER = "bearerAuth";
     private static final String REFRESH_COOKIE = "refreshCookie";
     private static final String CSRF_TOKEN = "csrfToken";
+    private static final String ADMIN_TOKEN = "adminToken";
+    private static final String PLATFORM_ADMIN = "PLATFORM_ADMIN";
 
     static {
         // Spring Security hands it to the controller, no client sends it as a parameter.
@@ -78,6 +81,11 @@ class OpenApiConfig {
                                         .type(SecurityScheme.Type.HTTP)
                                         .scheme("bearer")
                                         .bearerFormat("JWT"))
+                        .addSecuritySchemes(
+                                ADMIN_TOKEN,
+                                new SecurityScheme()
+                                        .type(SecurityScheme.Type.HTTP)
+                                        .scheme("bearer"))
                         .addSecuritySchemes(REFRESH_COOKIE, apiKey(SecurityScheme.In.COOKIE, "refresh_token"))
                         .addSecuritySchemes(CSRF_TOKEN, apiKey(SecurityScheme.In.HEADER, "X-XSRF-TOKEN")));
     }
@@ -131,6 +139,10 @@ class OpenApiConfig {
                         new SecurityRequirement().addList(REFRESH_COOKIE).addList(CSRF_TOKEN)));
             } else if (handler.hasMethodAnnotation(PermitAll.class)) {
                 operation.setSecurity(List.of());
+            } else if (handler.hasMethodAnnotation(RolesAllowed.class)
+                    && List.of(handler.getMethodAnnotation(RolesAllowed.class).value())
+                            .contains(PLATFORM_ADMIN)) {
+                operation.setSecurity(List.of(new SecurityRequirement().addList(ADMIN_TOKEN)));
             }
             return operation;
         };
