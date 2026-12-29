@@ -49,6 +49,7 @@ trap finish EXIT
 compose config --quiet
 domain=$(setting SITE_DOMAIN)
 images=$(setting IMAGES)
+directory=$(setting ACME_DIRECTORY)
 
 echo "Downloading $tag"
 compose pull --quiet --policy missing
@@ -75,8 +76,13 @@ compose up --detach --wait --wait-timeout 60 --remove-orphans
 
 # The first certificate takes a moment, so this is patient.
 echo "Asking https://$domain"
+trust=()
+if [[ $directory == https://acme-staging-v02.api.letsencrypt.org[:/]* ]]; then
+  echo "The certificate is not checked: it comes from the test address of Let's Encrypt, and no browser trusts it."
+  trust=(--insecure)
+fi
 for path in / /api/v1/auth/csrf; do
-  curl --fail --silent --show-error --output /dev/null --max-time 10 \
+  curl "${trust[@]}" --fail --silent --show-error --output /dev/null --max-time 10 \
     --retry 12 --retry-delay 5 --retry-all-errors "https://$domain$path"
 done
 
