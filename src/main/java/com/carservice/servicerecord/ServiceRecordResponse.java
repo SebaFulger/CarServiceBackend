@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-record ServiceRecordResponse(
+public record ServiceRecordResponse(
         UUID id,
         VehicleSummary vehicle,
         @Nullable CustomerSummary customer,
@@ -25,7 +25,7 @@ record ServiceRecordResponse(
         Instant updatedAt,
         int version) {
 
-    static ServiceRecordResponse from(ServiceRecordItem record, List<WorkLineResponse> lines) {
+    public static ServiceRecordResponse from(ServiceRecordItem record, List<WorkLineResponse> lines) {
         return new ServiceRecordResponse(
                 record.id(),
                 record.vehicle(),

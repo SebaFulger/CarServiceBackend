@@ -744,6 +744,26 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         default: { $ref: "#/components/responses/Error" }
 
+  /customers/{id}/export:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [customers]
+      operationId: exportCustomer
+      summary: Everything the shop has stored about a customer
+      description: |
+        Roles: OWNER. For a request under the GDPR. The vehicles they own now, all work on those, and work they brought
+        other vehicles in for. Files are named here and downloaded from the page of the vehicle. Counts as an export.
+      responses:
+        "200":
+          description: Data of the customer
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomerExport" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
   /vehicles:
     get:
       tags: [vehicles]
@@ -2031,6 +2051,34 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         phone: { type: string }
+
+    CustomerExport:
+      type: object
+      required: [exportedAt, shopName, customer, vehicles, serviceRecords, attachments]
+      properties:
+        exportedAt: { type: string, format: date-time }
+        shopName: { type: string }
+        customer: { $ref: "#/components/schemas/Customer" }
+        vehicles:
+          type: array
+          items: { $ref: "#/components/schemas/Vehicle" }
+        serviceRecords:
+          type: array
+          items: { $ref: "#/components/schemas/ServiceRecord" }
+        attachments:
+          type: array
+          items: { $ref: "#/components/schemas/ExportedAttachment" }
+
+    ExportedAttachment:
+      type: object
+      required: [vehicleId, fileName, contentType, sizeBytes, createdAt]
+      properties:
+        vehicleId: { type: string, format: uuid }
+        serviceRecordId: { type: string, format: uuid }
+        fileName: { type: string }
+        contentType: { type: string }
+        sizeBytes: { type: integer, format: int32 }
+        createdAt: { type: string, format: date-time }
 
     VehicleSort:
       type: string

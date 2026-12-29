@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-record CustomerResponse(
+public record CustomerResponse(
         UUID id,
         String name,
         @Nullable String phone,
@@ -21,7 +21,7 @@ record CustomerResponse(
         Instant updatedAt,
         int version) {
 
-    static CustomerResponse from(Customer customer, long vehicleCount) {
+    public static CustomerResponse from(Customer customer, long vehicleCount) {
         CustomerDetails details = customer.details();
         return new CustomerResponse(
                 customer.getId(),

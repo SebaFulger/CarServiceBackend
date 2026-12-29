@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.carservice.common.Language;
@@ -34,10 +36,12 @@ class ExportServiceTest {
             new SignedInUser(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), Role.OWNER);
 
     private final ExportReader reader = mock();
+    private final CustomerExportReader customers = mock();
     private final Clock clock = mock();
     private final ByteArrayOutputStream file = new ByteArrayOutputStream();
     private final ExportService service = new ExportService(
             reader,
+            customers,
             new DocumentTexts(),
             new DocumentProperties(
                     1,
@@ -77,6 +81,25 @@ class ExportServiceTest {
                         .map(UUID::toString)
                         .toList());
         assertThat(lines.get(1)).endsWith("2026-12-30;");
+    }
+
+    /** Nobody can take back what is out, so nothing leaves without an entry. And whoever is refused holds up nobody. */
+    @Test
+    void logsTheExportOfACustomerBeforeItLeavesAndEndsItsTurn() {
+        UUID customer = UUID.randomUUID();
+        CustomerExportResponse export = mock();
+        when(customers.read(ME.shopId(), customer))
+                .thenThrow(new ApiException(ErrorCode.CUSTOMER_NOT_FOUND))
+                .thenReturn(export);
+
+        assertThatExceptionOfType(ApiException.class)
+                .isThrownBy(() -> service.customer(ME, customer))
+                .extracting(ApiException::code)
+                .isEqualTo(ErrorCode.CUSTOMER_NOT_FOUND);
+        verify(customers, never()).log(any(), any());
+
+        assertThat(service.customer(ME, customer)).isSameAs(export);
+        verify(customers).log(ME, customer);
     }
 
     @Test

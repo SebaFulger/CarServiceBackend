@@ -143,7 +143,7 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.logo.max-size`, `app.logo.max-pixels` | `1MB`, `2000` | The logo of a shop, and each side of it |
 | `app.documents.pdfs-at-once` | `4` | PDFs that are drawn at the same time, for all shops together |
 | `app.documents.pdfs-per-shop` | `2` | How many of those one shop can have |
-| `app.documents.exports-at-once`, `app.documents.exports-per-shop` | `12`, `3` | The same for CSV files |
+| `app.documents.exports-at-once`, `app.documents.exports-per-shop` | `12`, `3` | The same for CSV files, and for the export of a customer |
 | `app.documents.longest-export` | `5m` | After this, a client that is still reading a CSV file is cut off |
 | `app.documents.turn-timeout` | `5s` | How long the next one waits for its turn. Then 429 `RATE_LIMITED` |
 | `app.documents.logo-timeout` | `2s` | After this, a PDF is made without the logo |
@@ -159,7 +159,7 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.rate-limits.sign-ins-per-minute` | `20` | Per IP address |
 | `app.rate-limits.refreshes-per-minute` | `60` | Per IP address |
 | `app.rate-limits.links-per-minute` | `60` | Everything behind a link from an email, and pages behind a share link, per IP address |
-| `app.rate-limits.documents-per-minute` | `20` | PDF and CSV files together, per signed-in user, or per IP address behind a share link |
+| `app.rate-limits.documents-per-minute` | `20` | PDF, CSV and exports of a customer together, per signed-in user, or per IP address behind a share link |
 | `app.rate-limits.other-per-minute` | `600` | Per signed-in user, or per IP address when nobody is signed in |
 | `sentry.dsn` | none, so off | The address of a Sentry project. Each error with an exception is reported there: its type, the lines of code and the request's id, without any message |
 | `sentry.environment`, `sentry.release` | none | Go with each report. Without the first, Sentry files it under `production` |

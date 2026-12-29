@@ -11,7 +11,7 @@ import org.springframework.validation.annotation.Validated;
  * @param signInsPerMinute per IP address, web and mobile together
  * @param refreshesPerMinute per IP address, web and mobile together
  * @param linksPerMinute per IP address, for everything behind a link from an email, and for share links
- * @param documentsPerMinute PDF and CSV files together, per user, or per IP address behind a share link
+ * @param documentsPerMinute PDF, CSV and exports of a customer together, per user, or per IP address behind a share link
  * @param otherPerMinute per user, or per IP address for requests without one
  */
 @Validated

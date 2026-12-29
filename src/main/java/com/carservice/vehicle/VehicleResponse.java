@@ -7,7 +7,7 @@ import java.time.LocalDate;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-record VehicleResponse(
+public record VehicleResponse(
         UUID id,
         String licensePlate,
         @Nullable String vin,
@@ -27,7 +27,7 @@ record VehicleResponse(
         Instant updatedAt,
         int version) {
 
-    static VehicleResponse from(Vehicle vehicle, @Nullable Customer customer) {
+    public static VehicleResponse from(Vehicle vehicle, @Nullable Customer customer) {
         VehicleDetails details = vehicle.details();
         return new VehicleResponse(
                 vehicle.getId(),

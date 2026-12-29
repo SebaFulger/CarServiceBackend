@@ -33,13 +33,20 @@ class ExportService {
     }
 
     private final ExportReader reader;
+    private final CustomerExportReader customers;
     private final DocumentTexts texts;
     private final DocumentProperties settings;
     private final Clock clock;
     private final Turns turns;
 
-    ExportService(ExportReader reader, DocumentTexts texts, DocumentProperties settings, Clock clock) {
+    ExportService(
+            ExportReader reader,
+            CustomerExportReader customers,
+            DocumentTexts texts,
+            DocumentProperties settings,
+            Clock clock) {
         this.reader = reader;
+        this.customers = customers;
         this.texts = texts;
         this.settings = settings;
         this.clock = clock;
@@ -71,6 +78,15 @@ class ExportService {
                 ServiceRecordRow.COLUMNS,
                 reader::readServiceRecords,
                 destination);
+    }
+
+    /** All at once, unlike the others. */
+    CustomerExportResponse customer(SignedInUser me, UUID customerId) {
+        try (var turn = turns.take(me.shopId())) {
+            CustomerExportResponse export = customers.read(me.shopId(), customerId);
+            customers.log(me, customerId);
+            return export;
+        }
     }
 
     private void write(

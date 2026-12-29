@@ -24,7 +24,7 @@ final class Wording {
 
     Wording(Language language, Map<String, String> texts) {
         this.texts = texts;
-        this.locale = language == Language.RO ? Locale.of("ro", "RO") : Locale.ENGLISH;
+        this.locale = language.locale();
         this.days = DateTimeFormatter.ofPattern(language == Language.RO ? "dd.MM.yyyy" : "d MMM yyyy", locale);
         this.decimalSeparator = DecimalFormatSymbols.getInstance(locale).getDecimalSeparator();
         this.amounts = new DecimalFormat("#,##0.00", DecimalFormatSymbols.getInstance(locale));

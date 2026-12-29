@@ -115,6 +115,7 @@ class RateLimitFilterTest {
         assertAllowed(1, "/api/v1/exports/customers.csv", "10.0.0.1");
         assertAllowed(1, "/api/v1/service-records/" + UUID.randomUUID() + "/report.pdf", "10.0.0.1");
         assertRefused(car + "/report.pdf", "10.0.0.2");
+        assertRefused("/api/v1/customers/" + UUID.randomUUID() + "/export", "10.0.0.2");
 
         assertAllowed(5, car, "10.0.0.1");
     }

@@ -9,7 +9,7 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 /** A service record in a list, without its lines. */
-record ServiceRecordItem(
+public record ServiceRecordItem(
         UUID id,
         VehicleSummary vehicle,
         @Nullable CustomerSummary customer,
