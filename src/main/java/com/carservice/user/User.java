@@ -51,6 +51,10 @@ public class User extends BusinessEntity {
         this.deletedAt = now;
     }
 
+    public UserProfile profile() {
+        return new UserProfile(fullName, email, role, active);
+    }
+
     public String getEmail() {
         return email;
     }

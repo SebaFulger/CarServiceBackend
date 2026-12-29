@@ -43,6 +43,10 @@ class ServiceRecord extends BusinessEntity {
         this.total = details.total();
     }
 
+    WorkDetails details() {
+        return new WorkDetails(mechanicId, serviceDate, mileageKm, description, total);
+    }
+
     UUID getMechanicId() {
         return mechanicId;
     }

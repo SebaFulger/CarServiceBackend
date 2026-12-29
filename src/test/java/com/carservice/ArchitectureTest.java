@@ -73,6 +73,8 @@ class ArchitectureTest {
             .definedBy("com.carservice.user..")
             .layer("shop")
             .definedBy("com.carservice.shop..")
+            .layer("audit")
+            .definedBy("com.carservice.audit..")
             .layer("tenancy")
             .definedBy("com.carservice.tenancy..")
             .layer("common")
@@ -87,8 +89,10 @@ class ArchitectureTest {
             .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle")
             .whereLayer("shop")
             .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle", "user")
+            .whereLayer("audit")
+            .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle", "user", "shop")
             .whereLayer("tenancy")
-            .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle", "user", "shop");
+            .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle", "user", "shop", "audit");
 
     @ArchTest
     static final ArchRule controllersKnowNeitherRepositoriesNorEntities = noClasses()

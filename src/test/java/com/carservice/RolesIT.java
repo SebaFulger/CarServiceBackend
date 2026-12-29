@@ -74,6 +74,7 @@ class RolesIT {
             GET /service-records/{id}     | 200 200 200 401
             PUT /service-records/{id}     | 200 200 403 401
             DELETE /service-records/{id}  | 204 403 403 401
+            GET /audit-log                | 200 403 403 401
             """;
 
     private record Cell(String endpoint, String caller, int status) {}
@@ -170,8 +171,12 @@ class RolesIT {
             case "POST /auth/refresh", "POST /auth/logout" -> withCsrf(cell, anonymous ? null : caller);
             case "POST /auth/mobile/refresh", "POST /auth/mobile/logout" ->
                 api.post(pathOf(cell)).json(refresh(anonymous ? "unknown" : phoneOf(caller)));
-            case "GET /users/me", "GET /users", "GET /shop", "GET /vehicles", "GET /service-records" ->
-                api.get(pathOf(cell));
+            case "GET /users/me",
+                    "GET /users",
+                    "GET /shop",
+                    "GET /vehicles",
+                    "GET /service-records",
+                    "GET /audit-log" -> api.get(pathOf(cell));
             case "PUT /users/me/password" ->
                 api.put("/users/me/password").json(passwordChange(caller.password(), caller.password()));
             case "POST /users" -> api.post("/users").json(newColleague(newEmail()));

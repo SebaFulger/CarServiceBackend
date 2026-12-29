@@ -1,5 +1,8 @@
 package com.carservice.vehicle;
 
+import com.carservice.audit.AuditAction;
+import com.carservice.audit.AuditLog;
+import com.carservice.audit.AuditSubject;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
@@ -21,12 +24,19 @@ class VehicleService {
 
     private final VehicleRepository vehicles;
     private final ShopRepository shops;
+    private final AuditLog auditLog;
     private final ApplicationEventPublisher events;
     private final Clock clock;
 
-    VehicleService(VehicleRepository vehicles, ShopRepository shops, ApplicationEventPublisher events, Clock clock) {
+    VehicleService(
+            VehicleRepository vehicles,
+            ShopRepository shops,
+            AuditLog auditLog,
+            ApplicationEventPublisher events,
+            Clock clock) {
         this.vehicles = vehicles;
         this.shops = shops;
+        this.auditLog = auditLog;
         this.events = events;
         this.clock = clock;
     }
@@ -46,7 +56,9 @@ class VehicleService {
     @Transactional
     VehicleResponse create(SignedInUser me, CreateVehicleRequest request) {
         requirePossibleYear(me, request.year());
-        return VehicleResponse.from(vehicles.saveAndFlush(new Vehicle(request.details())));
+        Vehicle vehicle = vehicles.saveAndFlush(new Vehicle(request.details()));
+        logChange(me, AuditAction.CREATED, vehicle.getId(), null, vehicle.details());
+        return VehicleResponse.from(vehicle);
     }
 
     @Transactional
@@ -54,8 +66,11 @@ class VehicleService {
         requirePossibleYear(me, request.year());
         Vehicle vehicle = find(id);
         vehicle.requireVersion(request.version());
+        VehicleDetails before = vehicle.details();
         vehicle.updateDetails(request.details());
-        return VehicleResponse.from(vehicles.saveAndFlush(vehicle));
+        vehicles.saveAndFlush(vehicle);
+        logChange(me, AuditAction.UPDATED, id, before, vehicle.details());
+        return VehicleResponse.from(vehicle);
     }
 
     /**
@@ -63,10 +78,20 @@ class VehicleService {
      * someone could add a record in between that outlives its car.
      */
     @Transactional
-    void delete(UUID id) {
+    void delete(SignedInUser me, UUID id) {
         Vehicle vehicle = vehicles.findAndLock(id).orElseThrow(VehicleService::notFound);
         events.publishEvent(new VehicleDeleted(id));
         vehicles.delete(vehicle);
+        logChange(me, AuditAction.DELETED, id, vehicle.details(), null);
+    }
+
+    private void logChange(
+            SignedInUser me,
+            AuditAction action,
+            UUID id,
+            @Nullable VehicleDetails before,
+            @Nullable VehicleDetails after) {
+        auditLog.recordChange(me.userId(), action, AuditSubject.VEHICLE, id, before, after);
     }
 
     /** New models are sold before their year begins. */

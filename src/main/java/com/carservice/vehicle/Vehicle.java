@@ -41,6 +41,10 @@ public class Vehicle extends BusinessEntity {
         this.customerPhone = details.customerPhone();
     }
 
+    VehicleDetails details() {
+        return new VehicleDetails(licensePlate, vin, brand, model, year, customerName, customerPhone);
+    }
+
     public String getLicensePlate() {
         return licensePlate;
     }

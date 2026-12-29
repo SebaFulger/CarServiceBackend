@@ -1,5 +1,8 @@
 package com.carservice.auth;
 
+import com.carservice.audit.AuditAction;
+import com.carservice.audit.AuditLog;
+import com.carservice.audit.AuditSubject;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.shop.Shop;
@@ -38,6 +41,7 @@ class SessionService {
     private final UserRepository users;
     private final ShopRepository shops;
     private final AccessTokens accessTokens;
+    private final AuditLog auditLog;
     private final SessionProperties settings;
     private final Clock clock;
 
@@ -47,6 +51,7 @@ class SessionService {
             UserRepository users,
             ShopRepository shops,
             AccessTokens accessTokens,
+            AuditLog auditLog,
             SessionProperties settings,
             Clock clock) {
         this.sessions = sessions;
@@ -54,6 +59,7 @@ class SessionService {
         this.users = users;
         this.shops = shops;
         this.accessTokens = accessTokens;
+        this.auditLog = auditLog;
         this.settings = settings;
         this.clock = clock;
     }
@@ -76,6 +82,7 @@ class SessionService {
         }
         Instant now = clock.instant();
         UserSession session = sessions.save(new UserSession(user.getId(), client, now, now.plus(settings.maxAge())));
+        auditLog.record(user.getId(), AuditAction.SIGNED_IN, AuditSubject.USER, user.getId());
         return issue(session, null, user, shop, now);
     }
 
@@ -149,6 +156,7 @@ class SessionService {
         user.ifPresent(found -> {
             found.changePassword(newHash);
             sessions.revokeOthers(me.userId(), me.sessionId(), clock.instant());
+            auditLog.record(me.userId(), AuditAction.PASSWORD_CHANGED, AuditSubject.USER, me.userId());
         });
         return user.isPresent();
     }

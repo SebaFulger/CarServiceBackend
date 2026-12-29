@@ -1,0 +1,226 @@
+package com.carservice.audit;
+
+import static com.carservice.support.Bodies.colleagueChange;
+import static com.carservice.support.Bodies.passwordChange;
+import static com.carservice.support.Bodies.shopChange;
+import static com.carservice.support.Bodies.vehicleChange;
+import static com.carservice.support.Bodies.with;
+import static com.carservice.support.Bodies.workChange;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.carservice.support.ApiClient;
+import com.carservice.support.IntegrationTest;
+import com.carservice.support.Session;
+import com.carservice.support.Team;
+import com.carservice.support.TestClock;
+import com.carservice.support.TestShops;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.StreamSupport;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import tools.jackson.databind.JsonNode;
+
+@IntegrationTest
+class AuditIT {
+
+    @Autowired
+    private ApiClient api;
+
+    @Autowired
+    private TestShops shops;
+
+    @Autowired
+    private TestClock clock;
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    @AfterEach
+    void resetClock() {
+        clock.reset();
+    }
+
+    @Test
+    void tellsTheStoryOfAJobWithoutItsText() {
+        Team team = shops.registerTeam();
+        UUID vehicle = shops.addVehicle(team.owner());
+        UUID work = shops.addWork(team.mechanic(), vehicle);
+        api.put("/service-records/" + work)
+                .as(team.owner())
+                .json(workChange(team.owner().userId(), 0))
+                .send()
+                .expect(200);
+        api.delete("/service-records/" + work).as(team.owner()).send().expect(204);
+
+        List<JsonNode> story = entries(team.owner(), "subjectId=" + work);
+
+        assertThat(story)
+                .extracting(entry -> entry.get("action").stringValue())
+                .containsExactly("DELETED", "UPDATED", "CREATED");
+        JsonNode update = story.get(1);
+        assertThat(update.propertyNames())
+                .containsExactlyInAnyOrder(
+                        "id", "occurredAt", "actor", "user", "action", "subject", "subjectId", "changes");
+        assertThat(update.get("actor").stringValue()).isEqualTo("USER");
+        assertThat(update.get("subject").stringValue()).isEqualTo("SERVICE_RECORD");
+        assertThat(update.get("user").toString())
+                .isEqualTo("{\"id\":\"%s\",\"fullName\":\"Ștefan Moldovan\"}"
+                        .formatted(team.owner().userId()));
+        assertThat(update.get("changes").toString())
+                .isEqualTo("""
+                        [{"field":"mechanicId","before":"%s","after":"%s"},\
+                        {"field":"serviceDate","before":"2026-01-15","after":"2026-01-16"},\
+                        {"field":"mileageKm","before":"125000","after":"125010"},\
+                        {"field":"description"},\
+                        {"field":"total","before":"1980.50","after":"2230.00"}]""".formatted(team.mechanic().userId(), team.owner().userId()));
+        assertThat(story.get(2).get("user").get("id").stringValue())
+                .isEqualTo(team.mechanic().userId().toString());
+    }
+
+    @Test
+    void keepsTheNameOfAColleagueWhoHasLeft() {
+        Team team = shops.registerTeam();
+        UUID vehicle = shops.addVehicle(team.mechanic());
+        api.delete("/users/" + team.mechanic().userId()).as(team.owner()).send().expect(204);
+
+        JsonNode created = entries(team.owner(), "subjectId=" + vehicle).getFirst();
+
+        assertThat(created.get("user").get("fullName").stringValue()).isEqualTo("Ioana Rusu");
+    }
+
+    @Test
+    void logsNothingForWhatWasRefusedOrChangedNothing() {
+        Session owner = shops.registerOwner();
+        var car = vehicleChange(0);
+        UUID vehicle = shops.addVehicle(owner);
+        api.put("/vehicles/" + vehicle).as(owner).json(car).send().expect(200);
+        long before = rowsOf(owner);
+
+        api.put("/vehicles/" + vehicle).as(owner).json(car).send().expectError(409, "STALE_VERSION");
+        api.put("/vehicles/" + shops.addVehicle(owner))
+                .as(owner)
+                .json(car)
+                .send()
+                .expectError(409, "LICENSE_PLATE_TAKEN", "licensePlate TAKEN");
+        api.put("/vehicles/" + vehicle)
+                .as(owner)
+                .json(with(car, "version", 1))
+                .send()
+                .expect(200);
+        api.put("/users/" + owner.userId())
+                .as(owner)
+                .json(colleagueChange(0))
+                .send()
+                .expectError(409, "LAST_OWNER");
+
+        // The one entry is for the second vehicle.
+        assertThat(rowsOf(owner)).isEqualTo(before + 1);
+    }
+
+    @Test
+    void combinesFiltersAndPagesNewestFirst() {
+        Team team = shops.registerTeam();
+        UUID first = shops.addVehicle(team.owner());
+        UUID second = shops.addVehicle(team.mechanic());
+        UUID third = shops.addVehicle(team.owner());
+
+        assertThat(subjects(team.owner(), "action=CREATED&size=2"))
+                .containsExactly(third.toString(), second.toString());
+        assertThat(subjects(team.owner(), "action=CREATED&size=2&page=1")).startsWith(first.toString());
+        assertThat(subjects(
+                        team.owner(), "action=CREATED&userId=" + team.mechanic().userId()))
+                .containsExactly(second.toString());
+        assertThat(subjects(team.owner(), "action=DELETED&subjectId=" + first)).isEmpty();
+    }
+
+    @Test
+    void takesDaysFromTheCalendarOfTheShop() {
+        clock.moveTo(Instant.parse("2027-02-28T22:30:00Z"));
+        Session owner = shops.registerOwner();
+        UUID vehicle = shops.addVehicle(owner);
+
+        // Half past midnight on the first of March in Bucharest.
+        assertThat(subjects(owner, "from=2027-03-01&to=2027-03-01&subjectId=" + vehicle))
+                .hasSize(1);
+        assertThat(subjects(owner, "to=2027-02-28")).isEmpty();
+        assertThat(subjects(owner, "from=2027-03-02")).isEmpty();
+        api.get("/audit-log?from=2027-03-02&to=2027-03-01")
+                .as(owner)
+                .send()
+                .expectError(400, "VALIDATION_FAILED", "to OUT_OF_RANGE");
+        api.get("/audit-log?action=READ")
+                .as(owner)
+                .send()
+                .expectError(400, "VALIDATION_FAILED", "action INVALID_VALUE");
+    }
+
+    @Test
+    void namesTheFieldsOfPeopleAndTheShopButNotWhatIsInThem() {
+        Team team = shops.registerTeam();
+        api.put("/shop").as(team.owner()).json(shopChange(0)).send().expect(200);
+        api.put("/users/" + team.readOnly().userId())
+                .as(team.owner())
+                .json(colleagueChange(0))
+                .send()
+                .expect(200);
+        api.put("/users/me/password")
+                .as(team.readOnly())
+                .json(passwordChange(TestShops.PASSWORD, "alta-cheie-dinamometrica"))
+                .send()
+                .expect(204);
+
+        assertThat(entries(
+                                team.owner(),
+                                "action=UPDATED&subjectId=" + team.owner().shopId())
+                        .getFirst()
+                        .get("changes")
+                        .toString())
+                .contains("{\"field\":\"name\"}", "{\"field\":\"phone\"}")
+                .doesNotContain("Nord", "0700");
+        assertThat(entries(
+                                team.owner(),
+                                "action=UPDATED&subjectId=" + team.readOnly().userId())
+                        .getFirst()
+                        .get("changes")
+                        .toString())
+                .isEqualTo(
+                        "[{\"field\":\"fullName\"},{\"field\":\"role\",\"before\":\"READ_ONLY\",\"after\":\"MECHANIC\"}]");
+        assertThat(entries(team.owner(), "userId=" + team.readOnly().userId()))
+                .extracting(entry -> entry.get("action").stringValue())
+                .startsWith("PASSWORD_CHANGED", "SIGNED_IN");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UPDATE audit_log SET reason = 'x'", "DELETE FROM audit_log", "TRUNCATE audit_log"})
+    void cannotBeChangedAfterwards(String statement) {
+        shops.registerOwner();
+
+        assertThatThrownBy(() -> jdbc.sql(statement).update()).hasMessageContaining("audit_log is append-only");
+    }
+
+    private List<JsonNode> entries(Session owner, String query) {
+        JsonNode page =
+                api.get("/audit-log?" + query).as(owner).send().expect(200).json();
+        return StreamSupport.stream(page.get("items").spliterator(), false).toList();
+    }
+
+    private List<String> subjects(Session owner, String query) {
+        return entries(owner, query).stream()
+                .map(entry -> entry.get("subjectId").stringValue())
+                .toList();
+    }
+
+    private long rowsOf(Session owner) {
+        return jdbc.sql("SELECT count(*) FROM audit_log WHERE shop_id = ?")
+                .param(owner.shopId())
+                .query(Long.class)
+                .single();
+    }
+}

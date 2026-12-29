@@ -56,8 +56,8 @@ class ServiceRecordServiceTest {
     private final VehicleRepository vehicles = mock();
     private final UserRepository users = mock();
     private final ShopRepository shops = mock();
-    private final ServiceRecordService service =
-            new ServiceRecordService(records, queries, vehicles, users, shops, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final ServiceRecordService service = new ServiceRecordService(
+            records, queries, vehicles, users, shops, mock(), Clock.fixed(NOW, ZoneOffset.UTC));
 
     @BeforeEach
     void storeEverything() {
@@ -154,7 +154,7 @@ class ServiceRecordServiceTest {
         assertRefused(
                 ErrorCode.SERVICE_RECORD_NOT_FOUND,
                 () -> service.update(OWNER, other, correction(COLLEAGUE, TODAY, 2)));
-        assertRefused(ErrorCode.SERVICE_RECORD_NOT_FOUND, () -> service.delete(other));
+        assertRefused(ErrorCode.SERVICE_RECORD_NOT_FOUND, () -> service.delete(OWNER, other));
     }
 
     @Test

@@ -85,7 +85,7 @@ class VehicleServiceTest {
 
     @Test
     void locksTheVehicleBeforeItsRecordsAreDeleted() {
-        serviceAt(BEFORE_MIDNIGHT).delete(ID);
+        serviceAt(BEFORE_MIDNIGHT).delete(ME, ID);
 
         var order = inOrder(vehicles, events);
         order.verify(vehicles).findAndLock(ID);
@@ -100,12 +100,12 @@ class VehicleServiceTest {
         assertRefused(
                 ErrorCode.VEHICLE_NOT_FOUND, () -> serviceAt(BEFORE_MIDNIGHT).get(other));
         assertRefused(
-                ErrorCode.VEHICLE_NOT_FOUND, () -> serviceAt(BEFORE_MIDNIGHT).delete(other));
+                ErrorCode.VEHICLE_NOT_FOUND, () -> serviceAt(BEFORE_MIDNIGHT).delete(ME, other));
         verify(events, never()).publishEvent(any());
     }
 
     private VehicleService serviceAt(Instant now) {
-        return new VehicleService(vehicles, shops, events, Clock.fixed(now, ZoneOffset.UTC));
+        return new VehicleService(vehicles, shops, mock(), events, Clock.fixed(now, ZoneOffset.UTC));
     }
 
     private static CreateVehicleRequest ofYear(Integer year) {

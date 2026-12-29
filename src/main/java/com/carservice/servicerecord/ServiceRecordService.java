@@ -1,9 +1,13 @@
 package com.carservice.servicerecord;
 
+import com.carservice.audit.AuditAction;
+import com.carservice.audit.AuditLog;
+import com.carservice.audit.AuditSubject;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
 import com.carservice.common.paging.PageResponse;
+import com.carservice.common.time.Days;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
@@ -13,6 +17,7 @@ import com.carservice.vehicle.VehicleRepository;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -29,6 +34,7 @@ class ServiceRecordService {
     private final VehicleRepository vehicles;
     private final UserRepository users;
     private final ShopRepository shops;
+    private final AuditLog auditLog;
     private final Clock clock;
 
     ServiceRecordService(
@@ -37,20 +43,20 @@ class ServiceRecordService {
             VehicleRepository vehicles,
             UserRepository users,
             ShopRepository shops,
+            AuditLog auditLog,
             Clock clock) {
         this.records = records;
         this.queries = queries;
         this.vehicles = vehicles;
         this.users = users;
         this.shops = shops;
+        this.auditLog = auditLog;
         this.clock = clock;
     }
 
     @Transactional(readOnly = true)
     PageResponse<ServiceRecordResponse> list(ServiceRecordFilter filter, Pageable page) {
-        if (filter.from() != null && filter.to() != null && filter.to().isBefore(filter.from())) {
-            throw ApiException.invalidField("to", FieldErrorCode.OUT_OF_RANGE);
-        }
+        Days.requireInOrder(filter.from(), filter.to());
         return PageResponse.from(queries.findAll(filter, page));
     }
 
@@ -66,8 +72,9 @@ class ServiceRecordService {
         vehicles.findAndLockShared(request.vehicleId())
                 .orElseThrow(() -> new ApiException(ErrorCode.VEHICLE_NOT_FOUND));
         requireColleague(request.mechanicId());
-        ServiceRecord record = new ServiceRecord(request.vehicleId(), request.details());
-        return get(records.saveAndFlush(record).getId());
+        ServiceRecord record = records.saveAndFlush(new ServiceRecord(request.vehicleId(), request.details()));
+        logChange(me, AuditAction.CREATED, record.getId(), null, record.details());
+        return get(record.getId());
     }
 
     @Transactional
@@ -80,21 +87,30 @@ class ServiceRecordService {
         if (!request.mechanicId().equals(record.getMechanicId())) {
             requireColleague(request.mechanicId());
         }
+        WorkDetails before = record.details();
         record.updateDetails(request.details());
         records.saveAndFlush(record);
+        logChange(me, AuditAction.UPDATED, id, before, record.details());
         return get(id);
     }
 
     /** Locked first, so that a second deletion waits and then finds nothing, instead of failing on the version. */
     @Transactional
-    void delete(UUID id) {
-        records.delete(records.findAndLock(id).orElseThrow(ServiceRecordService::notFound));
+    void delete(SignedInUser me, UUID id) {
+        ServiceRecord record = records.findAndLock(id).orElseThrow(ServiceRecordService::notFound);
+        records.delete(record);
+        logChange(me, AuditAction.DELETED, id, record.details(), null);
     }
 
     /** Part of the transaction that deletes the vehicle, which it has already locked. */
     @EventListener
     void deleteAllOf(VehicleDeleted event) {
         records.deleteAllOfVehicle(event.vehicleId());
+    }
+
+    private void logChange(
+            SignedInUser me, AuditAction action, UUID id, @Nullable WorkDetails before, @Nullable WorkDetails after) {
+        auditLog.recordChange(me.userId(), action, AuditSubject.SERVICE_RECORD, id, before, after);
     }
 
     /** Owners type up the day's paper for everyone. Nobody else may say that someone else did the work. */

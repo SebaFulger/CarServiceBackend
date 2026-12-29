@@ -35,7 +35,7 @@ class UserServiceTest {
     private final ShopRepository shops = mock();
     private final List<Object> events = new ArrayList<>();
     private final UserService service =
-            new UserService(users, shops, mock(), events::add, Clock.fixed(NOW, ZoneOffset.UTC));
+            new UserService(users, shops, mock(), mock(), events::add, Clock.fixed(NOW, ZoneOffset.UTC));
 
     private final User colleague = new User("vlad@nord.test", "Vlad Câmpean", "hash", Role.OWNER);
 

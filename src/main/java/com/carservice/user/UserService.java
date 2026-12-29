@@ -1,5 +1,8 @@
 package com.carservice.user;
 
+import com.carservice.audit.AuditAction;
+import com.carservice.audit.AuditLog;
+import com.carservice.audit.AuditSubject;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.paging.PageResponse;
@@ -19,6 +22,7 @@ class UserService {
     private final UserRepository users;
     private final ShopRepository shops;
     private final Passwords passwords;
+    private final AuditLog auditLog;
     private final ApplicationEventPublisher events;
     private final Clock clock;
 
@@ -26,11 +30,13 @@ class UserService {
             UserRepository users,
             ShopRepository shops,
             Passwords passwords,
+            AuditLog auditLog,
             ApplicationEventPublisher events,
             Clock clock) {
         this.users = users;
         this.shops = shops;
         this.passwords = passwords;
+        this.auditLog = auditLog;
         this.events = events;
         this.clock = clock;
     }
@@ -62,9 +68,11 @@ class UserService {
     UserResponse update(SignedInUser me, UUID id, UpdateUserRequest request) {
         User user = findForTeamChange(me, id);
         user.requireVersion(request.version());
+        UserProfile before = user.profile();
         user.update(request.fullName(), request.role(), request.active());
         users.saveAndFlush(user);
         requireActiveOwner();
+        auditLog.recordChange(me.userId(), AuditAction.UPDATED, AuditSubject.USER, id, before, user.profile());
         if (!user.isActive()) {
             events.publishEvent(new UserLostAccess(id));
         }
@@ -77,6 +85,7 @@ class UserService {
         user.remove(clock.instant());
         users.saveAndFlush(user);
         requireActiveOwner();
+        auditLog.recordChange(me.userId(), AuditAction.DELETED, AuditSubject.USER, id, user.profile(), null);
         events.publishEvent(new UserLostAccess(id));
     }
 

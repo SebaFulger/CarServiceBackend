@@ -35,6 +35,8 @@ tags:
     description: Vehicles and their owners
   - name: service-records
     description: Work done on vehicles
+  - name: audit-log
+    description: Who did what, and when
 
 paths:
   /auth/register:
@@ -560,6 +562,42 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         default: { $ref: "#/components/responses/Error" }
 
+  /audit-log:
+    get:
+      tags: [audit-log]
+      operationId: listAuditLog
+      summary: Who did what, and when
+      description: "Roles: OWNER. Newest first. Filters combine. An id that does not exist gives an empty page."
+      parameters:
+        - name: subjectId
+          in: query
+          description: Everything that happened to one customer, vehicle, job or colleague.
+          schema: { type: string, format: uuid }
+        - name: userId
+          in: query
+          description: Everything that one colleague did.
+          schema: { type: string, format: uuid }
+        - name: action
+          in: query
+          schema: { $ref: "#/components/schemas/AuditAction" }
+        - name: from
+          in: query
+          description: First day in the shop's time zone, inclusive
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: Last day in the shop's time zone, inclusive. Earlier than `from` is a 400.
+          schema: { type: string, format: date }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: One page of entries
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditEntryPage" }
+        default: { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1003,3 +1041,70 @@ components:
         description: { type: string, minLength: 1, maxLength: 4000 }
         total: { type: number, minimum: 0, maximum: 9999999999.99 }
         version: { type: integer, format: int32 }
+
+    AuditAction:
+      type: string
+      enum:
+        - CREATED
+        - UPDATED
+        - DELETED
+        - ARCHIVED
+        - RESTORED
+        - ERASED
+        - CUSTOMER_CHANGED
+        - MILEAGE_OVERRIDDEN
+        - SIGNED_IN
+        - PASSWORD_CHANGED
+        - EMAIL_CHANGED
+        - INVITATION_ACCEPTED
+        - EXPORTED
+        - SUSPENDED
+        - REACTIVATED
+        - CLOSED
+
+    AuditSubject:
+      type: string
+      enum: [SHOP, USER, INVITATION, CUSTOMER, VEHICLE, SERVICE_RECORD, JOB_TEMPLATE, ATTACHMENT, SHARE_LINK]
+
+    AuditActor:
+      type: string
+      enum: [USER, SYSTEM, PLATFORM_ADMIN]
+
+    AuditEntry:
+      type: object
+      required: [id, occurredAt, actor, action, subject, subjectId, changes]
+      properties:
+        id: { type: string, format: uuid }
+        occurredAt: { type: string, format: date-time }
+        actor: { $ref: "#/components/schemas/AuditActor" }
+        user:
+          description: Set when `actor` is `USER`.
+          $ref: "#/components/schemas/MechanicSummary"
+        action: { $ref: "#/components/schemas/AuditAction" }
+        subject: { $ref: "#/components/schemas/AuditSubject" }
+        subjectId: { type: string, format: uuid, description: May no longer exist. }
+        changes:
+          type: array
+          items: { $ref: "#/components/schemas/AuditChange" }
+        reason: { type: string }
+
+    AuditChange:
+      type: object
+      description: Names and free text are never in the log, so for those there is only the name of the field.
+      required: [field]
+      properties:
+        field: { type: string }
+        before: { type: string }
+        after: { type: string }
+
+    AuditEntryPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AuditEntry" }
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }

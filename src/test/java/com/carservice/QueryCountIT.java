@@ -44,7 +44,8 @@ class QueryCountIT {
             }
         }
 
-        for (String list : List.of("/users", "/vehicles", "/service-records", "/service-records?q=dacia")) {
+        for (String list :
+                List.of("/users", "/vehicles", "/service-records", "/service-records?q=dacia", "/audit-log")) {
             String size = list + (list.contains("?") ? "&" : "?") + "size=";
             assertThat(statementsOf(owner, size + ROWS, ROWS)).as(list).isEqualTo(statementsOf(owner, size + 1, 1));
         }

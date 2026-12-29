@@ -76,7 +76,7 @@ class VehicleController {
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Refuses(404)
-    void deleteVehicle(@PathVariable UUID id) {
-        vehicles.delete(id);
+    void deleteVehicle(@AuthenticationPrincipal SignedInUser me, @PathVariable UUID id) {
+        vehicles.delete(me, id);
     }
 }

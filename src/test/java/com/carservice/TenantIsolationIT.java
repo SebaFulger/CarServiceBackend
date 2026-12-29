@@ -197,6 +197,16 @@ class TenantIsolationIT {
                         "USER_NOT_FOUND",
                         their -> api.post("/service-records").json(newWork(mine.vehicle(), their.user()))),
                 new Borrowing(
+                        "GET /audit-log",
+                        "subjectId",
+                        "empty page",
+                        their -> api.get("/audit-log?subjectId=" + their.vehicle())),
+                new Borrowing(
+                        "GET /audit-log",
+                        "userId",
+                        "empty page",
+                        their -> api.get("/audit-log?userId=" + their.user())),
+                new Borrowing(
                         "GET /vehicles/{id}",
                         "id",
                         "VEHICLE_NOT_FOUND",
@@ -292,7 +302,8 @@ class TenantIsolationIT {
                         "PUT /vehicles/{id}",
                         200,
                         me -> api.put("/vehicles/" + me.vehicle()).json(theirCar(vehicleChange(0)))),
-                new Own("GET /service-records", 200, me -> api.get("/service-records")));
+                new Own("GET /service-records", 200, me -> api.get("/service-records")),
+                new Own("GET /audit-log", 200, me -> api.get("/audit-log?action=SIGNED_IN")));
     }
 
     @ParameterizedTest

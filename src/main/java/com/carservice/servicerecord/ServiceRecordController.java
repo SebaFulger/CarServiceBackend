@@ -82,7 +82,7 @@ class ServiceRecordController {
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Refuses(404)
-    void deleteServiceRecord(@PathVariable UUID id) {
-        records.delete(id);
+    void deleteServiceRecord(@AuthenticationPrincipal SignedInUser me, @PathVariable UUID id) {
+        records.delete(me, id);
     }
 }

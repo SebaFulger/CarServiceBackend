@@ -33,6 +33,6 @@ class ShopController {
     @PutMapping
     @Refuses(409)
     ShopResponse updateShop(@AuthenticationPrincipal SignedInUser me, @Valid @RequestBody UpdateShopRequest request) {
-        return shops.update(me.shopId(), request);
+        return shops.update(me, request);
     }
 }

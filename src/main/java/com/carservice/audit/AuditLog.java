@@ -1,0 +1,55 @@
+package com.carservice.audit;
+
+import java.time.Clock;
+import java.util.List;
+import java.util.UUID;
+import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Writes the log of who did what (ADR 0010). Only inside the transaction of the change itself, so that there is never
+ * one without the other.
+ */
+@Component
+@Transactional(propagation = Propagation.MANDATORY)
+public class AuditLog {
+
+    private final AuditEntryRepository entries;
+    private final Clock clock;
+
+    AuditLog(AuditEntryRepository entries, Clock clock) {
+        this.entries = entries;
+        this.clock = clock;
+    }
+
+    /** For what changes no field that anyone could name, such as signing in. */
+    public void record(UUID userId, AuditAction action, AuditSubject subject, UUID subjectId) {
+        store(userId, action, subject, subjectId, List.of());
+    }
+
+    /**
+     * Logs which fields differ. If none does, nothing has happened, and nothing is logged.
+     *
+     * @param before null for something new
+     * @param after null for something that is gone
+     */
+    public <T extends Record> void recordChange(
+            UUID userId,
+            AuditAction action,
+            AuditSubject subject,
+            UUID subjectId,
+            @Nullable T before,
+            @Nullable T after) {
+        List<AuditChange> changes = AuditChange.between(before, after);
+        if (!changes.isEmpty()) {
+            store(userId, action, subject, subjectId, changes);
+        }
+    }
+
+    private void store(
+            UUID userId, AuditAction action, AuditSubject subject, UUID subjectId, List<AuditChange> changes) {
+        entries.save(new AuditEntry(clock.instant(), userId, action, subject, subjectId, changes));
+    }
+}

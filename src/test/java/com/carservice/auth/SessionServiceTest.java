@@ -56,6 +56,7 @@ class SessionServiceTest {
             users,
             shops,
             accessTokens(),
+            mock(),
             new SessionProperties(Duration.ofDays(14), Duration.ofDays(90), Duration.ofSeconds(30), true),
             Clock.fixed(NOW, ZoneOffset.UTC));
 

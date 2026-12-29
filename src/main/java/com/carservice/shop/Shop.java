@@ -58,17 +58,16 @@ public class Shop implements Versioned {
         this.status = ShopStatus.ACTIVE;
     }
 
-    public void updateDetails(
-            String name,
-            @Nullable String taxId,
-            @Nullable String phone,
-            @Nullable String address,
-            @Nullable String city) {
-        this.name = name;
-        this.taxId = taxId;
-        this.phone = phone;
-        this.address = address;
-        this.city = city;
+    void updateDetails(ShopDetails details) {
+        this.name = details.name();
+        this.taxId = details.taxId();
+        this.phone = details.phone();
+        this.address = details.address();
+        this.city = details.city();
+    }
+
+    ShopDetails details() {
+        return new ShopDetails(name, taxId, phone, address, city);
     }
 
     public boolean isActive() {

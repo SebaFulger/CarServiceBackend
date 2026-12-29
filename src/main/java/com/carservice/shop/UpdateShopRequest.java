@@ -12,4 +12,9 @@ record UpdateShopRequest(
         @Pattern(regexp = PhoneFormat.REGEX) String phone,
         @Size(max = 200) String address,
         @Size(max = 80) String city,
-        @NotNull Integer version) {}
+        @NotNull Integer version) {
+
+    ShopDetails details() {
+        return new ShopDetails(name, taxId, phone, address, city);
+    }
+}
