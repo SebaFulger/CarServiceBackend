@@ -15,8 +15,9 @@ tests them together and publishes them. A server is one machine with Docker. Eve
 | `db/` | A script that PostgreSQL runs once, on an empty database |
 
 **Tried on a test server on 2026-12-29:** deploying, going back, backups, restoring, replacing the signing key and the
-database passwords, renewing certificates. **Not tried yet,** because it needs accounts, a real server or an approval:
-everything on GitHub, `docker login`, Let's Encrypt itself, and Prometheus with Grafana.
+database passwords, renewing certificates, and Prometheus with Grafana, but these two by themselves and not as part of a
+deploy. **Not tried yet,** because it needs accounts or a real server: everything on GitHub, `docker login`, Let's Encrypt
+itself, and the tunnel to Grafana.
 
 ## What the owner has to create
 
@@ -224,7 +225,7 @@ Change the file, then deploy the release that is running once more. Only what us
 | Signing key | Move `APP_JWT_KEYS_0_ID` and `_SECRET` in `api.env` to `APP_JWT_KEYS_1_`, and put a new pair in their place, **with a name that was never used before,** such as the date `2026-12-29`. Nobody is signed out. After 15 minutes remove the old pair and deploy again. **If the key has leaked,** remove it at once: the web app asks for a new token by itself |
 | `DB_PASSWORD` | Tell PostgreSQL first: `docker exec -it carservice-db-1 psql -U postgres -c '\password carservice'`. Deploy right after, because the API cannot open new connections until then. PostgreSQL starts again too |
 | `POSTGRES_PASSWORD` | The same with `\password postgres` |
-| `GRAFANA_PASSWORD` | Nothing (not tried yet) |
+| `GRAFANA_PASSWORD` | Nothing |
 | Deploy keys, SSH keys | Make the new one as above, replace the secret, then remove the old public half |
 
 ## Certificates
@@ -286,7 +287,7 @@ docker exec carservice-db-1 psql -U postgres carservice \
       FROM pg_stat_activity WHERE datname = 'carservice' AND state <> 'idle' ORDER BY running DESC"
 ```
 
-**Grafana** (not tried yet) is not on the internet. Open a tunnel with a key of your own, then http://localhost:8430
+**Grafana** is not on the internet. Open a tunnel (not tried yet) with a key of your own, then http://localhost:8430
 with the user `admin`:
 
 ```bash

@@ -26,7 +26,7 @@ below.
 | http://localhost:8425 | Mailpit, which catches every email |
 | http://localhost:8470 | Object storage that speaks S3 |
 
-Prometheus and Grafana start with `docker compose --profile monitoring up` (not tried yet). Grafana is then at
+Prometheus and Grafana start with `docker compose --profile monitoring up`. Grafana is then at
 http://localhost:8430, with the user `admin` and the password `carservice`.
 
 If a port is taken, copy `.env.example` to `.env` and change it there. `docker compose down --volumes` deletes the data,
