@@ -55,6 +55,35 @@ class JwtPropertiesTest {
                         .hasMessageNotContaining(weak));
     }
 
+    /** It would start and look healthy, but could not choose a key to sign with, and nobody could sign in. */
+    @Test
+    void stopsTheApplicationWhenTwoKeysHaveOneNameWithoutPrintingThem() {
+        String current = keyOf(32).secret();
+        String previous = keyOf(33).secret();
+
+        application
+                .withPropertyValues(
+                        "app.jwt.keys[0].id=2026-12",
+                        "app.jwt.keys[0].secret=" + current,
+                        "app.jwt.keys[1].id=2026-12",
+                        "app.jwt.keys[1].secret=" + previous)
+                .run(context -> assertThat(context.getStartupFailure())
+                        .rootCause()
+                        .hasMessageContaining("Two keys have the same APP_JWT_KEYS_<n>_ID")
+                        .hasMessageNotContainingAny(current, previous));
+    }
+
+    @Test
+    void startsWithTwoKeysOfDifferentNames() {
+        application
+                .withPropertyValues(
+                        "app.jwt.keys[0].id=2026-12-29",
+                        "app.jwt.keys[0].secret=" + keyOf(32).secret(),
+                        "app.jwt.keys[1].id=2026-12-01",
+                        "app.jwt.keys[1].secret=" + keyOf(33).secret())
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
     @Test
     void startsWithAStrongKey() {
         application

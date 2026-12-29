@@ -24,6 +24,12 @@ record JwtProperties(
         @NotEmpty(message = "Set APP_JWT_KEYS_0_ID and APP_JWT_KEYS_0_SECRET, see README.md")
         List<@Valid Key> keys) {
 
+    // The application would start, but not know which of them signs, and every sign-in would fail.
+    @AssertTrue(message = "Two keys have the same APP_JWT_KEYS_<n>_ID. A new key needs a new name, see README.md")
+    boolean isEveryNameUsedOnce() {
+        return keys == null || keys.stream().map(Key::id).distinct().count() == keys.size();
+    }
+
     /** @param secret at least 256 random bits, in Base64 */
     record Key(@NotBlank String id, String secret) {
 

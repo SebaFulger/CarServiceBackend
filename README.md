@@ -81,11 +81,12 @@ Without the `local` profile, these have no default and come from the environment
 | Variable | What it is |
 |---|---|
 | `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | The database, such as `jdbc:postgresql://db:5432/carservice` |
-| `APP_JWT_KEYS_0_ID` | A name for the key that signs access tokens, such as `2026-12` |
+| `APP_JWT_KEYS_0_ID` | A name for the key that signs access tokens. It must never have been used before: take the day, such as `2026-12-29` |
 | `APP_JWT_KEYS_0_SECRET` | At least 256 random bits in Base64: `openssl rand -base64 32` |
 
 To replace the key, move the old one to `APP_JWT_KEYS_1_ID` and `APP_JWT_KEYS_1_SECRET`, and put the new one in its
-place. The first key signs and all of them verify, so nobody is signed out. After 15 minutes the old one can go.
+place, under a new name. If both have the same name, the API does not start. The first key signs and all of them verify,
+so nobody is signed out. After 15 minutes the old one can go.
 
 The rest is in `src/main/resources/application.yml`. As an environment variable, a name is in capitals, with `_` for
 each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
