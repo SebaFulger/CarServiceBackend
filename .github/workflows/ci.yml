@@ -23,6 +23,40 @@ defaults:
     shell: bash
 
 jobs:
+  # Every other job takes this commit, also when only some of them run again. If each of them took main, a merge in the
+  # web repository could get into a release that never tested it.
+  web-commit:
+    name: Choose the web commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.choose.outputs.sha }}
+    steps:
+      - name: Require the key of the web repository
+        env:
+          KEY: ${{ secrets.WEB_REPO_KEY }}
+        run: |
+          if [[ -z $KEY ]]; then
+            echo "::error title=Missing secret::WEB_REPO_KEY is not set, see docs/runbook.md. Dependabot has its own list of secrets."
+            exit 1
+          fi
+      - name: Check out the web app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/CarServiceFrontend
+          ref: main
+          ssh-key: ${{ secrets.WEB_REPO_KEY }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Take the branch of the same name, or main
+        id: choose
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$BRANCH" || git rev-parse --verify refs/remotes/origin/main)
+          echo "The web app is at $sha."
+          echo "sha=$sha" >>"$GITHUB_OUTPUT"
+
   api:
     name: API
     runs-on: ubuntu-24.04
@@ -48,39 +82,21 @@ jobs:
 
   web:
     name: Web app
+    needs: web-commit
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - &require-key
-        name: Require the key of the web repository
-        env:
-          KEY: ${{ secrets.WEB_REPO_KEY }}
-        run: |
-          if [[ -z $KEY ]]; then
-            echo "::error title=Missing secret::WEB_REPO_KEY is not set, see docs/runbook.md. Dependabot has its own list of secrets."
-            exit 1
-          fi
       - *checkout-api
       - &checkout-web
         name: Check out the web app
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/CarServiceFrontend
-          ref: main
+          ref: ${{ needs.web-commit.outputs.sha }}
           ssh-key: ${{ secrets.WEB_REPO_KEY }}
           path: car-service-frontend l
           fetch-depth: 0
           persist-credentials: false
-      - &same-branch
-        name: Take the web branch of the same name, if there is one
-        working-directory: car-service-frontend l
-        env:
-          BRANCH: ${{ github.head_ref || github.ref_name }}
-        run: |
-          if git show-ref --verify --quiet "refs/remotes/origin/$BRANCH"; then
-            git switch --detach "origin/$BRANCH"
-          fi
-          git log -1 --format='The web app is at %H'
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -95,13 +111,12 @@ jobs:
 
   scan:
     name: Scan
+    needs: web-commit
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - *require-key
       - *checkout-api
       - *checkout-web
-      - *same-branch
       - name: Scan the API
         run: '"CarService l/ci/scan.sh" source "CarService l"'
       - name: Scan the web app
@@ -111,20 +126,24 @@ jobs:
     name: Full stack
     # For a release, the job below does the same and publishes what it has tested.
     if: github.ref != 'refs/heads/main' || github.event_name == 'schedule'
-    needs: [api, web, scan]
+    needs: [web-commit, api, web, scan]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - *require-key
       - *checkout-api
       - *checkout-web
-      - *same-branch
       - &build-and-check
         name: Build and check
+        # The images keep these two as labels, and a deploy takes its files from the first one.
+        env:
+          API_REVISION: ${{ github.sha }}
+          WEB_REVISION: ${{ needs.web-commit.outputs.sha }}
         run: |
-          API_REVISION=$(git -C "CarService l" rev-parse HEAD)
-          WEB_REVISION=$(git -C "car-service-frontend l" rev-parse HEAD)
-          export API_REVISION WEB_REVISION
+          if [[ $(git -C "CarService l" rev-parse HEAD) != "$API_REVISION" ||
+                $(git -C "car-service-frontend l" rev-parse HEAD) != "$WEB_REVISION" ]]; then
+            echo "::error::These are not the commits that the other jobs have tested."
+            exit 1
+          fi
           "CarService l/ci/check.sh"
       - &scan-api-image
         name: Scan the image of the API
@@ -136,7 +155,7 @@ jobs:
   release:
     name: Full stack and release
     if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
-    needs: [api, web, scan]
+    needs: [web-commit, api, web, scan]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # The only job that may write to the registry.
@@ -148,10 +167,8 @@ jobs:
     outputs:
       tag: ${{ steps.publish.outputs.tag }}
     steps:
-      - *require-key
       - *checkout-api
       - *checkout-web
-      - *same-branch
       - *build-and-check
       - *scan-api-image
       - *scan-web-image
