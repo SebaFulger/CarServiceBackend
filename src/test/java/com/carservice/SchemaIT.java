@@ -52,6 +52,7 @@ class SchemaIT {
         long vehicles = count(database, "vehicles");
         long records = count(database, "service_records");
         long lines = count(database, "work_lines");
+        long templates = count(database, "job_templates");
 
         run("db/demo/R__demo_data.sql", database);
 
@@ -60,7 +61,9 @@ class SchemaIT {
         assertThat(count(database, "customers")).isPositive().isEqualTo(customers);
         assertThat(count(database, "vehicles")).isPositive().isEqualTo(vehicles);
         assertThat(count(database, "service_records")).isPositive().isEqualTo(records);
-        assertThat(count(database, "work_lines")).isPositive().isEqualTo(lines);
+        // A trigger would make one line of each total, if the lines did not add up to it.
+        assertThat(count(database, "work_lines")).isGreaterThan(2 * records).isEqualTo(lines);
+        assertThat(count(database, "job_templates")).isPositive().isEqualTo(templates);
     }
 
     @Test

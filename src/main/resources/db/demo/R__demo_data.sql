@@ -2,12 +2,13 @@
 -- company or car. Running it again adds what is missing and leaves everything else alone.
 -- Every account signs in with the password in README.md.
 
-INSERT INTO shops (id, name, tax_id, phone, address, city, currency, time_zone, status, version, created_at, updated_at)
+INSERT INTO shops (id, name, tax_id, phone, address, city, currency, labour_rate, time_zone, status, version, created_at,
+                   updated_at)
 VALUES
     ('01930000-0000-7000-8000-000000000001', 'Atelier Nord', 'RO12345678', '0700 000 100', 'Strada Fabricii 12',
-     'Cluj-Napoca', 'RON', 'Europe/Bucharest', 'ACTIVE', 0, now() - interval '740 days', now() - interval '740 days'),
+     'Cluj-Napoca', 'RON', 180, 'Europe/Bucharest', 'ACTIVE', 0, now() - interval '740 days', now() - interval '740 days'),
     ('01930000-0000-7000-8000-000000000002', 'Service Auto Sud', 'RO87654322', '0700 000 200', 'Calea Severinului 48',
-     'Craiova', 'RON', 'Europe/Bucharest', 'ACTIVE', 0, now() - interval '740 days', now() - interval '740 days')
+     'Craiova', 'RON', 180, 'Europe/Bucharest', 'ACTIVE', 0, now() - interval '740 days', now() - interval '740 days')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO users (id, shop_id, email, full_name, password_hash, role, active, version, created_at, updated_at)
@@ -131,43 +132,113 @@ FROM (VALUES
 ) AS car (shop, n, plate, vin, brand, model, year, engine, fuel, colour, notes, customer)
 ON CONFLICT DO NOTHING;
 
+-- What the shops do every week. The names are those of the templates.
+CREATE TEMPORARY TABLE demo_jobs AS SELECT * FROM (VALUES
+    (0, 'Schimb de ulei și filtru', 'Schimb de ulei și filtru, resetat intervalul de service', NULL),
+    (1, 'Revizie completă', 'Revizie completă: ulei, filtre de ulei, aer, polen și combustibil', NULL),
+    (2, 'Plăcuțe de frână față', 'Înlocuit plăcuțele de frână față', '12 luni la piese'),
+    (3, 'Discuri și plăcuțe față', 'Înlocuit discurile și plăcuțele de frână față, probă pe drum', '12 luni la piese'),
+    (4, 'Distribuție cu pompă de apă', 'Înlocuit kitul de distribuție și pompa de apă', '24 de luni sau 40.000 km la kit și manoperă'),
+    (5, 'Baterie', 'Înlocuit bateria, verificat alternatorul', '24 de luni la baterie'),
+    (6, 'Aer condiționat', 'Încărcat instalația de aer condiționat, verificat etanșeitatea', NULL),
+    (7, 'Bucșe și bielete față', 'Înlocuit bucșele de la brațele față și bieletele antiruliu', '12 luni la piese'),
+    (8, 'Echilibrare și geometrie', 'Echilibrat roțile și reglat geometria direcției', NULL),
+    (9, 'Amortizoare față', 'Înlocuit amortizoarele față și flanșele', '12 luni la piese și manoperă'),
+    (10, 'Diagnoză și sondă lambda', 'Diagnoză: martor motor aprins, înlocuit sonda lambda', '12 luni la sondă'),
+    (11, 'Schimb de anvelope', 'Montat anvelopele de iarnă, verificat presiunea', NULL)
+) AS job (n, name, description, warranty_note);
+
+-- An hour costs what the shop asks for one. In a template that price is left out, and so is one that depends on the car.
+CREATE TEMPORARY TABLE demo_lines AS SELECT * FROM (VALUES
+    (0, 0, 'LABOR', 'Schimb ulei', 0.5, 180.00, false),
+    (0, 1, 'PART', 'Ulei motor 5W-30, litru', 4.5, 42.00, true),
+    (0, 2, 'PART', 'Filtru de ulei', 1, 41.00, false),
+    (1, 0, 'LABOR', 'Revizie', 1.5, 180.00, false),
+    (1, 1, 'PART', 'Ulei motor 5W-30, litru', 4.5, 42.00, true),
+    (1, 2, 'PART', 'Filtru de ulei', 1, 41.00, false),
+    (1, 3, 'PART', 'Filtru de aer', 1, 62.00, false),
+    (1, 4, 'PART', 'Filtru de polen', 1, 58.50, false),
+    (1, 5, 'PART', 'Filtru de combustibil', 1, 160.00, false),
+    (2, 0, 'LABOR', 'Înlocuire plăcuțe față', 0.8, 180.00, false),
+    (2, 1, 'PART', 'Set plăcuțe de frână față', 1, 146.00, false),
+    (3, 0, 'LABOR', 'Înlocuire discuri și plăcuțe față', 1.5, 180.00, false),
+    (3, 1, 'PART', 'Disc de frână față', 2, 195.00, false),
+    (3, 2, 'PART', 'Set plăcuțe de frână față', 1, 200.00, false),
+    (4, 0, 'LABOR', 'Înlocuire distribuție', 4.5, 180.00, false),
+    (4, 1, 'PART', 'Kit de distribuție', 1, 780.00, false),
+    (4, 2, 'PART', 'Pompă de apă', 1, 290.50, false),
+    (4, 3, 'PART', 'Antigel G12, litru', 5, 20.00, true),
+    (5, 0, 'LABOR', 'Montaj și verificare încărcare', 0.4, 180.00, false),
+    (5, 1, 'PART', 'Baterie 70 Ah', 1, 468.00, false),
+    (6, 0, 'LABOR', 'Vidare, încărcare și probă de etanșeitate', 1, 180.00, false),
+    (6, 1, 'PART', 'Agent frigorific R134a, kg', 0.5, 140.00, true),
+    (7, 0, 'LABOR', 'Înlocuire bucșe și bielete', 1.75, 180.00, false),
+    (7, 1, 'PART', 'Bucșă braț față', 2, 88.50, false),
+    (7, 2, 'PART', 'Set bielete antiruliu', 1, 123.75, false),
+    (8, 0, 'LABOR', 'Echilibrare roată', 4, 20.00, true),
+    (8, 1, 'LABOR', 'Reglaj geometrie', 1, 150.00, true),
+    (9, 0, 'LABOR', 'Înlocuire amortizoare față', 2.5, 180.00, false),
+    (9, 1, 'PART', 'Amortizor față', 2, 320.00, false),
+    (9, 2, 'PART', 'Flanșă amortizor', 2, 75.00, false),
+    (10, 0, 'LABOR', 'Diagnoză computerizată', 1, 120.00, true),
+    (10, 1, 'LABOR', 'Înlocuire sondă', 0.5, 180.00, false),
+    (10, 2, 'PART', 'Sondă lambda', 1, 265.30, false),
+    (11, 0, 'LABOR', 'Demontat, montat și echilibrat roată', 4, 40.00, true),
+    (11, 1, 'PART', 'Valve și greutăți', 1, 20.00, true)
+) AS line (job, position, kind, description, quantity, unit_price, same_for_every_car);
+
+WITH added AS (
+    INSERT INTO job_templates (id, shop_id, name, description, warranty_note, version, created_at, updated_at)
+    SELECT md5('demo-template-' || shop.id || '-' || job.n)::uuid, shop.id, job.name, job.description, job.warranty_note,
+           0, now() - interval '700 days', now() - interval '700 days'
+    FROM shops shop CROSS JOIN demo_jobs job
+    WHERE shop.id::text LIKE '01930000-0000-7000-8000-00000000000_'
+    ON CONFLICT DO NOTHING
+    RETURNING id, shop_id, name
+)
+INSERT INTO job_template_lines (id, shop_id, job_template_id, position, kind, description, quantity, unit_price)
+SELECT md5('demo-template-line-' || added.id || '-' || line.position)::uuid, added.shop_id, added.id, line.position,
+       line.kind, line.description, line.quantity, CASE WHEN line.same_for_every_car THEN line.unit_price END
+FROM added JOIN demo_jobs job ON job.name = added.name JOIN demo_lines line ON line.job = job.n;
+
 -- Three visits per car over the last two years. The mileage follows from the date, so it only ever goes up. The Zoe
--- changed hands after its first visit, which still names the owner of that time.
-INSERT INTO service_records (id, shop_id, vehicle_id, customer_id, mechanic_id, service_date, mileage_km, description, total,
-                             version, created_at, updated_at)
-SELECT md5('demo-visit-' || visit.vehicle_id || '-' || visit.nth)::uuid,
-       visit.shop_id,
-       visit.vehicle_id,
-       CASE WHEN visit.license_plate = 'CJ19ZOE' AND visit.nth = 0
-            THEN (SELECT id FROM customers former WHERE former.shop_id = visit.shop_id AND former.name = 'Horia Petrescu')
-            ELSE visit.customer_id END,
-       -- The owner (..101, ..201) takes every fifth job, the mechanic (..102, ..202) the others.
-       format('01930000-0000-7000-8000-000000000%s0%s', right(visit.shop_id::text, 1),
-              CASE WHEN (visit.n + visit.nth) % 5 = 0 THEN 1 ELSE 2 END)::uuid,
-       current_date - visit.days_ago,
-       35000 + visit.n * 6150 + (720 - visit.days_ago) * 38,
-       job.description,
-       job.total,
-       0, (current_date - visit.days_ago) + time '14:30', (current_date - visit.days_ago) + time '14:30'
-FROM (
-    SELECT vehicle.id AS vehicle_id, vehicle.shop_id, vehicle.license_plate, vehicle.customer_id, right(vehicle.id::text, 4)::integer AS n, nth,
+-- changed hands after its first visit, which still names the owner of that time. In each shop the newest job is being
+-- done and the one before waits for its parts. What is older than three months has been invoiced.
+WITH visit AS (
+    SELECT md5('demo-visit-' || vehicle.id || '-' || nth)::uuid AS id, vehicle.id AS vehicle_id, vehicle.shop_id,
+           vehicle.license_plate, vehicle.customer_id, right(vehicle.id::text, 4)::integer AS n, nth,
+           (right(vehicle.id::text, 4)::integer * 5 + nth * 3) % 12 AS job,
            (2 - nth) * 240 + (right(vehicle.id::text, 4)::integer * 37) % 230 AS days_ago
     FROM vehicles vehicle
     CROSS JOIN generate_series(0, 2) AS nth
     WHERE vehicle.id::text LIKE '01930000-0000-7000-9000-%'
-) AS visit
-JOIN (VALUES
-    (0, 'Schimb de ulei și filtru, resetat intervalul de service', 320.00),
-    (1, 'Revizie completă: ulei, filtre de ulei, aer, polen și combustibil', 780.50),
-    (2, 'Înlocuit plăcuțele de frână față', 290.00),
-    (3, 'Înlocuit discurile și plăcuțele de frână față, probă pe drum', 860.00),
-    (4, 'Înlocuit kitul de distribuție și pompa de apă', 1980.50),
-    (5, 'Înlocuit bateria, verificat alternatorul', 540.00),
-    (6, 'Încărcat instalația de aer condiționat, verificat etanșeitatea', 250.00),
-    (7, 'Înlocuit bucșele de la brațele față și bieletele antiruliu', 615.75),
-    (8, 'Echilibrat roțile și reglat geometria direcției', 230.00),
-    (9, 'Înlocuit amortizoarele față și flanșele', 1240.00),
-    (10, 'Diagnoză: martor motor aprins, înlocuit sonda lambda', 475.30),
-    (11, 'Montat anvelopele de iarnă, verificat presiunea', 180.00)
-) AS job (n, description, total) ON job.n = (visit.n * 5 + visit.nth * 3) % 12
-ON CONFLICT DO NOTHING;
+), added AS (
+    INSERT INTO service_records (id, shop_id, vehicle_id, customer_id, mechanic_id, service_date, mileage_km, description,
+                                 status, warranty_note, total, version, created_at, updated_at)
+    SELECT visit.id, visit.shop_id, visit.vehicle_id,
+           CASE WHEN visit.license_plate = 'CJ19ZOE' AND visit.nth = 0
+                THEN (SELECT id FROM customers former WHERE former.shop_id = visit.shop_id AND former.name = 'Horia Petrescu')
+                ELSE visit.customer_id END,
+           -- The owner (..101, ..201) takes every fifth job, the mechanic (..102, ..202) the others.
+           format('01930000-0000-7000-8000-000000000%s0%s', right(visit.shop_id::text, 1),
+                  CASE WHEN (visit.n + visit.nth) % 5 = 0 THEN 1 ELSE 2 END)::uuid,
+           current_date - visit.days_ago,
+           35000 + visit.n * 6150 + (720 - visit.days_ago) * 38,
+           job.description,
+           CASE WHEN rank() OVER (PARTITION BY visit.shop_id ORDER BY visit.days_ago, visit.id) = 1 THEN 'IN_PROGRESS'
+                WHEN rank() OVER (PARTITION BY visit.shop_id ORDER BY visit.days_ago, visit.id) = 2 THEN 'DRAFT'
+                WHEN visit.days_ago > 90 THEN 'INVOICED' ELSE 'DONE' END,
+           job.warranty_note,
+           (SELECT sum(round(quantity * unit_price, 2)) FROM demo_lines line WHERE line.job = visit.job),
+           0, (current_date - visit.days_ago) + time '14:30', (current_date - visit.days_ago) + time '14:30'
+    FROM visit JOIN demo_jobs job ON job.n = visit.job
+    ON CONFLICT DO NOTHING
+    RETURNING id
+)
+INSERT INTO work_lines (id, shop_id, service_record_id, position, kind, description, quantity, unit_price)
+SELECT md5('demo-line-' || visit.id || '-' || line.position)::uuid, visit.shop_id, visit.id, line.position, line.kind,
+       line.description, line.quantity, line.unit_price
+FROM added JOIN visit USING (id) JOIN demo_lines line ON line.job = visit.job;
+
+DROP TABLE demo_lines;
+DROP TABLE demo_jobs;
