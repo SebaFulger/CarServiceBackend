@@ -4,7 +4,6 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
-import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -29,7 +28,6 @@ final class FieldErrors {
     private static final Map<Class<? extends Annotation>, FieldErrorCode> CODES = Map.of(
             NotNull.class, FieldErrorCode.REQUIRED,
             NotBlank.class, FieldErrorCode.REQUIRED,
-            Email.class, FieldErrorCode.INVALID_FORMAT,
             Pattern.class, FieldErrorCode.INVALID_FORMAT,
             Min.class, FieldErrorCode.OUT_OF_RANGE,
             Max.class, FieldErrorCode.OUT_OF_RANGE,

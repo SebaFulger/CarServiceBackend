@@ -3,6 +3,7 @@ package com.carservice.common.error;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
+import com.carservice.common.ValidEmail;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -10,7 +11,6 @@ import jakarta.validation.ValidatorFactory;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
-import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -29,7 +29,7 @@ class FieldErrorsTest {
 
     private record Form(
             @NotBlank @Size(min = 3, max = 5) String text,
-            @Email @Size(max = 10) String email,
+            @ValidEmail @Size(max = 10) String email,
             @Pattern(regexp = "[0-9]+") String phone,
             @NotNull @Min(1900) Integer year,
 

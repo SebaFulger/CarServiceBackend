@@ -1158,8 +1158,11 @@ components:
 
     Email:
       type: string
-      format: email
       maxLength: 254
+      pattern: "^(?=[^@]{1,64}@)[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z][A-Za-z0-9-]{0,61}[A-Za-z0-9]$"
+      description: |
+        Letters without diacritics, digits and the usual signs, because not every mail server takes more. A domain with
+        other letters is accepted in the form that starts with `xn--`.
 
     Password:
       type: string

@@ -1,12 +1,12 @@
 package com.carservice.common.openapi;
 
+import com.carservice.common.ValidEmail;
 import io.swagger.v3.core.converter.AnnotatedType;
 import io.swagger.v3.core.converter.ModelConverter;
 import io.swagger.v3.core.converter.ModelConverterContext;
 import io.swagger.v3.core.util.Json;
 import io.swagger.v3.core.util.RefUtils;
 import io.swagger.v3.oas.models.media.Schema;
-import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.lang.annotation.Annotation;
@@ -17,8 +17,9 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Three rules springdoc does not know. A response always has every property that is not {@link Nullable}. Required text
- * in a request has at least one character, because blank counts as left out. A yes or no that is left out means no.
+ * Four rules springdoc does not know. A response always has every property that is not {@link Nullable}. Required text
+ * in a request has at least one character, because blank counts as left out. An email has a pattern, which says that
+ * already. A yes or no that is left out means no.
  */
 class RecordRules implements ModelConverter {
 
@@ -34,6 +35,7 @@ class RecordRules implements ModelConverter {
             Schema<?> definition = definition(schema, context);
             if (described.getSimpleName().endsWith("Request")) {
                 requireText(described, definition);
+                describeEmails(described, definition);
                 setOffUnlessSent(described, definition);
             } else {
                 definition.setRequired(alwaysPresent(described));
@@ -57,13 +59,19 @@ class RecordRules implements ModelConverter {
                 .toList();
     }
 
-    /** The format of an email says it already. */
     private static void requireText(Class<?> request, Schema<?> definition) {
         Arrays.stream(request.getRecordComponents())
-                .filter(component -> has(component, NotBlank.class) && !has(component, Email.class))
+                .filter(component -> has(component, NotBlank.class) && !has(component, ValidEmail.class))
                 .map(component -> definition.getProperties().get(component.getName()))
                 .filter(text -> text.getMinLength() == null || text.getMinLength() == 0)
                 .forEach(text -> text.setMinLength(1));
+    }
+
+    private static void describeEmails(Class<?> request, Schema<?> definition) {
+        Arrays.stream(request.getRecordComponents())
+                .filter(component -> has(component, ValidEmail.class))
+                .forEach(component ->
+                        definition.getProperties().get(component.getName()).setPattern(ValidEmail.REGEX));
     }
 
     private static void setOffUnlessSent(Class<?> request, Schema<?> definition) {

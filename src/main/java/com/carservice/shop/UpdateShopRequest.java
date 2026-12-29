@@ -2,11 +2,11 @@ package com.carservice.shop;
 
 import com.carservice.common.Language;
 import com.carservice.common.PhoneFormat;
+import com.carservice.common.ValidEmail;
 import com.carservice.common.web.InputText;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
-import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -17,7 +17,7 @@ record UpdateShopRequest(
         @NotBlank @Size(max = 120) String name,
         @Size(max = 20) String taxId,
         @Pattern(regexp = PhoneFormat.REGEX) String phone,
-        @Email @Size(max = 254) String email,
+        @ValidEmail @Size(max = ValidEmail.MAX_LENGTH) String email,
 
         @Size(max = 200) @Pattern(regexp = "^https?://[^\\s]+$")
         String website,

@@ -170,7 +170,17 @@ class ValidationIT {
                 case "maximum" -> wrong.put(new BigDecimal(limit).add(BigDecimal.ONE), "OUT_OF_RANGE");
                 case "enum" -> Stream.of("NOBODY", "owner").forEach(value -> wrong.put(value, "INVALID_VALUE"));
                 case "pattern" ->
-                    Stream.of("sună-mă", "1234", "0".repeat(31)).forEach(value -> wrong.put(value, "INVALID_FORMAT"));
+                    (field.name().toLowerCase().contains("email")
+                                    ? Stream.of(
+                                            "ana",
+                                            "ana@",
+                                            "ana@localhost",
+                                            "fără@exemplu.ro",
+                                            "ana@mașină.ro",
+                                            "ana pop@shop.test",
+                                            "ana@shop.test, dan@shop.test")
+                                    : Stream.of("sună-mă", "1234", "0".repeat(31)))
+                            .forEach(value -> wrong.put(value, "INVALID_FORMAT"));
                 case "format" -> malformed(limit).forEach(value -> wrong.put(value, "INVALID_FORMAT"));
                 default -> {}
             }
@@ -206,7 +216,6 @@ class ValidationIT {
             // Java reads the second one as an id.
             case "uuid" -> List.of("nord", "1-2-3-4-5");
             case "date" -> List.of("2026-02-29", "31.12.2025", "2026-1-5", "2026-01-05T00:00:00Z");
-            case "email" -> List.of("ana", "ana@", "ana pop@shop.test", "ana@shop.test, dan@shop.test");
             default -> List.of();
         };
     }
@@ -263,6 +272,15 @@ class ValidationIT {
                                 "\"active\": false",
                                 "SUSPENDED")
                         .doesNotContain("\"XTS\"", "Chatham", "2001-01-01", "\"version\": 41", "someone-else"));
+    }
+
+    /** An address longer than any is refused by its length. Its form is not even looked at, which could take the API down. */
+    @Test
+    void refusesAnAddressOfThousandsOfParts() {
+        api.post("/auth/register")
+                .json(Bodies.registration("ana@" + "a.".repeat(20_000) + "!"))
+                .send()
+                .expectError(400, "VALIDATION_FAILED", "email TOO_LONG");
     }
 
     /** What is at the limit is inside it, and a letter counts once however many bytes it needs. */
