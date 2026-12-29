@@ -17,7 +17,8 @@ tests them together and publishes them. A server is one machine with Docker. Eve
 **Tried on a test server on 2026-12-29:** deploying, going back, backups, restoring, replacing the signing key and the
 database passwords, renewing certificates, and Prometheus with Grafana, but these two by themselves and not as part of a
 deploy. **Not tried yet,** because it needs accounts or a real server: everything on GitHub, `docker login`, Let's Encrypt
-itself, and the tunnel to Grafana.
+itself, and the tunnel to Grafana. `restore.sh`, the deletion of old backups and emails over TLS are tried by `ci/check.sh`
+in every run, but not yet on a server.
 
 ## What the owner has to create
 
