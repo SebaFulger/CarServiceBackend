@@ -1,11 +1,27 @@
-# What the check changes in deploy/compose.yaml: the image it has just built, and only the part of the stack that needs
-# no domain. The proxy of a server is in compose.yaml next to this file.
+# What the check changes in deploy/compose.yaml: the image it has just built, a mail server, and only the part of the
+# stack that needs no domain. The proxy of a server is in compose.yaml next to this file.
 services:
   web:
     profiles: [not here]
   api:
     image: ${PROJECT}-api
+    volumes: ["${ANSWERS}/server/cacerts:/opt/java/openjdk/lib/security/cacerts:ro"]
   prometheus:
     profiles: [not here]
   grafana:
     profiles: [not here]
+
+  # Like the mail server of a provider, it wants TLS first and then a password.
+  mail:
+    extends: { file: "${REPOSITORY}/compose.yaml", service: mail }
+    networks: !override [front]
+    ports: !reset []
+    environment:
+      MP_SMTP_BIND_ADDR: 0.0.0.0:587
+      MP_SMTP_TLS_CERT: /mail.pem
+      MP_SMTP_TLS_KEY: /mail.key
+      MP_SMTP_REQUIRE_STARTTLS: "true"
+      MP_SMTP_AUTH: x:x
+    volumes:
+      - ${ANSWERS}/server/mail.pem:/mail.pem:ro
+      - ${ANSWERS}/server/mail.key:/mail.key:ro

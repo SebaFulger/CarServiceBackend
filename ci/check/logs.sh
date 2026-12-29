@@ -12,8 +12,11 @@ ok "nginx answers for a missing API, with the same headers"
 
 compose logs --no-color web https api db >"$ANSWERS/logs" 2>&1
 grep -q '"path":"/api/v1/vehicles"' "$ANSWERS/logs" || fail "the logs do not show the requests of this check"
+# The rest of this stack, and the API and the mail server that work as on a server.
+compose logs --no-color >"$ANSWERS/all-logs" 2>&1
+server logs --no-color >>"$ANSWERS/all-logs" 2>&1
 while read -r value; do
-  if grep -iF -- "$value" "$ANSWERS/logs" | sed -n 1p | cut -c1-300 | grep .; then fail "a log contains $value"; fi
+  if grep -iF -- "$value" "$ANSWERS/all-logs" | sed -n 1p | cut -c1-300 | grep .; then fail "a log contains $value"; fi
 done <"$ANSWERS/private"
 
 # Every client here is in the network of nginx. Its addresses differ in the last part, which has to be 0 in the log.

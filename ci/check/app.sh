@@ -14,13 +14,10 @@ grep -q '"licensePlate":"CJ' "$ANSWERS/body" || fail "vehicles: no demo vehicle 
 ok "a demo account signs in and sees its vehicles"
 
 # logs.sh looks for all of this in the logs.
-printf '%s\n' SB77QAX WMARK7700TEST4242 Zefirelu 0799123987 marker@leak.test Zmarkterm cheie-dinamometrica "$token" >"$ANSWERS/private"
+printf '%s\n' SB77QAX WMARK7700TEST4242 Zefirelu 0799123987 Zmarkterm cheie-dinamometrica "$token" >"$ANSWERS/private"
 vehicle='{"licensePlate":"SB77QAX","vin":"WMARK7700TEST4242","brand":"Dacia","model":"Logan","customerName":"Zefirelu","customerPhone":"0799123987"}'
-colleague='{"fullName":"Zefirelu","email":"marker@leak.test","role":"MECHANIC","password":"cheie-dinamometrica"}'
 expect_status 201 "a new vehicle" send "$SITE/api/v1/vehicles" "${signed_in[@]}" --data "$vehicle"
 expect_status 409 "the same vehicle again" send "$SITE/api/v1/vehicles" "${signed_in[@]}" --data "$vehicle"
-expect_status 201 "a new colleague" send "$SITE/api/v1/users" "${signed_in[@]}" --data "$colleague"
-expect_status 409 "the same colleague again" send "$SITE/api/v1/users" "${signed_in[@]}" --data "$colleague"
 expect_status 200 "a search" ask "$SITE/api/v1/vehicles?q=Zmarkterm" "${signed_in[@]}"
 # An error that the API does not expect. PostgreSQL would describe it with the whole row.
 if compose exec -T db psql --username postgres carservice --command "UPDATE vehicles SET year = 1 WHERE license_plate = 'SB77QAX'" >/dev/null 2>&1; then

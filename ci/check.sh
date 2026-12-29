@@ -47,7 +47,7 @@ cp -R deploy/. "$server/releases/r1-1"
 cp deploy/db/create-role.sh "$server/db"
 sed -e 's/^SITE_DOMAIN=.*/SITE_DOMAIN=carservice.test/' -e 's|^WEB_FILES_ORIGIN=.*|WEB_FILES_ORIGIN=https://files.example|' \
   -e '/_DSN=$/!s/=$/=x/' deploy/.env.example >"$server/.env"
-sed -e 's/^APP_MAIL_FROM=.*/APP_MAIL_FROM=no-reply@carservice.test/' -e '/_SECRET=$/!s/=$/=x/' \
+sed -e 's/^APP_MAIL_FROM=.*/APP_MAIL_FROM=no-reply@carservice.test/' -e 's/^SPRING_MAIL_HOST=.*/SPRING_MAIL_HOST=mail/' -e '/_SECRET=$/!s/=$/=x/' \
   -e "s|_SECRET=\$|&$(openssl rand -base64 32)|" deploy/api.env.example >"$server/api.env"
 # macOS has no flock, and nobody else deploys here.
 if ! command -v flock >/dev/null; then
@@ -61,12 +61,18 @@ remove_stack
 compose build
 compose up --detach --wait --wait-timeout 300
 ok "the stack starts from nothing"
+# A certificate for the mail server of the second stack, and a list of authorities for Java that knows only this one.
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=mail -addext subjectAltName=DNS:mail \
+  -keyout "$server/mail.key" -out "$server/mail.pem" 2>/dev/null
+docker run --rm --network none --user "$(id -u)" --volume "$server:/server" --entrypoint keytool "$PROJECT-api" \
+  -importcert -noprompt -alias mail -file /server/mail.pem -storetype JKS -keystore /server/cacerts -storepass changeit 2>/dev/null
 server up --detach --wait --wait-timeout 300
 ok "the API starts with the settings of a server"
 
 ci/check/server.sh
 ci/check/backups.sh
 ci/check/app.sh
+ci/check/mail.sh
 ci/check/limits.sh
 ci/check/https.sh
 ci/check/logs.sh
