@@ -14,6 +14,7 @@ public enum ErrorCode {
     ACCOUNT_DISABLED(HttpStatus.FORBIDDEN, "The account is disabled."),
     SHOP_SUSPENDED(HttpStatus.FORBIDDEN, "The shop is suspended."),
     NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such endpoint."),
+    CUSTOMER_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such customer."),
     VEHICLE_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such vehicle."),
     SERVICE_RECORD_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such service record."),
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such user."),

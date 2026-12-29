@@ -398,6 +398,7 @@ class ValidationIT {
         Session moving = shops.addColleague(caller, "MECHANIC");
         String invitation = shops.invite(caller, newEmail(), "MECHANIC");
         UUID colleague = shops.addColleague(caller, "MECHANIC").userId();
+        UUID customer = shops.addCustomer(caller, "Ana Pop");
         UUID vehicle = shops.addVehicle(caller);
         UUID work = shops.addWork(caller, vehicle);
         String refreshed =
@@ -439,6 +440,8 @@ class ValidationIT {
                 new Request("/users/me/email-change", Bodies.emailChange(newEmail(), caller.password()), 202));
         valid.put("PUT /users/{id}", new Request("/users/" + colleague, Bodies.colleagueChange(0), 200));
         valid.put("PUT /shop", new Request("/shop", Bodies.shopChange(0), 200));
+        valid.put("POST /customers", new Request("/customers", Bodies.newCustomer(), 201));
+        valid.put("PUT /customers/{id}", new Request("/customers/" + customer, Bodies.customerChange(0), 200));
         valid.put("POST /vehicles", new Request("/vehicles", Bodies.newVehicle(), 201));
         valid.put("PUT /vehicles/{id}", new Request("/vehicles/" + vehicle, Bodies.vehicleChange(0), 200));
         valid.put(

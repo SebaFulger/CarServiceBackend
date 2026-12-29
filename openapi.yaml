@@ -33,8 +33,10 @@ tags:
     description: The signed-in user and the shop's team
   - name: shop
     description: Shop details
+  - name: customers
+    description: Owners of vehicles, their consent and their data
   - name: vehicles
-    description: Vehicles and their owners
+    description: Vehicles
   - name: service-records
     description: Work done on vehicles
   - name: audit-log
@@ -542,6 +544,124 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         default: { $ref: "#/components/responses/Error" }
 
+  /customers:
+    get:
+      tags: [customers]
+      operationId: listCustomers
+      summary: List and search customers
+      description: "Roles: any."
+      parameters:
+        - name: q
+          in: query
+          description: Searches name, phone and email, with the same rules as the vehicle search.
+          schema: { type: string, maxLength: 100 }
+        - name: archived
+          in: query
+          description: Only archived customers if true, only the others if false.
+          schema: { type: boolean, default: false }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - name: sort
+          in: query
+          schema: { $ref: "#/components/schemas/CustomerSort", default: NAME }
+        - name: direction
+          in: query
+          schema: { $ref: "#/components/schemas/SortDirection", default: ASC }
+      responses:
+        "200":
+          description: One page of customers
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomerPage" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [customers]
+      operationId: createCustomer
+      summary: Add a customer
+      description: "Roles: OWNER, MECHANIC. Two customers may have the same name and phone."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateCustomerRequest" }
+      responses:
+        "201":
+          description: Customer created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Customer" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /customers/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [customers]
+      operationId: getCustomer
+      summary: Get a customer
+      description: "Roles: any. Their vehicles are at `GET /vehicles?customerId=`."
+      responses:
+        "200":
+          description: Customer
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Customer" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [customers]
+      operationId: updateCustomer
+      summary: Change a customer
+      description: "Roles: OWNER, MECHANIC."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateCustomerRequest" }
+      responses:
+        "200":
+          description: Customer updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Customer" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /customers/{id}/archive:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [customers]
+      operationId: archiveCustomer
+      summary: Hide a customer from lists and search
+      description: "Roles: OWNER, MECHANIC. Their vehicles stay. Archiving twice changes nothing."
+      responses:
+        "200":
+          description: Customer archived
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Customer" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /customers/{id}/restore:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [customers]
+      operationId: restoreCustomer
+      summary: Bring an archived customer back
+      description: "Roles: OWNER, MECHANIC. Changes nothing for one who is not archived."
+      responses:
+        "200":
+          description: Customer restored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Customer" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
   /vehicles:
     get:
       tags: [vehicles]
@@ -878,6 +998,7 @@ components:
         - ACCOUNT_DISABLED
         - SHOP_SUSPENDED
         - NOT_FOUND
+        - CUSTOMER_NOT_FOUND
         - VEHICLE_NOT_FOUND
         - SERVICE_RECORD_NOT_FOUND
         - USER_NOT_FOUND
@@ -1184,6 +1305,79 @@ components:
           $ref: "#/components/schemas/Language"
         labourRate: { type: number, minimum: 0, maximum: 9999999999.99, description: At most two decimals. }
         reportFooter: { type: string, maxLength: 500, description: "Printed under each PDF, such as warranty terms." }
+        version: { type: integer, format: int32 }
+
+    CustomerSort:
+      type: string
+      enum: [NAME, CREATED_AT]
+
+    ContactChannel:
+      type: string
+      enum: [PHONE, SMS, EMAIL]
+
+    Customer:
+      type: object
+      required: [id, name, vehicleCount, createdAt, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        phone: { type: string }
+        email: { type: string }
+        address: { type: string }
+        notes: { type: string }
+        preferredChannel: { $ref: "#/components/schemas/ContactChannel" }
+        smsConsentAt: { type: string, format: date-time, description: Left out without consent. }
+        emailConsentAt: { type: string, format: date-time, description: Left out without consent. }
+        marketingConsentAt: { type: string, format: date-time, description: Left out without consent. }
+        vehicleCount: { type: integer, format: int32 }
+        archivedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, format: int32 }
+
+    CustomerPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Customer" }
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
+
+    CreateCustomerRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        phone: { $ref: "#/components/schemas/Phone" }
+        email: { $ref: "#/components/schemas/Email" }
+        address: { type: string, maxLength: 200 }
+        notes: { type: string, maxLength: 2000 }
+        preferredChannel: { $ref: "#/components/schemas/ContactChannel" }
+        smsConsent:
+          type: boolean
+          default: false
+          description: May get messages about their vehicles by SMS. The time is kept from when it was first given.
+        emailConsent: { type: boolean, default: false, description: The same by email. }
+        marketingConsent: { type: boolean, default: false, description: May also get offers. }
+
+    UpdateCustomerRequest:
+      type: object
+      description: Same field rules as `CreateCustomerRequest`.
+      required: [name, version]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        phone: { $ref: "#/components/schemas/Phone" }
+        email: { $ref: "#/components/schemas/Email" }
+        address: { type: string, maxLength: 200 }
+        notes: { type: string, maxLength: 2000 }
+        preferredChannel: { $ref: "#/components/schemas/ContactChannel" }
+        smsConsent: { type: boolean, default: false }
+        emailConsent: { type: boolean, default: false }
+        marketingConsent: { type: boolean, default: false }
         version: { type: integer, format: int32 }
 
     VehicleSort:

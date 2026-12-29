@@ -79,7 +79,7 @@ class ManagementPortIT {
         api.get("/vehicles/" + vehicle).as(owner).send().expect(200);
         api.get("/vehicles/SM77MET").as(owner).send().expect(400);
         api.get("/vehicles?q=SM77MET").as(owner).send().expect(200);
-        api.get("/customers/" + owner.email()).as(owner).send().expect(404);
+        api.get("/clients/" + owner.email()).as(owner).send().expect(404);
 
         String metrics = api.atTheManagementPort("GET", "/actuator/prometheus")
                 .send()

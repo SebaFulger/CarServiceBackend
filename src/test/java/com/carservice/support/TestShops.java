@@ -89,6 +89,15 @@ public final class TestShops {
         return mailbox.nextToken(newEmail);
     }
 
+    public UUID addCustomer(Session caller, String name) {
+        return api.post("/customers")
+                .as(caller)
+                .json(Bodies.with(Bodies.newCustomer(), "name", name))
+                .send()
+                .expect(201)
+                .id();
+    }
+
     public UUID addVehicle(Session caller) {
         return api.post("/vehicles")
                 .as(caller)

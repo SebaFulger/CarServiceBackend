@@ -1,6 +1,7 @@
 package com.carservice.audit;
 
 import static com.carservice.support.Bodies.colleagueChange;
+import static com.carservice.support.Bodies.customerChange;
 import static com.carservice.support.Bodies.invitation;
 import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.newEmail;
@@ -201,6 +202,23 @@ class AuditIT {
                 .startsWith("PASSWORD_CHANGED", "SIGNED_IN");
     }
 
+    @Test
+    void keepsWhetherACustomerAgreedAndNothingElseAboutThem() {
+        Session owner = shops.registerOwner();
+        UUID customer = shops.addCustomer(owner, "Ana Pop");
+        api.put("/customers/" + customer)
+                .as(owner)
+                .json(with(customerChange(0), "smsConsent", false))
+                .send()
+                .expect(200);
+
+        assertThat(entries(owner, "action=UPDATED&subjectId=" + customer)
+                        .getFirst()
+                        .get("changes")
+                        .toString())
+                .isEqualTo("[{\"field\":\"name\"},{\"field\":\"smsConsent\",\"before\":\"true\",\"after\":\"false\"}]");
+    }
+
     /** Everything that can be changed today, once. An erasure would have nothing to remove from the log. */
     @Test
     void hasAnEntryForEveryChangeAndNothingAboutAPersonInAnyOfThem() {
@@ -214,6 +232,14 @@ class AuditIT {
                 .expect(201)
                 .id();
         api.delete("/invitations/" + invitation).as(owner).send().expect(204);
+        UUID customer = shops.addCustomer(owner, "Ana Pop");
+        api.put("/customers/" + customer)
+                .as(owner)
+                .json(customerChange(0))
+                .send()
+                .expect(200);
+        api.post("/customers/" + customer + "/archive").as(owner).send().expect(200);
+        api.post("/customers/" + customer + "/restore").as(owner).send().expect(200);
         UUID vehicle = shops.addVehicle(owner);
         api.put("/vehicles/" + vehicle).as(owner).json(vehicleChange(0)).send().expect(200);
         UUID work = shops.addWork(owner, vehicle);
@@ -257,6 +283,10 @@ class AuditIT {
                         "DELETED USER",
                         "CREATED INVITATION",
                         "DELETED INVITATION",
+                        "CREATED CUSTOMER",
+                        "UPDATED CUSTOMER",
+                        "ARCHIVED CUSTOMER",
+                        "RESTORED CUSTOMER",
                         "CREATED VEHICLE",
                         "UPDATED VEHICLE",
                         "DELETED VEHICLE",
@@ -271,6 +301,9 @@ class AuditIT {
                                 "Moldovan",
                                 "Rusu",
                                 "Ana Pop",
+                                "Horea",
+                                "ora 16",
+                                "SMS",
                                 "0700",
                                 "Dacia",
                                 "CJ",

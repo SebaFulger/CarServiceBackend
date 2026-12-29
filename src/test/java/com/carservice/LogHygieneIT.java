@@ -68,7 +68,8 @@ class LogHygieneIT {
             List<String> links = useLinks(owner);
             Session phone = reuseRefreshToken(owner);
             api.get("/vehicles?q=Aurel").as(owner).send().expect(200);
-            api.get("/customers/Aurel").as(owner).send().expectError(404, "NOT_FOUND");
+            api.get("/customers?q=Aurel").as(owner).send().expect(200);
+            api.get("/clients/Aurel").as(owner).send().expectError(404, "NOT_FOUND");
 
             assertClean(log, owner);
             assertClean(log, phone);

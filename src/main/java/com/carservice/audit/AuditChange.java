@@ -17,7 +17,18 @@ record AuditChange(
         String field, @Nullable String before, @Nullable String after) {
 
     private static final Set<String> FIELDS_WITH_VALUES = Set.of(
-            "active", "currency", "labourRate", "language", "mechanicId", "mileageKm", "role", "serviceDate", "total");
+            "active",
+            "currency",
+            "emailConsent",
+            "labourRate",
+            "language",
+            "marketingConsent",
+            "mechanicId",
+            "mileageKm",
+            "role",
+            "serviceDate",
+            "smsConsent",
+            "total");
 
     /**
      * Compares two states field by field. The fields are named as in the API, because the records are.

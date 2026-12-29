@@ -2,9 +2,11 @@ package com.carservice;
 
 import static com.carservice.support.Bodies.acceptance;
 import static com.carservice.support.Bodies.colleagueChange;
+import static com.carservice.support.Bodies.customerChange;
 import static com.carservice.support.Bodies.emailChange;
 import static com.carservice.support.Bodies.invitation;
 import static com.carservice.support.Bodies.link;
+import static com.carservice.support.Bodies.newCustomer;
 import static com.carservice.support.Bodies.newEmail;
 import static com.carservice.support.Bodies.newVehicle;
 import static com.carservice.support.Bodies.newWork;
@@ -79,12 +81,13 @@ class TenantIsolationIT {
             UUID user,
             UUID invitation,
             UUID session,
+            UUID customer,
             UUID vehicle,
             UUID work,
             String email,
             String plate,
             String vin,
-            String customer) {}
+            String customerName) {}
 
     /** @param id the input that holds an id of the other shop, or null if it is something else of theirs */
     private record Borrowing(String endpoint, String id, String answer, Function<Belongings, Call> request) {
@@ -134,6 +137,7 @@ class TenantIsolationIT {
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
+            UUID.randomUUID(),
             newEmail(),
             "B99NIM",
             "WVWZZZ1KZAW000999",
@@ -156,6 +160,7 @@ class TenantIsolationIT {
                 theirMechanic.userId(),
                 invitationOf(stranger),
                 sessionOf(theirMechanic),
+                shops.addCustomer(stranger, "Străinescu Pavel"),
                 vehicle,
                 shops.addWork(theirMechanic, vehicle),
                 theirMechanic.email(),
@@ -197,7 +202,7 @@ class TenantIsolationIT {
                         "GET /service-records",
                         null,
                         "empty page",
-                        their -> api.get("/service-records?q=" + their.customer())),
+                        their -> api.get("/service-records?q=" + their.customerName())),
                 new Borrowing(
                         "PUT /service-records/{id}",
                         "id",
@@ -240,7 +245,8 @@ class TenantIsolationIT {
                         "id",
                         "VEHICLE_NOT_FOUND",
                         their -> api.get("/vehicles/" + their.vehicle())),
-                new Borrowing("GET /vehicles", null, "empty page", their -> api.get("/vehicles?q=" + their.customer())),
+                new Borrowing(
+                        "GET /vehicles", null, "empty page", their -> api.get("/vehicles?q=" + their.customerName())),
                 new Borrowing("GET /vehicles", null, "empty page", their -> api.get("/vehicles?q=" + their.plate())),
                 new Borrowing(
                         "PUT /vehicles/{id}",
@@ -252,6 +258,28 @@ class TenantIsolationIT {
                         "id",
                         "VEHICLE_NOT_FOUND",
                         their -> api.delete("/vehicles/" + their.vehicle())),
+                new Borrowing(
+                        "GET /customers/{id}",
+                        "id",
+                        "CUSTOMER_NOT_FOUND",
+                        their -> api.get("/customers/" + their.customer())),
+                new Borrowing(
+                        "GET /customers", null, "empty page", their -> api.get("/customers?q=" + their.customerName())),
+                new Borrowing(
+                        "PUT /customers/{id}",
+                        "id",
+                        "CUSTOMER_NOT_FOUND",
+                        their -> api.put("/customers/" + their.customer()).json(customerChange(0))),
+                new Borrowing(
+                        "POST /customers/{id}/archive",
+                        "id",
+                        "CUSTOMER_NOT_FOUND",
+                        their -> api.post("/customers/" + their.customer() + "/archive")),
+                new Borrowing(
+                        "POST /customers/{id}/restore",
+                        "id",
+                        "CUSTOMER_NOT_FOUND",
+                        their -> api.post("/customers/" + their.customer() + "/restore")),
                 new Borrowing("GET /users/{id}", "id", "USER_NOT_FOUND", their -> api.get("/users/" + their.user())),
                 new Borrowing(
                         "PUT /users/{id}",
@@ -370,6 +398,12 @@ class TenantIsolationIT {
                 new Own("POST /invitations", 201, me -> api.post("/invitations").json(invitation(theirs.email()))),
                 new Own("GET /shop", 200, me -> api.get("/shop")),
                 new Own("PUT /shop", 200, me -> api.put("/shop").json(shopChange(0))),
+                new Own("GET /customers", 200, me -> api.get("/customers")),
+                // The same person may be a customer of both.
+                new Own(
+                        "POST /customers",
+                        201,
+                        me -> api.post("/customers").json(with(newCustomer(), "name", "Străinescu Pavel"))),
                 new Own("GET /vehicles", 200, me -> api.get("/vehicles")),
                 // A plate or VIN of another shop is free here.
                 new Own("POST /vehicles", 201, me -> api.post("/vehicles").json(theirCar(newVehicle()))),

@@ -4,6 +4,7 @@ import com.carservice.tenancy.BusinessEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
+import java.util.UUID;
 import org.hibernate.annotations.SoftDelete;
 import org.hibernate.annotations.SoftDeleteType;
 import org.jspecify.annotations.Nullable;
@@ -20,6 +21,10 @@ public class Vehicle extends BusinessEntity {
     private Integer year;
     private String customerName;
     private String customerPhone;
+
+    /** Found by the database from the name and the phone. Only for queries. */
+    @Column(insertable = false, updatable = false)
+    private UUID customerId;
 
     /** Computed by the database from the columns above. Only for queries: after a change it is out of date here. */
     @Column(insertable = false, updatable = false)

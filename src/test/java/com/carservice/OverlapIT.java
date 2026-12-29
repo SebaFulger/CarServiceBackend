@@ -50,7 +50,7 @@ class OverlapIT {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"shops", "users", "vehicles", "service_records"})
+    @ValueSource(strings = {"shops", "users", "customers", "vehicles", "service_records"})
     void savesOnlyTheFirstOfTwoEditsOfOneVersion(String table) {
         Target target = target(table);
 
@@ -334,6 +334,10 @@ class OverlapIT {
             case "users" -> {
                 UUID colleague = shops.addColleague(owner, "MECHANIC").userId();
                 yield new Target(table, colleague, "/users/" + colleague, Bodies.colleagueChange(0));
+            }
+            case "customers" -> {
+                UUID customer = shops.addCustomer(owner, "Ana Pop");
+                yield new Target(table, customer, "/customers/" + customer, Bodies.customerChange(0));
             }
             case "vehicles" -> {
                 UUID vehicle = shops.addVehicle(owner);

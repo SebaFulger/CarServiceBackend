@@ -53,12 +53,14 @@ class ListsIT {
         owner = shops.registerOwner();
         UUID vehicle = null;
         for (int i = 1; i <= ROWS; i++) {
+            shops.addCustomer(owner, i % 2 == 0 ? "Ana Pop" : "Dan Rus");
             Map<String, Object> car = Bodies.newVehicle();
             car.put("brand", i % 2 == 0 ? "Dacia" : "Skoda");
             car.put("customerName", i % 2 == 0 ? "Ana Pop" : "Dan Rus");
             car.put("year", 2018);
             if (i > 4) {
                 car.remove("customerName");
+                car.remove("customerPhone");
                 car.remove("year");
             }
             vehicle = create("/vehicles", car);
@@ -206,7 +208,7 @@ class ListsIT {
     }
 
     private static Stream<String> lists() {
-        return Stream.of("/users", "/vehicles", "/service-records");
+        return Stream.of("/users", "/customers", "/vehicles", "/service-records");
     }
 
     /** The same text order for numbers and moments as for names. Empty stands for unknown, which is sorted apart. */

@@ -90,6 +90,23 @@ public final class Bodies {
                 Map.entry("version", version)));
     }
 
+    public static Map<String, Object> newCustomer() {
+        return new HashMap<>(Map.of(
+                "name", "Ana Pop",
+                "phone", "0700 000 102",
+                "email", "ana.pop@client.test",
+                "address", "Strada Horea 5, Cluj-Napoca",
+                "notes", "Sună după ora 16",
+                "preferredChannel", "SMS",
+                "smsConsent", true,
+                "emailConsent", true,
+                "marketingConsent", false));
+    }
+
+    public static Map<String, Object> customerChange(int version) {
+        return with(with(newCustomer(), "name", "Ana Popescu"), "version", version);
+    }
+
     /** With a plate and a VIN that no other body has. */
     public static Map<String, Object> newVehicle() {
         int number = CARS.incrementAndGet();

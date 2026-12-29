@@ -38,11 +38,18 @@ class QueryCountIT {
             if (i >= team.size()) {
                 shops.addColleague(owner, "MECHANIC");
             }
+            shops.addCustomer(owner, "Dan Rus");
             shops.invite(owner, Bodies.newEmail(), "MECHANIC");
         }
 
         for (String list : List.of(
-                "/users", "/invitations", "/vehicles", "/service-records", "/service-records?q=dacia", "/audit-log")) {
+                "/users",
+                "/invitations",
+                "/customers",
+                "/vehicles",
+                "/service-records",
+                "/service-records?q=dacia",
+                "/audit-log")) {
             String size = list + (list.contains("?") ? "&" : "?") + "size=";
             assertThat(statementsOf(owner, size + ROWS, ROWS)).as(list).isEqualTo(statementsOf(owner, size + 1, 1));
         }

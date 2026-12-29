@@ -8,6 +8,7 @@ import io.swagger.v3.core.util.RefUtils;
 import io.swagger.v3.oas.models.media.Schema;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.RecordComponent;
 import java.util.Arrays;
@@ -16,8 +17,8 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Two rules springdoc does not know. A response always has every property that is not {@link Nullable}. Required text
- * in a request has at least one character, because blank counts as left out.
+ * Three rules springdoc does not know. A response always has every property that is not {@link Nullable}. Required text
+ * in a request has at least one character, because blank counts as left out. A yes or no that is left out means no.
  */
 class RecordRules implements ModelConverter {
 
@@ -33,6 +34,7 @@ class RecordRules implements ModelConverter {
             Schema<?> definition = definition(schema, context);
             if (described.getSimpleName().endsWith("Request")) {
                 requireText(described, definition);
+                setOffUnlessSent(described, definition);
             } else {
                 definition.setRequired(alwaysPresent(described));
             }
@@ -62,6 +64,13 @@ class RecordRules implements ModelConverter {
                 .map(component -> definition.getProperties().get(component.getName()))
                 .filter(text -> text.getMinLength() == null || text.getMinLength() == 0)
                 .forEach(text -> text.setMinLength(1));
+    }
+
+    private static void setOffUnlessSent(Class<?> request, Schema<?> definition) {
+        Arrays.stream(request.getRecordComponents())
+                .filter(component -> component.getType() == Boolean.class && !has(component, NotNull.class))
+                .forEach(component ->
+                        definition.getProperties().get(component.getName()).setDefault(false));
     }
 
     private static boolean has(RecordComponent component, Class<? extends Annotation> annotation) {

@@ -2,9 +2,11 @@ package com.carservice;
 
 import static com.carservice.support.Bodies.acceptance;
 import static com.carservice.support.Bodies.colleagueChange;
+import static com.carservice.support.Bodies.customerChange;
 import static com.carservice.support.Bodies.emailChange;
 import static com.carservice.support.Bodies.invitation;
 import static com.carservice.support.Bodies.link;
+import static com.carservice.support.Bodies.newCustomer;
 import static com.carservice.support.Bodies.newEmail;
 import static com.carservice.support.Bodies.newVehicle;
 import static com.carservice.support.Bodies.newWork;
@@ -80,6 +82,12 @@ class RolesIT {
             DELETE /invitations/{id}      | 204 403 403 401
             GET /shop                     | 200 200 200 401
             PUT /shop                     | 200 403 403 401
+            GET /customers                | 200 200 200 401
+            POST /customers               | 201 201 403 401
+            GET /customers/{id}           | 200 200 200 401
+            PUT /customers/{id}           | 200 200 403 401
+            POST /customers/{id}/archive  | 200 200 403 401
+            POST /customers/{id}/restore  | 200 200 403 401
             GET /vehicles                 | 200 200 200 401
             POST /vehicles                | 201 201 403 401
             GET /vehicles/{id}            | 200 200 200 401
@@ -147,7 +155,7 @@ class RolesIT {
     @ValueSource(strings = {"MECHANIC", "READ_ONLY"})
     void listsForEveryRoleWhatTheOwnerSees(String role) {
         addWork();
-        for (String list : List.of("/vehicles", "/service-records")) {
+        for (String list : List.of("/customers", "/vehicles", "/service-records")) {
             String seenByOwner =
                     api.get(list).as(team.owner()).send().expect(200).text();
 
@@ -204,6 +212,7 @@ class RolesIT {
                     "GET /users",
                     "GET /invitations",
                     "GET /shop",
+                    "GET /customers",
                     "GET /vehicles",
                     "GET /service-records",
                     "GET /audit-log" -> api.get(pathOf(cell));
@@ -216,6 +225,11 @@ class RolesIT {
             case "POST /invitations" -> api.post("/invitations").json(invitation(newEmail()));
             case "DELETE /invitations/{id}" -> api.delete("/invitations/" + openInvitation());
             case "PUT /shop" -> api.put("/shop").json(shopChange(versionOfTheShop()));
+            case "POST /customers" -> api.post("/customers").json(newCustomer());
+            case "GET /customers/{id}" -> api.get("/customers/" + addCustomer());
+            case "PUT /customers/{id}" -> api.put("/customers/" + addCustomer()).json(customerChange(0));
+            case "POST /customers/{id}/archive", "POST /customers/{id}/restore" ->
+                api.post(pathOf(cell).replace("{id}", addCustomer().toString()));
             case "POST /vehicles" -> api.post("/vehicles").json(newVehicle());
             case "GET /vehicles/{id}" -> api.get("/vehicles/" + addVehicle());
             case "PUT /vehicles/{id}" -> api.put("/vehicles/" + addVehicle()).json(vehicleChange(0));
@@ -274,6 +288,10 @@ class RolesIT {
                 .json()
                 .get("version")
                 .intValue();
+    }
+
+    private UUID addCustomer() {
+        return shops.addCustomer(team.owner(), "Ana Pop");
     }
 
     private UUID addVehicle() {

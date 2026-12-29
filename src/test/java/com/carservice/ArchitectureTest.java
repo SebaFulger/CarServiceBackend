@@ -69,6 +69,8 @@ class ArchitectureTest {
             .definedBy("com.carservice.servicerecord..")
             .layer("vehicle")
             .definedBy("com.carservice.vehicle..")
+            .layer("customer")
+            .definedBy("com.carservice.customer..")
             .layer("user")
             .definedBy("com.carservice.user..")
             .layer("shop")
@@ -87,16 +89,18 @@ class ArchitectureTest {
             .mayOnlyBeAccessedByLayers("auth")
             .whereLayer("vehicle")
             .mayOnlyBeAccessedByLayers("auth", "servicerecord")
-            .whereLayer("user")
+            .whereLayer("customer")
             .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle")
+            .whereLayer("user")
+            .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle", "customer")
             .whereLayer("shop")
-            .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle", "user")
+            .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle", "customer", "user")
             .whereLayer("mail")
-            .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle", "user", "shop")
+            .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle", "customer", "user", "shop")
             .whereLayer("audit")
-            .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle", "user", "shop")
+            .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle", "customer", "user", "shop")
             .whereLayer("tenancy")
-            .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle", "user", "shop", "mail", "audit");
+            .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle", "customer", "user", "shop", "mail", "audit");
 
     @ArchTest
     static final ArchRule controllersKnowNeitherRepositoriesNorEntities = noClasses()
