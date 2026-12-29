@@ -1,6 +1,7 @@
 package com.carservice.storage;
 
 import com.carservice.common.web.SentFile;
+import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
 import org.springframework.stereotype.Component;
@@ -45,6 +46,21 @@ class ObjectStore {
                 settings.timeout(),
                 () -> client.deleteObject(
                         object -> object.bucket(settings.bucket()).key(key)));
+    }
+
+    /** @throws IOException also if there is more than allowed */
+    byte[] get(String key, int maxBytes, Duration limit) throws Exception {
+        return TimeLimit.within(limit, () -> {
+            try (var content =
+                    client.getObject(object -> object.bucket(settings.bucket()).key(key))) {
+                byte[] file = content.readNBytes(maxBytes + 1);
+                if (file.length > maxBytes) {
+                    content.abort();
+                    throw new IOException("The object is larger than " + maxBytes + " bytes");
+                }
+                return file;
+            }
+        });
     }
 
     /** Signed for this key alone. Asks nobody, so it also works while the storage is down. */

@@ -148,7 +148,7 @@ public final class ApiClient {
                 request.header("Cookie", cookies.toString());
             }
             try {
-                return ApiResponse.of(http.send(request.method(method, body).build(), BodyHandlers.ofString()));
+                return ApiResponse.of(http.send(request.method(method, body).build(), BodyHandlers.ofByteArray()));
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             } catch (InterruptedException e) {

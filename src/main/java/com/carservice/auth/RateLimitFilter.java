@@ -1,5 +1,7 @@
 package com.carservice.auth;
 
+import static org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher.pathPattern;
+
 import com.carservice.common.error.ApiErrorWriter;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
@@ -18,6 +20,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.TimeUnit;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
@@ -37,8 +41,13 @@ class RateLimitFilter extends OncePerRequestFilter {
         SIGN_IN,
         REFRESH,
         LINK,
+        DOCUMENT,
         OTHER
     }
+
+    /** Each of them reads a lot and takes a processor for a while. */
+    private static final RequestMatcher DOCUMENTS = new OrRequestMatcher(
+            pathPattern("/api/v1/vehicles/{id}/report.pdf"), pathPattern("/api/v1/service-records/{id}/report.pdf"));
 
     private record Caller(Kind kind, Object userOrAddress) {}
 
@@ -83,7 +92,7 @@ class RateLimitFilter extends OncePerRequestFilter {
                             ACCEPT_INVITATION -> Kind.LINK;
                     case CSRF, LOGOUT, MOBILE_LOGOUT -> Kind.OTHER;
                 })
-                .orElse(Kind.OTHER);
+                .orElseGet(() -> DOCUMENTS.matches(request) ? Kind.DOCUMENT : Kind.OTHER);
         Object userOrAddress =
                 SignedInUser.current().<Object>map(SignedInUser::userId).orElseGet(request::getRemoteAddr);
         return new Caller(kind, userOrAddress);
@@ -95,6 +104,7 @@ class RateLimitFilter extends OncePerRequestFilter {
             case SIGN_IN -> counter(limits.signInsPerMinute(), Duration.ofMinutes(1));
             case REFRESH -> counter(limits.refreshesPerMinute(), Duration.ofMinutes(1));
             case LINK -> counter(limits.linksPerMinute(), Duration.ofMinutes(1));
+            case DOCUMENT -> counter(limits.documentsPerMinute(), Duration.ofMinutes(1));
             case OTHER -> counter(limits.otherPerMinute(), Duration.ofMinutes(1));
         };
     }

@@ -4,6 +4,7 @@ import com.carservice.common.Ids;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.web.SentFile;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -14,6 +15,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.unit.DataSize;
 
 /**
  * The files of all shops (ADR 0008). A key is made here or comes from a row that the tenant filter let through, never
@@ -88,6 +90,24 @@ public class FileStorage {
     @Transactional(propagation = Propagation.MANDATORY)
     public void deleteLater(Collection<String> keys) {
         deletions.schedule(keys, settings.deletedAfter());
+    }
+
+    /**
+     * For what the API itself opens and can do without. Not inside a transaction, for the same reason as {@link #store}.
+     *
+     * @return empty if there is no storage, or if it does not have the file, or not within this time
+     */
+    @Transactional(propagation = Propagation.NEVER)
+    public Optional<byte[]> read(String key, DataSize maxSize, Duration limit) {
+        if (!settings.isConfigured()) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(objects.get(key, Math.toIntExact(maxSize.toBytes()), limit));
+        } catch (Exception e) {
+            log.warn("The storage did not give a file: {}", e.toString());
+            return Optional.empty();
+        }
     }
 
     /** Empty without a storage. */

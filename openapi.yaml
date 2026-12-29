@@ -15,6 +15,7 @@ info:
     - An update sends back the `version` it was based on, and the answer carries the new one. If someone saved first,
       the answer is 409 `STALE_VERSION`.
     - Lists put equal values in order of `id`, in the same direction as the sort, so pages do not overlap.
+    - Files, PDF and CSV answers are bytes. Their errors are still JSON, whatever the `Accept` header asks for.
     - A one-time link carries its token after `#`, which browsers never send. The page posts it in a body, so that no
       token is ever in an address or a log. 404 `LINK_NOT_VALID` covers unknown, used, replaced and expired alike.
       The links in emails are these four pages of the web app. A path stays as long as an old email can lead there:
@@ -53,6 +54,8 @@ tags:
     description: Photos, documents and the shop's logo
   - name: search
     description: Search as you type over the whole shop
+  - name: documents
+    description: PDF reports, share links and CSV exports
   - name: audit-log
     description: Who did what, and when
 
@@ -825,6 +828,28 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         default: { $ref: "#/components/responses/Error" }
 
+  /vehicles/{id}/report.pdf:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [documents]
+      operationId: getVehicleReport
+      summary: Service history as a PDF
+      description: |
+        Roles: any. Finished work only (`DONE`, `INVOICED`), newest first, at most the last 500 jobs. Names the
+        customer of today.
+      parameters:
+        - $ref: "#/components/parameters/Language"
+      responses:
+        "200":
+          description: PDF
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
   /vehicles/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -954,6 +979,26 @@ paths:
               schema: { $ref: "#/components/schemas/ServiceRecord" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /service-records/{id}/report.pdf:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [documents]
+      operationId: getServiceRecordReport
+      summary: One job as a PDF
+      description: "Roles: any. In any status. The PDF says so if the work is not finished."
+      parameters:
+        - $ref: "#/components/parameters/Language"
+      responses:
+        "200":
+          description: PDF
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         default: { $ref: "#/components/responses/Error" }
 
   /service-records/{id}:
@@ -1290,6 +1335,12 @@ components:
       name: size
       in: query
       schema: { type: integer, format: int32, minimum: 1, maximum: 100, default: 20 }
+
+    Language:
+      name: language
+      in: query
+      description: Without it, the shop's language.
+      schema: { $ref: "#/components/schemas/Language" }
 
   responses:
     Unauthenticated:

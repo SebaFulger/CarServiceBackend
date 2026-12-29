@@ -28,6 +28,7 @@ app:
     sign-ins-per-minute: 1000000
     refreshes-per-minute: 1000000
     links-per-minute: 1000000
+    documents-per-minute: 1000000
     other-per-minute: 1000000
   storage:
     # DeletionJobIT runs it when it wants to.

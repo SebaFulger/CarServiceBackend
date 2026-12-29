@@ -20,11 +20,13 @@ import com.carservice.support.TestFiles;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import org.springframework.util.unit.DataSize;
 
 class FileStorageTest {
 
@@ -110,6 +112,21 @@ class FileStorageTest {
         assertThat(storage(SETTINGS).addressOf("shop/file")).contains("https://files.example/shop/file");
         assertThat(storage(ObjectStoreTest.settings(null, null)).addressOf("shop/file"))
                 .isEmpty();
+    }
+
+    /** Whatever goes wrong, the caller goes on without the file. */
+    @Test
+    void readsAFileOrNothing() throws Exception {
+        when(objects.get("shop/logo", 1024, Duration.ofSeconds(2))).thenReturn(TestFiles.png());
+        when(objects.get("shop/late", 1024, Duration.ofSeconds(2))).thenThrow(new TimeoutException());
+
+        assertThat(read(SETTINGS, "shop/logo")).contains(TestFiles.png());
+        assertThat(read(SETTINGS, "shop/late")).isEmpty();
+        assertThat(read(ObjectStoreTest.settings(null, null), "shop/logo")).isEmpty();
+    }
+
+    private Optional<byte[]> read(StorageProperties settings, String key) {
+        return storage(settings).read(key, DataSize.ofKilobytes(1), Duration.ofSeconds(2));
     }
 
     private FileStorage storage(StorageProperties settings) {

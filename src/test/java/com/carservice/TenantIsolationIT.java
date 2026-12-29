@@ -253,6 +253,16 @@ class TenantIsolationIT {
                         "USER_NOT_FOUND",
                         their -> api.post("/service-records").json(newWork(mine.vehicle(), their.user()))),
                 new Borrowing(
+                        "GET /vehicles/{id}/report.pdf",
+                        "id",
+                        "VEHICLE_NOT_FOUND",
+                        their -> api.get("/vehicles/" + their.vehicle() + "/report.pdf")),
+                new Borrowing(
+                        "GET /service-records/{id}/report.pdf",
+                        "id",
+                        "SERVICE_RECORD_NOT_FOUND",
+                        their -> api.get("/service-records/" + their.work() + "/report.pdf")),
+                new Borrowing(
                         "GET /attachments",
                         "vehicleId",
                         "empty page",

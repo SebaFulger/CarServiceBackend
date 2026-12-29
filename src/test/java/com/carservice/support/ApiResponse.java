@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.http.HttpHeaders;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -13,7 +14,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** @param request the method and address it answers, for the message of a failure */
-public record ApiResponse(String request, int status, HttpHeaders headers, String text) {
+public record ApiResponse(String request, int status, HttpHeaders headers, byte[] content) {
 
     /** Every answer has them once, whatever part of the application gives it. */
     public static final Map<String, String> SECURITY_HEADERS = Map.of(
@@ -26,13 +27,17 @@ public record ApiResponse(String request, int status, HttpHeaders headers, Strin
 
     private static final JsonMapper JSON = new JsonMapper();
 
-    static ApiResponse of(HttpResponse<String> response) {
+    static ApiResponse of(HttpResponse<byte[]> response) {
         String request = response.request().method() + " " + response.request().uri();
         return new ApiResponse(request, response.statusCode(), response.headers(), response.body());
     }
 
+    public String text() {
+        return new String(content, StandardCharsets.UTF_8);
+    }
+
     public JsonNode json() {
-        return JSON.readTree(text);
+        return JSON.readTree(content);
     }
 
     public String header(String name) {
@@ -65,11 +70,13 @@ public record ApiResponse(String request, int status, HttpHeaders headers, Strin
 
     /** For comparing two refusals, whose request ids always differ. */
     public String textWithoutRequestId() {
-        return text.replaceAll("\"requestId\":\"[^\"]+\"", "");
+        return text().replaceAll("\"requestId\":\"[^\"]+\"", "");
     }
 
     public ApiResponse expect(int expectedStatus) {
-        assertThat(status).as("%s gave %s", request, text).isEqualTo(expectedStatus);
+        assertThat(status)
+                .as("%s gave %s", request, status < 400 ? "an answer" : text())
+                .isEqualTo(expectedStatus);
         SECURITY_HEADERS.forEach((name, value) -> assertThat(headers.allValues(name))
                 .as("%s of %s", name, request)
                 .containsExactly(value));

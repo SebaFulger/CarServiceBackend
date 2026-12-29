@@ -140,6 +140,10 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.request.max-file-size` | `10MB` | The same for files, under `/uploads/`. nginx has both limits too |
 | `app.attachments.per-shop` | `5GB` | All files of a shop together, without deleted ones |
 | `app.logo.max-size`, `app.logo.max-pixels` | `1MB`, `2000` | The logo of a shop, and each side of it |
+| `app.documents.pdfs-at-once` | `4` | PDFs that are drawn at the same time, for all shops together |
+| `app.documents.turn-timeout` | `5s` | How long the next one waits for its turn. Then 429 `RATE_LIMITED` |
+| `app.documents.logo-timeout` | `2s` | After this, a PDF is made without the logo |
+| `app.documents.max-logo-size` | `1MB` | A larger file in the storage is not opened. Not less than `app.logo.max-size` |
 | `app.storage.timeout`, `app.scanner-timeout` | `10s` each | Then an upload is refused. Together less than the 30 seconds that nginx waits |
 | `app.scanner-port` | `3310` | Of clamd |
 | `app.storage.address-lifetime` | `5m` | How long the address of a file works |
@@ -150,6 +154,7 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.rate-limits.sign-ins-per-minute` | `20` | Per IP address |
 | `app.rate-limits.refreshes-per-minute` | `60` | Per IP address |
 | `app.rate-limits.links-per-minute` | `60` | Everything behind a link from an email, per IP address |
+| `app.rate-limits.documents-per-minute` | `20` | PDF and CSV files together, per signed-in user, or per IP address behind a share link |
 | `app.rate-limits.other-per-minute` | `600` | Per signed-in user, or per IP address when nobody is signed in |
 | `sentry.dsn` | none, so off | The address of a Sentry project. Each error with an exception is reported there: its type, the lines of code and the request's id, without any message |
 | `sentry.environment`, `sentry.release` | none | Go with each report. Without the first, Sentry files it under `production` |
@@ -184,6 +189,12 @@ a file is only text: it is in no key, address, header or log.
 
 Before a file is stored, its deletion is written down, and saving the row takes that back. So whatever breaks in between,
 nothing is left behind (ADR 0008).
+
+## Documents
+
+PDFs are drawn for each request and never stored (ADR 0013). Their words are in `src/main/resources/texts`, the font next
+to its licence in `src/main/resources/fonts`. A letter that the font does not have becomes `?`. The logo is opened by the
+API and only its pixels go into the document, so nothing hidden in the file reaches a customer.
 
 ## Health and metrics
 

@@ -27,6 +27,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -115,8 +116,14 @@ class OpenApiConfig {
                                 .addApiResponse(String.valueOf(status.value()), error(status.getReasonPhrase())));
             }
             operation.getResponses().setDefault(error("Any other error"));
+            if (answersWithAFile(handler)) {
+                operation.getResponses().get("200").content(filesOf(producedBy(handler)));
+            }
             if (takesAFile(handler)) {
-                operation.setRequestBody(new RequestBody().required(true).content(filesOf(handler)));
+                operation.setRequestBody(new RequestBody()
+                        .required(true)
+                        .content(filesOf(handler.getMethodAnnotation(RequestMapping.class)
+                                .consumes())));
             }
             if (readsTheRefreshCookie(handler)) {
                 operation.getParameters().removeIf(parameter -> "cookie".equals(parameter.getIn()));
@@ -140,9 +147,22 @@ class OpenApiConfig {
                 .anyMatch(parameter -> parameter.getParameterType() == SentFile.class);
     }
 
-    private static Content filesOf(HandlerMethod handler) {
+    /** Springdoc describes bytes as text in Base64, and nothing at all that is written while it is made. */
+    private static boolean answersWithAFile(HandlerMethod handler) {
+        return !Arrays.asList(producedBy(handler)).contains("application/json");
+    }
+
+    private static String[] producedBy(HandlerMethod handler) {
+        String[] ofMethod = handler.getMethodAnnotation(RequestMapping.class).produces();
+        return ofMethod.length > 0
+                ? ofMethod
+                : AnnotatedElementUtils.findMergedAnnotation(handler.getBeanType(), RequestMapping.class)
+                        .produces();
+    }
+
+    private static Content filesOf(String[] types) {
         var content = new Content();
-        for (String type : handler.getMethodAnnotation(RequestMapping.class).consumes()) {
+        for (String type : types) {
             content.addMediaType(type, new MediaType().schema(new BinarySchema()));
         }
         return content;

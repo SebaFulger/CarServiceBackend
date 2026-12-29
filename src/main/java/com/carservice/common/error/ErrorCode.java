@@ -23,7 +23,8 @@ public enum ErrorCode {
     INVITATION_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such invitation."),
     LINK_NOT_VALID(HttpStatus.NOT_FOUND, "The link does not work, or not any more."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "The endpoint does not support this method."),
-    NOT_ACCEPTABLE(HttpStatus.NOT_ACCEPTABLE, "Answers are JSON only."),
+    NOT_ACCEPTABLE(
+            HttpStatus.NOT_ACCEPTABLE, "The endpoint does not answer in any of the types that the request accepts."),
     EMAIL_TAKEN(HttpStatus.CONFLICT, "The email already has an account."),
     LICENSE_PLATE_TAKEN(HttpStatus.CONFLICT, "Another vehicle has this license plate."),
     VIN_TAKEN(HttpStatus.CONFLICT, "Another vehicle has this VIN."),

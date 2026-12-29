@@ -22,6 +22,19 @@ class VehicleIdentifiersTest {
         assertThat(VehicleIdentifiers.normalisePlate(typed)).isEqualTo(stored);
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "CJ12STF, CJ 12 STF",
+        "B123ABC, B 123 ABC",
+        "B1ABC, B1ABC",
+        "XX12ABC, XX12ABC",
+        "MÜAB123, MÜAB123",
+        "CJ12STFX, CJ12STFX"
+    })
+    void givesOnlyARomanianPlateItsSpacesBack(String stored, String shown) {
+        assertThat(VehicleIdentifiers.plateForPeople(stored)).isEqualTo(shown);
+    }
+
     @Test
     void readsALetterWithASeparateAccentAsOneLetter() {
         assertThat(VehicleIdentifiers.normalisePlate("MU\u0308 AB 123")).isEqualTo("MÜAB123");

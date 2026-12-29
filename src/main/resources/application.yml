@@ -167,9 +167,16 @@ app:
   logo:
     max-size: 1MB
     max-pixels: 2000
+  documents:
+    # Drawing one takes up to a second of a processor and some 30 MB. Others wait for their turn, then come back later.
+    pdfs-at-once: 4
+    turn-timeout: 5s
+    logo-timeout: 2s
+    max-logo-size: 1MB
   rate-limits:
     account-requests-per-hour: 10
     sign-ins-per-minute: 20
     refreshes-per-minute: 60
     links-per-minute: 60
+    documents-per-minute: 20
     other-per-minute: 600

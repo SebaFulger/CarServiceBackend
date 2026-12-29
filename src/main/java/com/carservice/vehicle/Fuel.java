@@ -1,6 +1,6 @@
 package com.carservice.vehicle;
 
-enum Fuel {
+public enum Fuel {
     PETROL,
     DIESEL,
     LPG,

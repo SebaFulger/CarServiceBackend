@@ -27,6 +27,8 @@ class ObjectStoreTest {
                         .isThrownBy(() -> store.put(
                                 "shop/file", SentFiles.of("image/jpeg", TestFiles.jpegOf(LARGE)), FileType.JPEG));
                 assertThatExceptionOfType(TimeoutException.class).isThrownBy(() -> store.delete("shop/file"));
+                assertThatExceptionOfType(TimeoutException.class)
+                        .isThrownBy(() -> store.get("shop/file", LARGE, Duration.ofMillis(100)));
             });
         }
     }

@@ -31,7 +31,7 @@ class RateLimitFilterTest {
 
     private final MovableClock clock = new MovableClock();
     private final RateLimitFilter filter =
-            new RateLimitFilter(new RateLimitProperties(2, 3, 4, 6, 5), errorWriter(), clock);
+            new RateLimitFilter(new RateLimitProperties(2, 3, 4, 6, 3, 5), errorWriter(), clock);
 
     @AfterEach
     void signOut() {
@@ -107,6 +107,17 @@ class RateLimitFilterTest {
     }
 
     @Test
+    void countsDocumentsOfAUserTogetherAndApartFromTheRest() throws Exception {
+        String car = "/api/v1/vehicles/" + UUID.randomUUID();
+        signIn();
+        assertAllowed(2, car + "/report.pdf", "10.0.0.1");
+        assertAllowed(1, "/api/v1/service-records/" + UUID.randomUUID() + "/report.pdf", "10.0.0.1");
+        assertRefused(car + "/report.pdf", "10.0.0.2");
+
+        assertAllowed(5, car, "10.0.0.1");
+    }
+
+    @Test
     void ignoresTheForwardedAddress() throws Exception {
         assertAllowed(2, REGISTER, "10.0.0.1");
         var request = new MockHttpServletRequest("POST", REGISTER);
@@ -130,7 +141,7 @@ class RateLimitFilterTest {
     }
 
     private MockHttpServletResponse send(String path, String address) throws Exception {
-        var request = new MockHttpServletRequest(path.equals(VEHICLES) ? "GET" : "POST", path);
+        var request = new MockHttpServletRequest(path.contains("/auth/") ? "POST" : "GET", path);
         request.setRemoteAddr(address);
         var response = new MockHttpServletResponse();
         filter.doFilter(request, response, (req, res) -> {});

@@ -147,6 +147,7 @@ class ArchitectureTest {
             .whereLayer("tenancy")
             .mayOnlyBeAccessedByLayers(
                     "auth",
+                    "document",
                     "attachment",
                     "servicerecord",
                     "jobtemplate",
