@@ -22,6 +22,7 @@ fi
 
 export RELEASE=$tag
 compose() { docker compose --env-file "$home/.env" "$@"; }
+setting() { compose config --environment | sed -n "s/^$1=//p"; }
 record() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $tag $1" >>"$log"; }
 
 previous=$(awk -v tag="$tag" '$3 == "deployed" && $2 != tag { last = $2 } END { print last }' "$log")
@@ -35,7 +36,7 @@ finish() {
     record failed
     echo "The deploy of $tag failed. The containers and the last lines of their logs:" >&2
     compose ps --all >&2 || true
-    compose logs --no-color --tail 15 web api >&2 || true
+    compose logs --no-color --tail 15 web api db >&2 || true
     if [[ -n $previous ]]; then
       echo "To go back: $home/releases/$previous/deploy.sh $previous" >&2
     else
@@ -46,7 +47,8 @@ finish() {
 trap finish EXIT
 
 compose config --quiet
-domain=$(compose config --environment | sed -n 's/^SITE_DOMAIN=//p')
+domain=$(setting SITE_DOMAIN)
+images=$(setting IMAGES)
 
 echo "Downloading $tag"
 compose pull --quiet --policy missing
@@ -61,10 +63,11 @@ if [[ -z $(compose ps --quiet --status running db) ]]; then
 fi
 
 echo "Saving the database"
+# Only the first run of a release sees the data from before it. Later runs share one file, so they push nothing out.
 backup=$home/backups/$(date -u +%Y%m%dT%H%M%SZ)-before-$tag.dump
+if compgen -G "$home/backups/*-before-$tag.dump" >/dev/null; then backup=$home/backups/last-run.dump; fi
 compose exec -T db pg_dump --username postgres --format custom carservice >"$home/backups/unfinished"
 mv "$home/backups/unfinished" "$backup"
-find "$home/backups" -name '*-before-*.dump' | sort -r | tail -n +6 | while read -r old; do rm -- "$old"; done
 
 echo "Starting $tag"
 compose up --detach --wait --wait-timeout 180 db api
@@ -81,8 +84,9 @@ record deployed
 trap - EXIT
 echo "$tag is running."
 
-# Only this release and the one before stay here. An older one is downloaded again if someone needs it.
-images=$(compose config --environment | sed -n 's/^IMAGES=//p')
+# Clean up, now that the release works: the backups from before the last five releases stay, and the images of the
+# last two. An older image is downloaded again if someone needs it.
+find "$home/backups" -name '*-before-*.dump' | sort -r | tail -n +6 | while read -r old; do rm -- "$old"; done
 for image in $(docker image ls --format '{{.Repository}}:{{.Tag}}' "$images/carservice-*"); do
   case $image in
     *:"$tag" | *:"$previous") ;;
