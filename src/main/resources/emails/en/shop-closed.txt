@@ -1,0 +1,15 @@
+Your shop in CarService has been closed
+
+Hello,
+
+The shop "{shop}" has been closed in CarService. Nobody can sign in to it any more, and the links that were sent to customers have stopped working.
+
+We keep everything until {day}. After that we delete the customers, vehicles, jobs, files and accounts for good.
+
+If you closed it, there is nothing to do.
+
+Have you changed your mind? Write to us at {support} before that day, from this very email address. We can open it again, with everything that was in it.
+
+Did none of you close it? Then someone knows the password of an owner. Choose another password right away at {site}, with "Forgot your password?", ask the other owners to do the same, and then write to us at {support}.
+
+CarService

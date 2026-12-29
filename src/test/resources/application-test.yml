@@ -35,6 +35,9 @@ app:
     # DeletionJobIT runs it when it wants to.
     cleanup-cron: "-"
     timeout: 3s
+  erasure:
+    # ErasureJobIT runs it when it wants to.
+    cron: "-"
   scanner: clamav
   scanner-host: localhost
   scanner-timeout: 3s

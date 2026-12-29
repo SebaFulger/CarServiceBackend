@@ -53,7 +53,7 @@ spring:
     scheduling:
       pool:
         # One for each job, so that emails do not wait for a storage that is slow.
-        size: 4
+        size: 5
   servlet:
     multipart:
       enabled: false
@@ -160,6 +160,9 @@ app:
     # Of the files a shop has deleted. Beyond it nobody there can upload until some of the 30 days are over.
     waiting-per-shop: 10GB
     cleanup-cron: "40 * * * * *"
+  erasure:
+    # Before the nightly backup at 01:00, which then no longer has what was erased. In the time zone of the machine.
+    cron: "0 30 0 * * *"
   # What looks for viruses comes from APP_SCANNER and APP_SCANNER_HOST. Unless someone decides, uploads are off.
   # Together with the storage it has to take less than the 30 seconds that nginx waits.
   scanner-port: 3310

@@ -5,6 +5,7 @@ import com.carservice.audit.AuditLog;
 import com.carservice.audit.AuditSubject;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
+import com.carservice.erasure.ShopClosed;
 import com.carservice.mail.EmailQueue;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
@@ -74,17 +75,22 @@ class SessionService {
 
     /**
      * Signs in someone whose password was just checked. That took a while and happened outside this transaction, so
-     * the password may have changed since. The lock keeps it from changing until the session exists.
+     * the password may have changed since. The locks keep it from changing, and the shop from closing, until the session
+     * exists.
      */
     @Transactional
     IssuedSession start(Credentials proven, SessionClient client) {
+        Shop shop = shops.findAndLockShared(proven.shopId())
+                .orElseThrow(() -> new ApiException(ErrorCode.INVALID_CREDENTIALS));
         User user = users.findAndLockShared(proven.userId())
                 .filter(found -> found.getPasswordHash().equals(proven.passwordHash()))
                 .orElseThrow(() -> new ApiException(ErrorCode.INVALID_CREDENTIALS));
         if (!user.isActive()) {
             throw new ApiException(ErrorCode.ACCOUNT_DISABLED);
         }
-        Shop shop = shops.findById(user.getShopId()).orElseThrow();
+        if (shop.getErasedAfter().isPresent()) {
+            throw new ApiException(ErrorCode.SHOP_CLOSED);
+        }
         if (!shop.isActive()) {
             throw new ApiException(ErrorCode.SHOP_SUSPENDED);
         }
@@ -150,6 +156,12 @@ class SessionService {
     @EventListener
     void endAll(UserLostAccess event) {
         sessions.revokeAll(event.userId(), clock.instant());
+    }
+
+    /** Part of the transaction that closes the shop, which has already locked it. */
+    @EventListener
+    void endAll(ShopClosed event) {
+        sessions.revokeAll(clock.instant());
     }
 
     /**

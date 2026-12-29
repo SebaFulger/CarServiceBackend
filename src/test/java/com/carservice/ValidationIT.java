@@ -282,7 +282,11 @@ class ValidationIT {
         extras.put("email", "someone-else@shop.test");
         String newcomer = newEmail();
 
-        requestsOf(caller, newcomer).forEach((endpoint, request) -> {
+        Map<String, Request> offered = requestsOf(caller, newcomer);
+        // It suspends the shop, which is what the others must not do.
+        offered.remove("POST /shop/closure");
+
+        offered.forEach((endpoint, request) -> {
             Map<String, Object> body = new HashMap<>(extras);
             body.putAll(request.body());
             ApiResponse answer = call(caller, endpoint, request).json(body).send();
@@ -543,6 +547,8 @@ class ValidationIT {
                         "/users/me/password",
                         Bodies.passwordChange(caller.password(), "alta-cheie-dinamometrica"),
                         204));
+        // After this one nothing else works.
+        valid.put("POST /shop/closure", new Request("/shop/closure", Bodies.closure("alta-cheie-dinamometrica"), 200));
         return valid;
     }
 

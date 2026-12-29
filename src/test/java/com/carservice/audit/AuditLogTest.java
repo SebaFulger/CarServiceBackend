@@ -50,6 +50,17 @@ class AuditLogTest {
     }
 
     @Test
+    void namesNobodyForWhatTheSystemDoes() {
+        log.recordBySystem(AuditAction.ERASED, AuditSubject.CUSTOMER, VEHICLE);
+
+        var stored = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(entries).save(stored.capture());
+        assertThat(stored.getValue().getActorKind()).isEqualTo(AuditActor.SYSTEM);
+        assertThat(stored.getValue().getUserId()).isNull();
+        assertThat(stored.getValue().getChanges()).isEmpty();
+    }
+
+    @Test
     void logsNothingWhenNothingChanged() {
         log.recordChange(ME, AuditAction.UPDATED, AuditSubject.VEHICLE, VEHICLE, new Car("Dacia"), new Car("Dacia"));
 

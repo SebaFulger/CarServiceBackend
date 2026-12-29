@@ -13,6 +13,7 @@ public enum ErrorCode {
     CSRF_FAILED(HttpStatus.FORBIDDEN, "The X-XSRF-TOKEN header has to match the XSRF-TOKEN cookie."),
     ACCOUNT_DISABLED(HttpStatus.FORBIDDEN, "The account is disabled."),
     SHOP_SUSPENDED(HttpStatus.FORBIDDEN, "The shop is suspended."),
+    SHOP_CLOSED(HttpStatus.FORBIDDEN, "The shop is closed."),
     NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such endpoint."),
     CUSTOMER_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such customer."),
     VEHICLE_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such vehicle."),

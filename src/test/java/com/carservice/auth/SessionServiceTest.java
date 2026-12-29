@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -11,6 +12,7 @@ import static org.mockito.Mockito.when;
 import com.carservice.common.Language;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
+import com.carservice.erasure.ShopClosed;
 import com.carservice.mail.EmailQueue;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
@@ -79,6 +81,7 @@ class SessionServiceTest {
         ReflectionTestUtils.setField(user, "version", 4);
         ReflectionTestUtils.setField(session, "shopId", shop.getId());
         when(shops.findById(shop.getId())).thenReturn(Optional.of(shop));
+        when(shops.findAndLockShared(shop.getId())).thenReturn(Optional.of(shop));
         when(users.find(user.getId())).thenReturn(Optional.of(user));
         when(users.findAndLock(user.getId())).thenReturn(Optional.of(user));
         when(users.findAndLockShared(user.getId())).thenReturn(Optional.of(user));
@@ -115,6 +118,27 @@ class SessionServiceTest {
         user.update("Ana Pop", Role.MECHANIC, true);
         suspendShop();
         assertRefused(ErrorCode.SHOP_SUSPENDED, () -> service.start(proven(HASH), SessionClient.WEB));
+
+        shop.close(EARLIER);
+        assertRefused(ErrorCode.SHOP_CLOSED, () -> service.start(proven(HASH), SessionClient.WEB));
+    }
+
+    /** The shop before the person, as whoever closes it does. */
+    @Test
+    void letsNobodyCloseTheShopUntilTheSessionExists() {
+        service.start(proven(HASH), SessionClient.WEB);
+
+        var order = inOrder(shops, users, sessions);
+        order.verify(shops).findAndLockShared(shop.getId());
+        order.verify(users).findAndLockShared(user.getId());
+        order.verify(sessions).save(any());
+    }
+
+    @Test
+    void endsAllSessionsOfAShopThatIsClosed() {
+        service.endAll(new ShopClosed());
+
+        verify(sessions).revokeAll(NOW);
     }
 
     @Test

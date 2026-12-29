@@ -89,6 +89,11 @@ public final class Bodies {
                 Map.of("fullName", "Ioana Rusu-Pop", "role", "MECHANIC", "active", true, "version", version));
     }
 
+    /** @param password of the owner who closes it */
+    public static Map<String, Object> closure(String password) {
+        return new HashMap<>(Map.of("currentPassword", password));
+    }
+
     public static Map<String, Object> shopChange(int version) {
         return new HashMap<>(Map.ofEntries(
                 Map.entry("name", "Atelier Nord Plus"),

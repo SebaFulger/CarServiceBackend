@@ -155,6 +155,7 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.storage.deleted-after` | `30d` | How long a deleted file stays in the storage. As long as the oldest backup, so that a restored database finds it |
 | `app.storage.waiting-per-shop` | `10GB` | How much of a shop's deleted files may wait for that. Beyond it nobody there can upload, a logo neither |
 | `app.storage.cleanup-cron` | `40 * * * * *` | When files are deleted from the storage, a hundred at a time. One that fails is tried again after ten minutes |
+| `app.erasure.cron` | `0 30 0 * * *` | When shops that were closed 30 days ago are erased, and whatever a restored backup has brought back. Before the backup of the night, so that it no longer has them |
 | `app.rate-limits.account-requests-per-hour` | `10` | Registrations and password resets together, per IP address |
 | `app.rate-limits.sign-ins-per-minute` | `20` | Per IP address |
 | `app.rate-limits.refreshes-per-minute` | `60` | Per IP address |

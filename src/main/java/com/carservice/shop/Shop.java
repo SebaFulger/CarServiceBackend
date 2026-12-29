@@ -11,9 +11,11 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.data.annotation.CreatedDate;
@@ -25,6 +27,9 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 @Table(name = "shops")
 @EntityListeners(AuditingEntityListener.class)
 public class Shop implements Versioned {
+
+    /** The database knows it too, in purge_shop(). */
+    private static final Duration KEPT_AFTER_CLOSING = Duration.ofDays(30);
 
     @Id
     private UUID id;
@@ -53,6 +58,9 @@ public class Shop implements Versioned {
 
     @Enumerated(EnumType.STRING)
     private ShopStatus status;
+
+    /** Set for as long as it can be opened again. It is suspended as well, which older releases understand. */
+    private Instant closedAt;
 
     @CreatedDate
     private Instant createdAt;
@@ -93,6 +101,11 @@ public class Shop implements Versioned {
         this.logoKey = key;
     }
 
+    public void close(Instant now) {
+        this.status = ShopStatus.SUSPENDED;
+        this.closedAt = now;
+    }
+
     public ShopDetails details() {
         return new ShopDetails(
                 name, taxId, phone, email, website, address, city, currency, language, labourRate, reportFooter);
@@ -100,6 +113,11 @@ public class Shop implements Versioned {
 
     public boolean isActive() {
         return status == ShopStatus.ACTIVE;
+    }
+
+    /** When everything the shop has is erased for good. Empty unless it is closed. */
+    public Optional<Instant> getErasedAfter() {
+        return Optional.ofNullable(closedAt).map(closed -> closed.plus(KEPT_AFTER_CLOSING));
     }
 
     /** The calendar day in the shop, which for two or three hours each night is not the day in UTC. */

@@ -33,6 +33,11 @@ interface UserSessionRepository extends Repository<UserSession, UUID> {
     @Query("update UserSession s set s.revokedAt = :now where s.userId = :userId and s.revokedAt is null")
     void revokeAll(UUID userId, Instant now);
 
+    /** Of the whole shop. */
+    @Modifying
+    @Query("update UserSession s set s.revokedAt = :now where s.revokedAt is null")
+    void revokeAll(Instant now);
+
     @Modifying
     @Query("""
             update UserSession s set s.revokedAt = :now

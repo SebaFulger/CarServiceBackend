@@ -1,6 +1,7 @@
 package com.carservice;
 
 import static com.carservice.support.Bodies.acceptance;
+import static com.carservice.support.Bodies.closure;
 import static com.carservice.support.Bodies.colleagueChange;
 import static com.carservice.support.Bodies.customerChange;
 import static com.carservice.support.Bodies.emailChange;
@@ -423,6 +424,11 @@ class TenantIsolationIT {
                         "id",
                         "CUSTOMER_NOT_FOUND",
                         their -> api.get("/customers/" + their.customer() + "/export")),
+                new Borrowing(
+                        "DELETE /customers/{id}",
+                        "id",
+                        "CUSTOMER_NOT_FOUND",
+                        their -> api.delete("/customers/" + their.customer())),
                 new Borrowing("GET /users/{id}", "id", "USER_NOT_FOUND", their -> api.get("/users/" + their.user())),
                 new Borrowing(
                         "PUT /users/{id}",
@@ -558,6 +564,10 @@ class TenantIsolationIT {
                 new Own("PUT /shop", 200, me -> api.put("/shop").json(shopChange(0))),
                 new Own("PUT /uploads/logo", 200, me -> api.put("/uploads/logo").file("image/png", TestFiles.png())),
                 new Own("DELETE /shop/logo", 204, me -> api.delete("/shop/logo")),
+                new Own(
+                        "POST /shop/closure",
+                        200,
+                        me -> api.post("/shop/closure").json(closure(me.owner().password()))),
                 new Own("GET /customers", 200, me -> api.get("/customers")),
                 // The same person may be a customer of both.
                 new Own(

@@ -10,7 +10,8 @@ public enum EmailKind {
     PASSWORD_RESET(Limit.BY_ADDRESS),
     EMAIL_CHANGE(Limit.BY_PERSON_AND_ADDRESS),
     EMAIL_CHANGED(Limit.NONE),
-    INVITATION(Limit.BY_SHOP_AND_ADDRESS);
+    INVITATION(Limit.BY_SHOP_AND_ADDRESS),
+    SHOP_CLOSED(Limit.NONE);
 
     private final Limit limit;
 

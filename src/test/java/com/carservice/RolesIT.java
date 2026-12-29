@@ -1,6 +1,7 @@
 package com.carservice;
 
 import static com.carservice.support.Bodies.acceptance;
+import static com.carservice.support.Bodies.closure;
 import static com.carservice.support.Bodies.colleagueChange;
 import static com.carservice.support.Bodies.customerChange;
 import static com.carservice.support.Bodies.emailChange;
@@ -93,6 +94,7 @@ class RolesIT {
             DELETE /invitations/{id}      | 204 403 403 401
             GET /shop                     | 200 200 200 401
             PUT /shop                     | 200 403 403 401
+            POST /shop/closure            | 200 403 403 401
             DELETE /shop/logo             | 204 403 403 401
             PUT /uploads/logo             | 200 403 403 401
             POST /uploads/attachments     | 201 201 403 401
@@ -104,6 +106,7 @@ class RolesIT {
             PUT /customers/{id}           | 200 200 403 401
             POST /customers/{id}/archive  | 200 200 403 401
             POST /customers/{id}/restore  | 200 200 403 401
+            DELETE /customers/{id}        | 204 403 403 401
             GET /customers/{id}/export    | 200 403 403 401
             GET /vehicles                 | 200 200 200 401
             POST /vehicles                | 201 201 403 401
@@ -222,6 +225,10 @@ class RolesIT {
     private Call validRequest(Cell cell) {
         boolean anonymous = cell.caller().equals("ANONYMOUS");
         Session caller = anonymous ? team.owner() : team.withRole(cell.caller());
+        if (cell.equals(new Cell("POST /shop/closure", "OWNER", 200))) {
+            // Closing the shop of the others would end this test.
+            caller = shops.registerOwner();
+        }
         Call request = switch (cell.endpoint()) {
             case "POST /auth/register" -> api.post("/auth/register").json(registration(newEmail()));
             case "POST /auth/register/lookup" -> api.post(pathOf(cell)).json(link(shops.askForShop(newEmail())));
@@ -271,6 +278,7 @@ class RolesIT {
             case "POST /invitations" -> api.post("/invitations").json(invitation(newEmail()));
             case "DELETE /invitations/{id}" -> api.delete("/invitations/" + openInvitation());
             case "PUT /shop" -> api.put("/shop").json(shopChange(versionOfTheShop()));
+            case "POST /shop/closure" -> api.post("/shop/closure").json(closure(caller.password()));
             case "DELETE /shop/logo" -> api.delete("/shop/logo");
             case "PUT /uploads/logo" -> api.put("/uploads/logo").file("image/png", TestFiles.png());
             case "POST /uploads/attachments" ->
@@ -284,6 +292,7 @@ class RolesIT {
             case "POST /customers" -> api.post("/customers").json(newCustomer());
             case "GET /customers/{id}" -> api.get("/customers/" + addCustomer());
             case "PUT /customers/{id}" -> api.put("/customers/" + addCustomer()).json(customerChange(0));
+            case "DELETE /customers/{id}" -> api.delete("/customers/" + addCustomer());
             case "GET /customers/{id}/export" -> api.get("/customers/" + addCustomer() + "/export");
             case "POST /customers/{id}/archive", "POST /customers/{id}/restore" ->
                 api.post(pathOf(cell).replace("{id}", addCustomer().toString()));

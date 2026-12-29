@@ -29,6 +29,11 @@ public class AuditLog {
         store(userId, action, subject, subjectId, List.of(), null);
     }
 
+    /** For what a job does and nobody has asked for just now. */
+    public void recordBySystem(AuditAction action, AuditSubject subject, UUID subjectId) {
+        store(null, action, subject, subjectId, List.of(), null);
+    }
+
     /**
      * Logs which fields differ. If none does, nothing has happened, and nothing is logged.
      *
@@ -58,8 +63,9 @@ public class AuditLog {
         store(userId, AuditAction.MILEAGE_OVERRIDDEN, subject, subjectId, AuditChange.between(before, after), reason);
     }
 
+    /** @param userId null for the system */
     private void store(
-            UUID userId,
+            @Nullable UUID userId,
             AuditAction action,
             AuditSubject subject,
             UUID subjectId,

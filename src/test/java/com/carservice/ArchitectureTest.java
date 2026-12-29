@@ -67,6 +67,8 @@ class ArchitectureTest {
             .definedBy("com.carservice.auth..")
             .layer("document")
             .definedBy("com.carservice.document..")
+            .layer("erasure")
+            .definedBy("com.carservice.erasure..")
             .layer("attachment")
             .definedBy("com.carservice.attachment..")
             .layer("servicerecord")
@@ -95,26 +97,38 @@ class ArchitectureTest {
             .mayNotBeAccessedByAnyLayer()
             .whereLayer("document")
             .mayOnlyBeAccessedByLayers("auth")
-            .whereLayer("attachment")
+            .whereLayer("erasure")
             .mayOnlyBeAccessedByLayers("auth", "document")
+            .whereLayer("attachment")
+            .mayOnlyBeAccessedByLayers("auth", "document", "erasure")
             .whereLayer("servicerecord")
-            .mayOnlyBeAccessedByLayers("auth", "document", "attachment")
+            .mayOnlyBeAccessedByLayers("auth", "document", "erasure", "attachment")
             .whereLayer("jobtemplate")
-            .mayOnlyBeAccessedByLayers("auth", "document", "attachment", "servicerecord")
+            .mayOnlyBeAccessedByLayers("auth", "document", "erasure", "attachment", "servicerecord")
             .whereLayer("vehicle")
-            .mayOnlyBeAccessedByLayers("auth", "document", "attachment", "servicerecord", "jobtemplate")
+            .mayOnlyBeAccessedByLayers("auth", "document", "erasure", "attachment", "servicerecord", "jobtemplate")
             .whereLayer("customer")
-            .mayOnlyBeAccessedByLayers("auth", "document", "attachment", "servicerecord", "jobtemplate", "vehicle")
+            .mayOnlyBeAccessedByLayers(
+                    "auth", "document", "erasure", "attachment", "servicerecord", "jobtemplate", "vehicle")
             .whereLayer("user")
             .mayOnlyBeAccessedByLayers(
-                    "auth", "document", "attachment", "servicerecord", "jobtemplate", "vehicle", "customer")
+                    "auth", "document", "erasure", "attachment", "servicerecord", "jobtemplate", "vehicle", "customer")
             .whereLayer("shop")
             .mayOnlyBeAccessedByLayers(
-                    "auth", "document", "attachment", "servicerecord", "jobtemplate", "vehicle", "customer", "user")
+                    "auth",
+                    "document",
+                    "erasure",
+                    "attachment",
+                    "servicerecord",
+                    "jobtemplate",
+                    "vehicle",
+                    "customer",
+                    "user")
             .whereLayer("mail")
             .mayOnlyBeAccessedByLayers(
                     "auth",
                     "document",
+                    "erasure",
                     "attachment",
                     "servicerecord",
                     "jobtemplate",
@@ -126,6 +140,7 @@ class ArchitectureTest {
             .mayOnlyBeAccessedByLayers(
                     "auth",
                     "document",
+                    "erasure",
                     "attachment",
                     "servicerecord",
                     "jobtemplate",
@@ -137,6 +152,7 @@ class ArchitectureTest {
             .mayOnlyBeAccessedByLayers(
                     "auth",
                     "document",
+                    "erasure",
                     "attachment",
                     "servicerecord",
                     "jobtemplate",
@@ -148,6 +164,7 @@ class ArchitectureTest {
             .mayOnlyBeAccessedByLayers(
                     "auth",
                     "document",
+                    "erasure",
                     "attachment",
                     "servicerecord",
                     "jobtemplate",
@@ -206,13 +223,18 @@ class ArchitectureTest {
             .should()
             .beAssignableTo(TenantOwnedEntity.class);
 
-    /** Hibernate does not add the shop to native SQL. Each of these is alone with a table that belongs to no shop. */
+    /**
+     * Hibernate does not add the shop to native SQL. Each of these is alone with a table that belongs to no shop, and
+     * Erasures calls two functions that name the shop in every condition.
+     */
     @ArchTest
     static final ArchRule nativeSqlStaysWithTheTablesOutsideTheShops = noClasses()
             .that()
             .doNotHaveFullyQualifiedName("com.carservice.auth.LoginThrottle")
             .and()
             .doNotHaveFullyQualifiedName("com.carservice.auth.Registrations")
+            .and()
+            .doNotHaveFullyQualifiedName("com.carservice.erasure.Erasures")
             .and()
             .doNotHaveFullyQualifiedName("com.carservice.mail.EmailQueue")
             .and()

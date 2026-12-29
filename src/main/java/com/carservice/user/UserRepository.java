@@ -1,6 +1,7 @@
 package com.carservice.user;
 
 import jakarta.persistence.LockModeType;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -30,6 +31,12 @@ public interface UserRepository extends Repository<User, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.id = :id and u.deletedAt is null")
     Optional<User> findAndLock(UUID id);
+
+    /** Of the deactivated ones too. */
+    @Query("""
+            select u.email from User u
+            where u.role = com.carservice.tenancy.Role.OWNER and u.deletedAt is null order by u.id""")
+    List<String> findEmailsOfOwners();
 
     @Query("select count(u) > 0 from User u where u.email = :email and u.deletedAt is null")
     boolean existsByEmail(String email);
