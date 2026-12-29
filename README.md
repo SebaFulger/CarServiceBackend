@@ -53,6 +53,13 @@ docker run -d --name carservice-db -p 127.0.0.1:5432:5432 \
   postgres:16-alpine
 ```
 
+Registering, inviting and resetting a password send emails. Mailpit catches them and shows them at
+http://localhost:8025. Without it the API runs too, and emails wait for up to a day:
+
+```bash
+docker run -d --name carservice-mail -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit:v1.35.1
+```
+
 Then start the API:
 
 ```bash
@@ -83,6 +90,9 @@ Without the `local` profile, these have no default and come from the environment
 | `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | The database, such as `jdbc:postgresql://db:5432/carservice` |
 | `APP_JWT_KEYS_0_ID` | A name for the key that signs access tokens. It must never have been used before: take the day, such as `2026-12-29` |
 | `APP_JWT_KEYS_0_SECRET` | At least 256 random bits in Base64: `openssl rand -base64 32` |
+| `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | The mail server. It has to offer STARTTLS, usually on port 587 |
+| `APP_MAIL_FROM` | The sender, such as `CarService <no-reply@example.ro>` |
+| `APP_SITE_URL` | The address of the web app, such as `https://example.ro`, without a slash at the end. Every link in an email starts with it |
 
 To replace the key, move the old one to `APP_JWT_KEYS_1_ID` and `APP_JWT_KEYS_1_SECRET`, and put the new one in its
 place, under a new name. If both have the same name, the API does not start. The first key signs and all of them verify,
@@ -103,10 +113,16 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.login-throttle.lock-duration` | `15m` | How long the lock lasts |
 | `app.breached-passwords.enabled` | `true` | Refuses passwords from known leaks. Sends five characters of a hash to `app.breached-passwords.url` |
 | `app.breached-passwords.timeout` | `2s` | After this, the password is accepted without the check |
+| `app.mail.secure` | `true` | Asks the mail server for TLS and signs in. Only for one that catches everything, such as Mailpit, can it be `false`. Off in `local` |
+| `app.mail.per-hour-and-address` | `3` | Emails to one address. The rest is dropped without a word |
+| `app.mail.send-cron` | `*/2 * * * * *` | When waiting emails are sent, ten at a time. One that fails is tried again after 5 minutes, then after twice as long each time, for a day |
+| `app.mail.cleanup-cron` | `0 10 * * * *` | When emails sent more than a day ago are deleted from the queue |
+| `app.invitations.per-day` | `20` | Per shop |
 | `app.request.max-body-size` | `64KB` | Larger requests are refused |
-| `app.rate-limits.registrations-per-hour` | `10` | Per IP address |
+| `app.rate-limits.account-requests-per-hour` | `10` | Registrations and password resets together, per IP address |
 | `app.rate-limits.sign-ins-per-minute` | `20` | Per IP address |
 | `app.rate-limits.refreshes-per-minute` | `60` | Per IP address |
+| `app.rate-limits.links-per-minute` | `60` | Everything behind a link from an email, per IP address |
 | `app.rate-limits.other-per-minute` | `600` | Per signed-in user, or per IP address when nobody is signed in |
 | `sentry.dsn` | none, so off | The address of a Sentry project. Each error with an exception is reported there: its type, the lines of code and the request's id, without any message |
 | `sentry.environment`, `sentry.release` | none | Go with each report. Without the first, Sentry files it under `production` |
@@ -121,6 +137,14 @@ behind the proxy would share one limit.
 
 **Never set it without such a proxy.** The header is believed from any private address, and connections through Docker
 have one. Anyone could then send a new address with each request, and no limit would stop them.
+
+## Emails
+
+A request only writes down what was asked. A job finds out what it means, makes the link and sends the email. So no
+answer tells whether an address has an account, and an email survives a mail server that is down (ADR 0012).
+
+The texts are in `src/main/resources/emails`, one file for each email and language. The first line is the subject. A link
+has its token after `#`, and exists only in the email: the database keeps a hash.
 
 ## Health and metrics
 
