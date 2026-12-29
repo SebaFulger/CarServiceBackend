@@ -1,0 +1,270 @@
+# Runbook
+
+How to run CarService on a server: set it up, deploy, go back, restore, and find out what is wrong. To run it on your
+own machine, see `README.md`.
+
+A release is a pair of images with one tag, such as `r42-1`: the API, and nginx with the web app. GitHub builds both,
+tests them together and publishes them. A server is one machine with Docker. Everything about it is in `/opt/carservice`:
+
+| Path | What it is |
+|---|---|
+| `.env`, `api.env` | Settings and secrets |
+| `releases/<tag>/` | The files of each release: `compose.yaml`, `deploy.sh`, monitoring, and `deploy.log` of its last deploy |
+| `backups/` | The database before each of the last five deploys |
+| `releases.log` | What was deployed when, and whether it worked |
+| `db/` | A script that PostgreSQL runs once, on an empty database |
+
+**Tried on a test server on 2026-12-29:** deploying, going back, backups, restoring, replacing the signing key and the
+database passwords, renewing certificates. **Not tried yet,** because it needs accounts, a real server or an approval:
+everything on GitHub, `docker login`, Let's Encrypt itself, and Prometheus with Grafana.
+
+## What the owner has to create
+
+Nothing of this can be in the repository. The steps are in the two sections after this one.
+
+| What | Where it goes |
+|---|---|
+| A server with an x86-64 processor for staging, and one for production | |
+| A domain for each, with an A record and **no AAAA record** | `SITE_DOMAIN` in `.env` on the server |
+| Two deploy keys, so that each repository can read the other one | `WEB_REPO_KEY` in the API's repository, `API_REPO_KEY` in the web repository, each under Actions **and** under Dependabot |
+| An SSH key for each server | Secrets `STAGING_SSH_KEY`, `PRODUCTION_SSH_KEY` in the API's repository |
+| The addresses and host keys of the servers | Variables `STAGING_HOST`, `STAGING_KNOWN_HOSTS`, `PRODUCTION_HOST`, `PRODUCTION_KNOWN_HOSTS` in the API's repository |
+| A personal access token (classic) with only `read:packages` | `docker login` on each server |
+| Passwords and a signing key | `.env` and `api.env` on each server |
+| If wanted, two Sentry projects | `API_SENTRY_DSN`, `WEB_SENTRY_DSN` in `.env` |
+
+Without `STAGING_HOST`, a release is published and a notice says that it was not deployed.
+
+## Once: GitHub
+
+Each repository needs a key that opens the other one, and only for reading:
+
+```bash
+ssh-keygen -t ed25519 -N '' -C 'CarService CI, reads the web repository' -f web_repo_key
+ssh-keygen -t ed25519 -N '' -C 'CarService CI, reads the API repository' -f api_repo_key
+```
+
+| Public half: Settings, Deploy keys, without write access | Private half: Settings, Secrets and variables |
+|---|---|
+| `web_repo_key.pub` in the web repository | `WEB_REPO_KEY` in the API's repository |
+| `api_repo_key.pub` in the API's repository | `API_REPO_KEY` in the web repository |
+
+A pull request from Dependabot sees only the secrets under Dependabot. Without the key its checks fail in the first
+step. Delete the four files afterwards.
+
+## Once: a server
+
+You need a machine with an **x86-64** processor, 4 GB of memory and 40 GB of disk, with Ubuntu or Debian and
+[Docker from its own packages](https://docs.docker.com/engine/install/). The images are built for x86-64 only and do not
+run on ARM.
+
+1. Point the domain to the server with an A record. **No AAAA record:** over IPv6 Docker hides the address of the
+   client, and everyone would share one limit.
+2. Open the ports 22, 80 and 443 in the firewall of the provider. Docker goes around a firewall on the machine itself.
+3. Make the user and the folder. Whoever is in the group `docker` controls the whole machine.
+
+   ```bash
+   sudo useradd --create-home --shell /bin/bash --groups docker deploy
+   sudo install -d -o deploy -g deploy -m 750 /opt/carservice
+   ```
+
+4. Make a key for the deploys, put its public half in `/home/deploy/.ssh/authorized_keys` and its private half in
+   `STAGING_SSH_KEY`, or `PRODUCTION_SSH_KEY`. `STAGING_HOST` is `deploy@` and the address of the server.
+
+   ```bash
+   ssh-keygen -t ed25519 -N '' -C 'CarService CI, deploys' -f deploy_key
+   ```
+
+5. Put the line that this prints in `STAGING_KNOWN_HOSTS`. Compare its fingerprint with the one the server shows on the
+   console of the provider, so that nobody can stand in between.
+
+   ```bash
+   ssh-keyscan -t ed25519 <server> | tee known_hosts
+   ssh-keygen -lf known_hosts                             # here
+   ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub       # on the server
+   ```
+
+6. As `deploy`, sign in to the registry (not tried yet). The password is a personal access token (classic) with only
+   `read:packages`, from an account that can see the repository.
+
+   ```bash
+   docker login ghcr.io
+   ```
+
+7. Copy `deploy/.env.example` to `/opt/carservice/.env` and `deploy/api.env.example` to `/opt/carservice/api.env`. Fill
+   them in, and keep them to yourself. Keep a copy of both in a password manager: they are in no backup.
+
+   ```bash
+   chmod 600 /opt/carservice/.env /opt/carservice/api.env
+   ```
+
+8. Deploy. For a first try, use the test address of Let's Encrypt that `.env.example` names, so that a mistake does not
+   use up the limits of the real one.
+
+## Deploy
+
+**Staging** gets every release by itself: after a merge to `main`, and after "Run workflow" of CI on `main`. Press that
+after a merge in the web repository, because it does not start a release. The weekly run only tests and scans.
+
+**Production:** in the API's repository open Actions, Production, Run workflow, and type the tag twice. The tag is on the
+summary page of the CI run.
+
+**By hand,** on the server, if its files are already in `releases/`:
+
+```bash
+/opt/carservice/releases/r42-1/deploy.sh r42-1
+```
+
+If they are not there, from a clone of the API's repository:
+
+```bash
+git switch --detach "$(ci/release-revision.sh ghcr.io/<owner> r42-1)"
+export SSH_TARGET=deploy@<server> SSH_KEY="$(cat deploy_key)" SSH_KNOWN_HOSTS="$(cat known_hosts)"
+ci/deploy-over-ssh.sh r42-1
+```
+
+A deploy downloads the images, saves the database, replaces the API and then nginx, and asks the site for a page and for
+an answer of the API. While the API starts again, requests get a 502: 8 seconds in the test. PostgreSQL keeps running,
+unless the release brings a newer one. If the download fails, nothing has changed. After any other failure it stops,
+shows the last lines of the logs and prints the command that goes back. Running it again is always safe.
+
+## Go back to an earlier release
+
+Run Production with the older tag, or on the server:
+
+```bash
+cat /opt/carservice/releases.log
+/opt/carservice/releases/r41-1/deploy.sh r41-1
+```
+
+**This also works after a migration.** Migrations only add, and what is no longer used goes one release later. So the
+release before runs on the newer database, and nothing has to be undone there.
+
+**Going back further than one release, or after a migration that damaged data,** may need the backup from before the
+deploy. Restoring it loses everything that was entered since. Ask the owner first.
+
+## Back up and restore
+
+Every deploy saves the database first and keeps the last five files. They are on the same server, so copy one elsewhere
+from time to time, and always before a restore or a risky change.
+
+To save it now, in a folder that only `deploy` can read:
+
+```bash
+cd /opt/carservice
+docker exec carservice-db-1 pg_dump -U postgres -Fc carservice > backups/by-hand.dump
+```
+
+To restore, in the same folder, stop the API, replace the database and start the API again:
+
+```bash
+docker stop carservice-api-1
+docker exec -i carservice-db-1 pg_restore -U postgres -d postgres \
+  --clean --if-exists --create --exit-on-error < backups/<file>.dump
+docker start carservice-api-1
+```
+
+To go back to an older release at the same time, run its `deploy.sh` instead of the last line. If the database is gone
+altogether, or on a new server, deploy first, which makes an empty one, and then restore the same way.
+
+## Replace a secret
+
+Change the file, then deploy the release that is running once more. Only what uses the value starts again.
+
+| Secret | Before the deploy |
+|---|---|
+| Signing key | Move `APP_JWT_KEYS_0_ID` and `_SECRET` in `api.env` to `APP_JWT_KEYS_1_`, and put a new pair in their place. Nobody is signed out. After 15 minutes remove the old pair and deploy again. **If the key has leaked,** remove it at once: the web app asks for a new token by itself |
+| `DB_PASSWORD` | Tell PostgreSQL first: `docker exec -it carservice-db-1 psql -U postgres -c '\password carservice'`. Deploy right after, because the API cannot open new connections until then. PostgreSQL starts again too |
+| `POSTGRES_PASSWORD` | The same with `\password postgres` |
+| `GRAFANA_PASSWORD` | Nothing (not tried yet) |
+| Deploy keys, SSH keys | Make the new one as above, replace the secret, then remove the old public half |
+
+## Certificates
+
+nginx gets the certificate for `SITE_DOMAIN` from Let's Encrypt when it starts and renews it by itself. It needs port 80
+from outside. To see which one is in use:
+
+```bash
+openssl s_client -connect <domain>:443 -servername <domain> </dev/null 2>/dev/null | openssl x509 -noout -issuer -dates
+```
+
+If there is none, look at what nginx says about it:
+
+```bash
+docker logs carservice-web-1 2>&1 | grep -i acme
+```
+
+After trying the test address of Let's Encrypt, remove its certificate along with the setting:
+
+```bash
+docker rm --force carservice-web-1
+docker volume rm carservice_certificates
+/opt/carservice/releases/<tag>/deploy.sh <tag>
+```
+
+## When it is down or slow
+
+Start with these three:
+
+```bash
+docker ps --all --format 'table {{.Names}}\t{{.Status}}'
+docker logs --tail 50 carservice-api-1
+df -h /
+```
+
+| What people see | Where to look |
+|---|---|
+| Nothing at all, or a certificate warning | `carservice-web-1`, the DNS record, the firewall, the certificate |
+| 502 or 504 within 5 seconds | The API is starting or has stopped: its status and log |
+| 504 after 30 seconds | The API runs but does not answer: its log, then the database |
+| 429 | One address sent too much. Many people behind one address share its limits. The log of nginx has the status |
+| 500 | The log of the API has the cause, under the id of the request. All requests, after 5 seconds: the database is gone |
+| Everything is slow | Grafana: which route, whether requests wait for a database connection, whether the memory is full |
+
+To see what the database is doing:
+
+```bash
+docker exec carservice-db-1 psql -U postgres carservice \
+  -c "SELECT pid, now() - query_start AS running, state, wait_event_type, left(query, 80) AS query
+      FROM pg_stat_activity WHERE datname = 'carservice' AND state <> 'idle' ORDER BY running DESC"
+```
+
+**Grafana** (not tried yet) is not on the internet. Open a tunnel, then http://localhost:8430 with the user `admin`:
+
+```bash
+ssh -N -L 8430:127.0.0.1:8430 deploy@<server>
+```
+
+Nobody is alerted. Someone has to look.
+
+## Find a request
+
+Every answer of the API has an id in the header `X-Request-Id`, and errors have it in `requestId` as well:
+
+```bash
+docker logs carservice-api-1 2>&1 | grep <id>
+docker logs carservice-web-1 2>&1 | grep <id>
+```
+
+nginx logs every request, the API only what went wrong. If `upstreamStatus` is empty in the line of nginx, the request
+never reached the API. Failed requests of the last hour:
+
+```bash
+docker logs --since 1h carservice-web-1 2>/dev/null | grep '"status":5'
+```
+
+## How long logs stay
+
+Each container keeps five files of 10 MB, then the oldest goes. **A deploy removes the logs of the containers it
+replaces,** so save what you still need: `docker logs carservice-api-1 > api.log 2>&1`. Metrics stay for 15 days.
+
+Each line is one JSON object, except a few from nginx when it starts. Logs have no names, plates, emails or full
+addresses. A backup has all of them: treat it like the database.
+
+## Keep it current
+
+Dependabot opens grouped pull requests every week, for libraries, base images, services and actions. Merge the ones for
+nginx promptly. The weekly run fails when something we ship has a known serious vulnerability. If there is no fix yet,
+`.trivyignore.yaml` can accept it for up to 90 days, with a reason.
+
+The server itself needs its own updates: `sudo apt update && sudo apt upgrade`.

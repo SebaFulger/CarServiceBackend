@@ -5,6 +5,37 @@ work done on them, and never sees another shop's data.
 
 Spring Boot 4 on Java 21, with PostgreSQL 16. The contract with the web and mobile clients is `openapi.yaml`.
 
+## Run the whole stack
+
+You need Docker and both repositories, side by side under exactly these names:
+
+```bash
+git clone <address of this repository> "CarService l"
+git clone <address of the web app's repository> "car-service-frontend l"
+cd "CarService l"
+docker compose up --build
+```
+
+There is nothing to configure. The first start takes a few minutes. Then open http://localhost:8480 and sign in as
+`owner@nord.test` with the password `cheie-dinamometrica`. The other demo accounts are listed below.
+
+| Address | What it is |
+|---|---|
+| http://localhost:8480 | The web app, with the API under `/api/v1` |
+| http://localhost:8425 | Mailpit, which catches every email |
+| http://localhost:8470 | Object storage that speaks S3 |
+
+Prometheus and Grafana start with `docker compose --profile monitoring up` (not tried yet). Grafana is then at
+http://localhost:8430, with the user `admin` and the password `carservice`.
+
+If a port is taken, copy `.env.example` to `.env` and change it there. `docker compose down --volumes` deletes the data,
+and the next start is a clean one.
+
+On macOS, Docker's app has to be allowed to read the folder when the system asks, otherwise the start hangs.
+
+`deploy/` is what a server gets with each release, and `ci/` is what the workflows run. `ci/check.sh` starts a second
+stack from nothing, tests it and removes it. Servers are in `docs/runbook.md`.
+
 ## Run it locally
 
 You need Java 21 and an empty PostgreSQL 16 database. On a server of your own:
