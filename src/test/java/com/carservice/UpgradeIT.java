@@ -1,6 +1,7 @@
 package com.carservice;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.carservice.support.SharedPostgres;
 import java.util.List;
@@ -160,6 +161,15 @@ class UpgradeIT {
         correctInTheReleaseBefore("Ambreiaj, volantă", "Gratuit", "0");
         assertThat(linesOf("PRICED", "2026-02-01")).isEmpty();
         assertThat(totalsThatAreNoSum()).isEmpty();
+    }
+
+    /** The release before knows two states of a shop, and lets in only whoever is in an active one. */
+    @Test
+    void closesAShopInAWayThatTheReleaseBeforeUnderstands() {
+        assertThatThrownBy(() -> database.sql("UPDATE shops SET closed_at = now() WHERE id = ?")
+                        .param(OTHER_SHOP)
+                        .update())
+                .hasMessageContaining("ck_shops_closed");
     }
 
     @Test

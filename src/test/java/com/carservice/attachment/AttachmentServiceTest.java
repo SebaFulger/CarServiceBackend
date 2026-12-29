@@ -23,6 +23,7 @@ import com.carservice.servicerecord.ServiceRecordDeleted;
 import com.carservice.servicerecord.ServiceRecordRepository;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
+import com.carservice.storage.DiscardedFile;
 import com.carservice.storage.FileStorage;
 import com.carservice.storage.StoredFile;
 import com.carservice.tenancy.Role;
@@ -55,6 +56,7 @@ class AttachmentServiceTest {
     private static final SignedInUser OWNER = signedIn(Role.OWNER);
     private static final SignedInUser MECHANIC = signedIn(Role.MECHANIC);
     private static final StoredFile STORED = new StoredFile(FILE, SHOP + "/" + FILE, NOW);
+    private static final DiscardedFile DISCARDED = new DiscardedFile(SHOP + "/" + FILE, SHOP, CAR, 10);
     private static final int LIMIT = 1000;
 
     private final AttachmentRepository attachments = mock();
@@ -156,8 +158,11 @@ class AttachmentServiceTest {
 
         service.delete(OWNER, FILE);
 
-        verify(attachments).deleteAll(List.of(file));
-        verify(files).deleteLater(List.of(SHOP + "/" + FILE));
+        var order = inOrder(vehicles, attachments);
+        order.verify(vehicles).findAndLock(CAR);
+        order.verify(attachments).findAndLock(FILE);
+        order.verify(attachments).deleteAll(List.of(file));
+        verify(files).deleteLater(List.of(DISCARDED));
         verify(auditLog)
                 .recordChange(
                         OWNER.userId(), AuditAction.DELETED, AuditSubject.ATTACHMENT, FILE, details(WORK, 10), null);
@@ -170,7 +175,7 @@ class AttachmentServiceTest {
         when(attachments.findAndLockAllOfRecord(WORK)).thenReturn(List.of(file));
 
         service.deleteAllOf(new VehicleDeleted(CAR));
-        verify(files).deleteLater(List.of(SHOP + "/" + FILE));
+        verify(files).deleteLater(List.of(DISCARDED));
         service.deleteAllOf(new ServiceRecordDeleted(WORK));
 
         verify(attachments, times(2)).deleteAll(List.of(file));
@@ -203,6 +208,7 @@ class AttachmentServiceTest {
     }
 
     private void store(Attachment attachment) {
+        when(attachments.findVehicleId(FILE)).thenReturn(Optional.of(CAR));
         when(attachments.findAndLock(FILE)).thenReturn(Optional.of(attachment));
     }
 

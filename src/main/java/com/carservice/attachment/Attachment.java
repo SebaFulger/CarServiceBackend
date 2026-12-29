@@ -1,5 +1,6 @@
 package com.carservice.attachment;
 
+import com.carservice.storage.DiscardedFile;
 import com.carservice.storage.FileStorage;
 import com.carservice.tenancy.TenantOwnedEntity;
 import jakarta.persistence.Entity;
@@ -51,7 +52,7 @@ class Attachment extends TenantOwnedEntity {
         return uploadedBy;
     }
 
-    String key() {
-        return FileStorage.keyOf(getShopId(), getId());
+    DiscardedFile discarded() {
+        return new DiscardedFile(FileStorage.keyOf(getShopId(), getId()), getShopId(), vehicleId, sizeBytes);
     }
 }

@@ -153,6 +153,7 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.storage.address-lifetime` | `5m` | How long the address of a file works |
 | `app.storage.unsaved-after` | `1h` | When a file is deleted whose upload broke off after it was stored |
 | `app.storage.deleted-after` | `30d` | How long a deleted file stays in the storage. As long as the oldest backup, so that a restored database finds it |
+| `app.storage.waiting-per-shop` | `10GB` | How much of a shop's deleted files may wait for that. Beyond it nobody there can upload, a logo neither |
 | `app.storage.cleanup-cron` | `40 * * * * *` | When files are deleted from the storage, a hundred at a time. One that fails is tried again after ten minutes |
 | `app.rate-limits.account-requests-per-hour` | `10` | Registrations and password resets together, per IP address |
 | `app.rate-limits.sign-ins-per-minute` | `20` | Per IP address |

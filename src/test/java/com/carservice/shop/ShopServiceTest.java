@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import com.carservice.common.Language;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
+import com.carservice.storage.DiscardedFile;
 import com.carservice.storage.FileStorage;
 import com.carservice.storage.StoredFile;
 import com.carservice.tenancy.Role;
@@ -25,11 +26,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.util.unit.DataSize;
 
 class ShopServiceTest {
 
     private static final SignedInUser ME =
             new SignedInUser(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), Role.OWNER);
+
+    private static final LogoProperties LOGOS = new LogoProperties(DataSize.ofMegabytes(1), 2000);
 
     private final ShopRepository shops = mock();
     private final Shop shop = new Shop(ME.shopId(), "Atelier Nord", Language.RO);
@@ -43,7 +47,7 @@ class ShopServiceTest {
     @Test
     void asksWhoeverHasAmountsBeforeTheCurrencyChanges() {
         List<Object> events = new ArrayList<>();
-        ShopService service = new ShopService(shops, mock(), mock(), events::add);
+        ShopService service = new ShopService(shops, mock(), LOGOS, mock(), events::add);
 
         service.update(ME, change(Currency.RON, 3));
         assertThat(events).isEmpty();
@@ -59,7 +63,8 @@ class ShopServiceTest {
         };
 
         assertThatExceptionOfType(ApiException.class)
-                .isThrownBy(() -> new ShopService(shops, mock(), mock(), refusing).update(ME, change(Currency.EUR, 3)));
+                .isThrownBy(() ->
+                        new ShopService(shops, mock(), LOGOS, mock(), refusing).update(ME, change(Currency.EUR, 3)));
 
         assertThat(shop.getName()).isEqualTo("Atelier Nord");
         verify(shops, never()).saveAndFlush(any());
@@ -68,14 +73,16 @@ class ShopServiceTest {
     @Test
     void refusesAnUpdateBasedOnAnOldVersion() {
         assertThatExceptionOfType(ApiException.class)
-                .isThrownBy(() -> new ShopService(shops, mock(), mock(), mock()).update(ME, change(Currency.EUR, 2)))
+                .isThrownBy(
+                        () -> new ShopService(shops, mock(), LOGOS, mock(), mock()).update(ME, change(Currency.EUR, 2)))
                 .extracting(ApiException::code)
                 .isEqualTo(ErrorCode.STALE_VERSION);
     }
 
     @Test
     void storesThePriceOfAnHourWithTwoDecimals() {
-        ShopResponse updated = new ShopService(shops, mock(), mock(), mock()).update(ME, change(Currency.RON, 3));
+        ShopResponse updated =
+                new ShopService(shops, mock(), LOGOS, mock(), mock()).update(ME, change(Currency.RON, 3));
 
         assertThat(updated.labourRate()).isEqualTo(new BigDecimal("180.00"));
     }
@@ -84,7 +91,7 @@ class ShopServiceTest {
     void keepsTheNewLogoAndDeletesTheOneFromBefore() {
         FileStorage files = mock();
         when(files.addressOf("shop/new")).thenReturn(Optional.of("https://files.example/new"));
-        var service = new ShopService(shops, files, mock(), mock());
+        var service = new ShopService(shops, files, LOGOS, mock(), mock());
         var first = new StoredFile(UUID.randomUUID(), "shop/old", Instant.EPOCH);
         var second = new StoredFile(UUID.randomUUID(), "shop/new", Instant.EPOCH);
 
@@ -94,9 +101,9 @@ class ShopServiceTest {
         assertThat(service.changeLogo(ME, second).logoUrl()).isEqualTo("https://files.example/new");
 
         verify(files).keep(second);
-        verify(files).deleteLater(List.of("shop/old"));
+        verify(files).deleteLater(List.of(new DiscardedFile("shop/old", ME.shopId(), null, 1024 * 1024)));
         assertThat(service.changeLogo(ME, null).logoUrl()).isNull();
-        verify(files).deleteLater(List.of("shop/new"));
+        verify(files).deleteLater(List.of(new DiscardedFile("shop/new", ME.shopId(), null, 1024 * 1024)));
     }
 
     private static UpdateShopRequest change(Currency currency, int version) {

@@ -4,10 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -54,7 +54,8 @@ class FileStorageTest {
         assertThat(stored.deletedAt()).isEqualTo(DUE);
         var order = inOrder(scanner, deletions, objects);
         order.verify(scanner).requireClean(photo);
-        order.verify(deletions).schedule(List.of(stored.key()), Duration.ofHours(1));
+        order.verify(deletions)
+                .schedule(List.of(new DiscardedFile(stored.key(), SHOP, null, photo.size())), Duration.ofHours(1));
         order.verify(objects).put(stored.key(), photo, FileType.JPEG);
     }
 
@@ -64,7 +65,22 @@ class FileStorageTest {
 
         assertRefused(ErrorCode.FILE_NOT_ACCEPTED, () -> storage(SETTINGS).store(SHOP, photo, FileType.JPEG));
 
-        verifyNoInteractions(objects, deletions);
+        verifyNoInteractions(objects);
+        verify(deletions, never()).schedule(any(), any());
+    }
+
+    /** What is deleted stays for a month, so somebody who uploads and deletes in a loop has to be stopped. */
+    @Test
+    void takesNothingMoreWhileTooMuchOfTheShopWaits() {
+        long limit = SETTINGS.waitingPerShop().toBytes();
+        when(deletions.sumWaiting(SHOP)).thenReturn(limit - photo.size() + 1);
+
+        assertRefused(ErrorCode.STORAGE_FULL, () -> storage(SETTINGS).store(SHOP, photo, FileType.JPEG));
+        verify(scanner, never()).requireClean(any());
+        verifyNoInteractions(objects);
+
+        when(deletions.sumWaiting(SHOP)).thenReturn(limit - photo.size());
+        storage(SETTINGS).store(SHOP, photo, FileType.JPEG);
     }
 
     /** The deletion stays planned, because the storage may have it after all. */
@@ -100,9 +116,11 @@ class FileStorageTest {
 
     @Test
     void keepsADeletedFileAsLongAsABackup() {
-        storage(SETTINGS).deleteLater(List.of("shop/file"));
+        var file = new DiscardedFile("shop/file", SHOP, UUID.randomUUID(), 10);
 
-        verify(deletions).schedule(eq(List.of("shop/file")), eq(Duration.ofDays(30)));
+        storage(SETTINGS).deleteLater(List.of(file));
+
+        verify(deletions).schedule(List.of(file), Duration.ofDays(30));
     }
 
     @Test

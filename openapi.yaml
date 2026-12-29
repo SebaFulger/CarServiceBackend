@@ -1166,7 +1166,8 @@ paths:
 
         - 400 `FILE_NOT_ACCEPTED`: not a real JPEG, PNG or PDF, or the scan found something.
         - 404 `VEHICLE_NOT_FOUND`, or `SERVICE_RECORD_NOT_FOUND` also if the job belongs to another vehicle.
-        - 409 `STORAGE_FULL`: the shop has used its 5 GB.
+        - 409 `STORAGE_FULL`: the shop has used its 5 GB, or more than 10 GB of its deleted files still wait for their 30
+          days.
         - 503 `UPLOADS_UNAVAILABLE`: the storage or the scanner does not answer, or is not configured.
 
         Renew the access token first if it has less than a minute left. nginx refuses an expired one while the file is
@@ -1227,6 +1228,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Shop" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "503": { $ref: "#/components/responses/Unavailable" }
         default: { $ref: "#/components/responses/Error" }
 

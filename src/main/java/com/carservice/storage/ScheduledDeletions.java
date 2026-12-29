@@ -6,11 +6,16 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/** The objects that have to go, and when. Belongs to no shop, because the shop may be gone by then. */
+/**
+ * The objects that have to go, and when. Belongs to no shop, because the shop may be gone by then. An erasure makes what
+ * waits due at once, inside the database.
+ */
 @Component
 class ScheduledDeletions {
 
@@ -30,15 +35,35 @@ class ScheduledDeletions {
      * @return when they are due, which {@link #cancel} asks for
      */
     @Transactional
-    public Instant schedule(Collection<String> keys, Duration after) {
+    public Instant schedule(Collection<DiscardedFile> files, Duration after) {
         Instant due = clock.instant().plus(after);
         jdbc.sql("""
-                        INSERT INTO stored_object_deletions (object_key, due_at)
-                        SELECT unnest(CAST(:keys AS varchar[])), :due ON CONFLICT (object_key) DO NOTHING""")
-                .param("keys", keys.toArray(String[]::new))
+                        INSERT INTO stored_object_deletions (object_key, due_at, shop_id, vehicle_id, size_bytes)
+                        SELECT object_key, :due, shop_id, vehicle_id, size_bytes
+                          FROM unnest(CAST(:keys AS varchar[]), CAST(:shops AS uuid[]), CAST(:vehicles AS uuid[]),
+                                      CAST(:sizes AS integer[])) AS file (object_key, shop_id, vehicle_id, size_bytes)
+                        ON CONFLICT (object_key) DO NOTHING""")
+                .param("keys", files.stream().map(DiscardedFile::key).toArray(String[]::new))
+                .param(
+                        "shops",
+                        files.stream().map(file -> file.shopId().toString()).toArray(String[]::new))
+                .param(
+                        "vehicles",
+                        files.stream()
+                                .map(file -> Objects.toString(file.vehicleId(), null))
+                                .toArray(String[]::new))
+                .param("sizes", files.stream().map(DiscardedFile::sizeBytes).toArray(Integer[]::new))
                 .param("due", SqlTime.utc(due))
                 .update();
         return due;
+    }
+
+    /** How much of a shop is still there although it is deleted, in bytes. */
+    long sumWaiting(UUID shopId) {
+        return jdbc.sql("SELECT coalesce(sum(size_bytes), 0) FROM stored_object_deletions WHERE shop_id = :shopId")
+                .param("shopId", shopId)
+                .query(Long.class)
+                .single();
     }
 
     /**

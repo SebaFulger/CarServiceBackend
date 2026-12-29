@@ -10,6 +10,7 @@ import com.carservice.support.TestFiles;
 import java.time.Duration;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
+import org.springframework.util.unit.DataSize;
 
 /** What needs no storage. AttachmentIT and DeletionJobIT have the rest. */
 class ObjectStoreTest {
@@ -54,7 +55,8 @@ class ObjectStoreTest {
                 Duration.ofSeconds(1),
                 Duration.ofMinutes(5),
                 Duration.ofHours(1),
-                Duration.ofDays(30));
+                Duration.ofDays(30),
+                DataSize.ofGigabytes(10));
     }
 
     private static ObjectStore storeAt(String endpoint, String publicEndpoint) {

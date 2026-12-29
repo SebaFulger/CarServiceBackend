@@ -56,15 +56,17 @@ public class FileStorage {
      * Scans a file and then stores it. Its deletion is scheduled first, so nothing is left behind wherever this breaks
      * off. Never inside a transaction, which would hold a connection and its locks while others answer.
      *
-     * @throws ApiException with FILE_NOT_ACCEPTED or UPLOADS_UNAVAILABLE
+     * @throws ApiException with STORAGE_FULL, FILE_NOT_ACCEPTED or UPLOADS_UNAVAILABLE
      */
     @Transactional(propagation = Propagation.NEVER)
     public StoredFile store(UUID shopId, SentFile file, FileType type) {
         requireOpen();
+        requireRoomForDeletedOnes(shopId, file.size());
         scanner.requireClean(file);
         UUID id = Ids.next();
         String key = keyOf(shopId, id);
-        Instant deletedAt = deletions.schedule(List.of(key), settings.unsavedAfter());
+        Instant deletedAt =
+                deletions.schedule(List.of(new DiscardedFile(key, shopId, null, file.size())), settings.unsavedAfter());
         try {
             objects.put(key, file, type);
         } catch (Exception e) {
@@ -72,6 +74,13 @@ public class FileStorage {
             throw new ApiException(ErrorCode.UPLOADS_UNAVAILABLE);
         }
         return new StoredFile(id, key, deletedAt);
+    }
+
+    /** Deleted files stay for a month, so whoever uploads and deletes in a loop would fill the storage. */
+    private void requireRoomForDeletedOnes(UUID shopId, int sizeBytes) {
+        if (deletions.sumWaiting(shopId) + sizeBytes > settings.waitingPerShop().toBytes()) {
+            throw new ApiException(ErrorCode.STORAGE_FULL);
+        }
     }
 
     /**
@@ -88,8 +97,8 @@ public class FileStorage {
 
     /** Part of the transaction that deletes the rows. The files stay as long as a backup may still name them. */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void deleteLater(Collection<String> keys) {
-        deletions.schedule(keys, settings.deletedAfter());
+    public void deleteLater(Collection<DiscardedFile> files) {
+        deletions.schedule(files, settings.deletedAfter());
     }
 
     /**

@@ -8,6 +8,7 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.util.StringUtils;
+import org.springframework.util.unit.DataSize;
 import org.springframework.validation.annotation.Validated;
 
 /**
@@ -19,6 +20,7 @@ import org.springframework.validation.annotation.Validated;
  * @param addressLifetime how long whoever has the address of a file can open it
  * @param unsavedAfter when a stored file that nothing has saved is deleted
  * @param deletedAfter how long a deleted file stays, for a backup that still names it
+ * @param waitingPerShop how much may wait for that in one shop. Beyond it nobody there can upload
  */
 @Validated
 @ConfigurationProperties("app.storage")
@@ -32,7 +34,8 @@ record StorageProperties(
         @NotNull Duration timeout,
         @NotNull Duration addressLifetime,
         @NotNull Duration unsavedAfter,
-        @NotNull Duration deletedAfter) {
+        @NotNull Duration deletedAfter,
+        @NotNull DataSize waitingPerShop) {
 
     boolean isConfigured() {
         return StringUtils.hasText(endpoint);

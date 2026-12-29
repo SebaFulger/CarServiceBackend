@@ -97,7 +97,7 @@ class DeletionJobIT {
     void deletesADeletedFileAfterThirtyDays() {
         StoredFile file = store();
         transaction().executeWithoutResult(status -> files.keep(file));
-        transaction().executeWithoutResult(status -> files.deleteLater(List.of(file.key())));
+        transaction().executeWithoutResult(status -> files.deleteLater(List.of(discarded(file.key()))));
 
         clock.advance(Duration.ofDays(30).minusSeconds(5));
         job.deleteDue();
@@ -143,7 +143,7 @@ class DeletionJobIT {
         for (int i = 0; i < 300; i++) {
             scheduled.add(shop + "/" + i);
         }
-        deletions.schedule(scheduled, Duration.ofSeconds(-1));
+        deletions.schedule(scheduled.stream().map(this::discarded).toList(), Duration.ofSeconds(-1));
         var ready = new CountDownLatch(4);
         List<String> taken = new ArrayList<>();
 
@@ -198,7 +198,8 @@ class DeletionJobIT {
                 settings.timeout(),
                 Duration.ofSeconds(2),
                 AN_HOUR,
-                AN_HOUR);
+                AN_HOUR,
+                settings.waitingPerShop());
         String address = new ObjectStore(brief).addressOf(key);
 
         assertThat(Download.from(address).status()).isEqualTo(200);
@@ -211,6 +212,10 @@ class DeletionJobIT {
                 .param(file.key())
                 .query(Boolean.class)
                 .single();
+    }
+
+    private DiscardedFile discarded(String key) {
+        return new DiscardedFile(key, shop, null, 1);
     }
 
     private StoredFile store() {

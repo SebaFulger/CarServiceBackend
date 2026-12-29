@@ -16,6 +16,9 @@ interface AttachmentRepository extends Repository<Attachment, UUID> {
 
     Attachment saveAndFlush(Attachment attachment);
 
+    @Query("select a.vehicleId from Attachment a where a.id = :id")
+    Optional<UUID> findVehicleId(UUID id);
+
     /** So that a second deletion waits and then finds nothing. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from Attachment a where a.id = :id")

@@ -23,7 +23,7 @@ public final class ShopRows {
     }
 
     private List<String> rows(String table, String shopColumn, UUID shop) {
-        return jdbc.sql("SELECT '%1$s ' || to_jsonb(t)::text FROM %1$s t WHERE %2$s = ? ORDER BY id"
+        return jdbc.sql("SELECT '%1$s ' || to_jsonb(t)::text FROM %1$s t WHERE %2$s = ? ORDER BY 1"
                         .formatted(table, shopColumn))
                 .param(shop)
                 .query(String.class)

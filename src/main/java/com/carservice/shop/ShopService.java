@@ -3,6 +3,7 @@ package com.carservice.shop;
 import com.carservice.audit.AuditAction;
 import com.carservice.audit.AuditLog;
 import com.carservice.audit.AuditSubject;
+import com.carservice.storage.DiscardedFile;
 import com.carservice.storage.FileStorage;
 import com.carservice.storage.StoredFile;
 import com.carservice.tenancy.SignedInUser;
@@ -22,12 +23,19 @@ class ShopService {
 
     private final ShopRepository shops;
     private final FileStorage files;
+    private final LogoProperties settings;
     private final AuditLog auditLog;
     private final ApplicationEventPublisher events;
 
-    ShopService(ShopRepository shops, FileStorage files, AuditLog auditLog, ApplicationEventPublisher events) {
+    ShopService(
+            ShopRepository shops,
+            FileStorage files,
+            LogoProperties settings,
+            AuditLog auditLog,
+            ApplicationEventPublisher events) {
         this.shops = shops;
         this.files = files;
+        this.settings = settings;
         this.auditLog = auditLog;
         this.events = events;
     }
@@ -68,10 +76,16 @@ class ShopService {
             files.keep(logo);
         }
         if (before.logo() != null) {
-            files.deleteLater(List.of(before.logo()));
+            files.deleteLater(List.of(discarded(before.logo(), shop)));
         }
         auditLog.recordChange(me.userId(), AuditAction.UPDATED, AuditSubject.SHOP, shop.getId(), before, after);
         return withLogo(shop);
+    }
+
+    /** The size of a logo is stored nowhere, so it counts as the largest there can be. */
+    private DiscardedFile discarded(String logo, Shop shop) {
+        return new DiscardedFile(
+                logo, shop.getId(), null, Math.toIntExact(settings.maxSize().toBytes()));
     }
 
     /** Without a storage a shop simply has no logo to show. */

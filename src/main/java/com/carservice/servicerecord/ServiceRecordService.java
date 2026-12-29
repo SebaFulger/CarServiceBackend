@@ -144,9 +144,13 @@ class ServiceRecordService {
         return get(id);
     }
 
-    /** Locked first, so that a second deletion waits and then finds nothing, instead of failing on the version. */
+    /**
+     * Locked first, so that a second deletion waits and then finds nothing, instead of failing on the version. The
+     * vehicle comes before the record, as everywhere, or an erasure and this could wait for each other.
+     */
     @Transactional
     void delete(SignedInUser me, UUID id) {
+        records.findVehicleId(id).flatMap(vehicles::findAndLock).orElseThrow(ServiceRecordService::notFound);
         ServiceRecord record = records.findAndLock(id).orElseThrow(ServiceRecordService::notFound);
         events.publishEvent(new ServiceRecordDeleted(id));
         auditLog.recordChange(

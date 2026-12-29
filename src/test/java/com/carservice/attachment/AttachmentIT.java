@@ -37,6 +37,7 @@ class AttachmentIT {
 
     private static final int TEN_MEGABYTES = 10 * 1024 * 1024;
     private static final int THIRTY_DAYS = 30 * 24;
+    private static final long GIGABYTE = 1024L * 1024 * 1024;
 
     @Autowired
     private ApiClient api;
@@ -279,14 +280,17 @@ class AttachmentIT {
             assertThat(files("?vehicleId=" + car)).hasSize(1);
         });
 
-        assertThat(rows.of(owner.shopId())).isEqualTo(before);
+        // Except when the photo has to go, in case the storage did get it.
+        assertThat(rows.of(owner.shopId()))
+                .filteredOn(row -> !row.startsWith("stored_object_deletions"))
+                .isEqualTo(before);
         // Nobody knows how much of it arrived.
         assertThat(scheduledDeletions(owner.shopId())).hasSize(1);
     }
 
     @Test
     void refusesWhatIsMoreThanTheShopMayHave() {
-        addRowsOf(5L * 1024 * 1024 * 1024 - TestFiles.jpeg().length);
+        addRowsOf(5L * GIGABYTE - TestFiles.jpeg().length);
         List<String> before = rows.of(owner.shopId());
 
         upload(owner, "a.jpg", "image/jpeg", TestFiles.jpegOf(TestFiles.jpeg().length + 1))
@@ -301,6 +305,59 @@ class AttachmentIT {
         // Another shop has its own.
         Session neighbour = shops.registerOwner();
         shops.addFile(neighbour, shops.addVehicle(neighbour));
+    }
+
+    @Test
+    void hasRoomForAFileOfTheSameSizeAsOneThatWasJustDeleted() {
+        UUID file = shops.addFile(owner, car);
+        addRowsOf(5L * GIGABYTE - TestFiles.jpeg().length);
+        upload(owner, "a.jpg", "image/jpeg", TestFiles.jpeg()).expectError(409, "STORAGE_FULL");
+
+        delete(owner, file).expect(204);
+
+        upload(owner, "a.jpg", "image/jpeg", TestFiles.jpeg()).expect(201);
+    }
+
+    /** Whoever uploads and deletes in a loop would otherwise fill the storage. */
+    @Test
+    void refusesUploadsWhileTooMuchOfTheShopWaitsToBeDeleted() {
+        UUID file = shops.addFile(owner, car);
+        addRowsOf(4L * GIGABYTE);
+        addWaiting(9L * GIGABYTE);
+        upload(owner, "a.jpg", "image/jpeg", TestFiles.jpeg()).expect(201);
+        uploadLogo().expect(200);
+
+        addWaiting(GIGABYTE);
+        List<String> before = rows.of(owner.shopId());
+        int scanned = clamd.scanned();
+
+        upload(owner, "a.jpg", "image/jpeg", TestFiles.jpeg()).expectError(409, "STORAGE_FULL");
+        uploadLogo().expectError(409, "STORAGE_FULL");
+        assertThat(clamd.scanned()).isEqualTo(scanned);
+        assertThat(rows.of(owner.shopId())).isEqualTo(before);
+        delete(owner, file).expect(204);
+        api.delete("/shop/logo").as(owner).send().expect(204);
+        Session neighbour = shops.registerOwner();
+        shops.addFile(neighbour, shops.addVehicle(neighbour));
+
+        // Thirty days later the job has deleted them.
+        jdbc.sql("DELETE FROM stored_object_deletions WHERE shop_id = ?")
+                .param(owner.shopId())
+                .update();
+        upload(owner, "a.jpg", "image/jpeg", TestFiles.jpeg()).expect(201);
+    }
+
+    /** What is kept of a deleted file is enough to count it, and for an erasure to find it. */
+    @Test
+    void notesTheSizeAndTheVehicleOfADeletedFile() {
+        delete(owner, shops.addFile(owner, car)).expect(204);
+        uploadLogo().expect(200);
+        uploadLogo().expect(200);
+
+        assertThat(jdbc.sql("""
+                                SELECT concat_ws(' ', vehicle_id, size_bytes) FROM stored_object_deletions
+                                WHERE shop_id = ? ORDER BY vehicle_id NULLS LAST""").param(owner.shopId()).query(String.class).list())
+                .containsExactly(car + " " + TestFiles.jpeg().length, String.valueOf(1024 * 1024));
     }
 
     @Test
@@ -462,6 +519,24 @@ class AttachmentIT {
                     .params(owner.shopId(), car, (int) Math.min(rest, Integer.MAX_VALUE), owner.userId())
                     .update();
         }
+    }
+
+    /** Deleted files that are only counted. */
+    private void addWaiting(long bytes) {
+        for (long rest = bytes; rest > 0; rest -= Integer.MAX_VALUE) {
+            jdbc.sql("""
+                            INSERT INTO stored_object_deletions (object_key, due_at, shop_id, size_bytes)
+                            VALUES (? || '/' || gen_random_uuid(), now() + interval '30 days', ?, ?)""")
+                    .params(owner.shopId().toString(), owner.shopId(), (int) Math.min(rest, Integer.MAX_VALUE))
+                    .update();
+        }
+    }
+
+    private ApiResponse uploadLogo() {
+        return api.put("/uploads/logo")
+                .as(owner)
+                .file("image/png", TestFiles.png())
+                .send();
     }
 
     private String pathFor(String fileName) {

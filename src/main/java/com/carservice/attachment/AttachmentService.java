@@ -93,8 +93,13 @@ class AttachmentService {
         return withAddress(attachments.getItem(file.id()));
     }
 
+    /** Locks the vehicle first, as an erasure does, or each could wait for the other. */
     @Transactional
     void delete(SignedInUser me, UUID id) {
+        attachments
+                .findVehicleId(id)
+                .flatMap(vehicles::findAndLock)
+                .orElseThrow(() -> new ApiException(ErrorCode.ATTACHMENT_NOT_FOUND));
         Attachment attachment =
                 attachments.findAndLock(id).orElseThrow(() -> new ApiException(ErrorCode.ATTACHMENT_NOT_FOUND));
         if (me.role() != Role.OWNER && !attachment.getUploadedBy().equals(me.userId())) {
@@ -119,7 +124,7 @@ class AttachmentService {
 
     private void deleteAll(List<Attachment> gone) {
         if (!gone.isEmpty()) {
-            files.deleteLater(gone.stream().map(Attachment::key).toList());
+            files.deleteLater(gone.stream().map(Attachment::discarded).toList());
             attachments.deleteAll(gone);
         }
     }

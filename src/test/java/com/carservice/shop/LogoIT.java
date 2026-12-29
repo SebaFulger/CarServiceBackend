@@ -126,7 +126,10 @@ class LogoIT {
             assertThat(getShop().has("logoUrl")).isTrue();
         });
 
-        assertThat(rows.of(owner.shopId())).isEqualTo(before);
+        // Except when the picture has to go, in case the storage did get it.
+        assertThat(rows.of(owner.shopId()))
+                .filteredOn(row -> !row.startsWith("stored_object_deletions"))
+                .isEqualTo(before);
     }
 
     private ApiResponse upload(String contentType, byte[] content) {

@@ -311,6 +311,10 @@ class ServiceRecordServiceTest {
         service.delete(OWNER, RECORD);
 
         verify(events).publishEvent(new ServiceRecordDeleted(RECORD));
+        // In the order of an erasure, or the two could wait for each other.
+        var order = inOrder(vehicles, records);
+        order.verify(vehicles).findAndLock(VEHICLE);
+        order.verify(records).findAndLock(RECORD);
     }
 
     @Test
