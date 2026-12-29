@@ -3,6 +3,7 @@ package com.carservice;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carservice.support.ApiClient;
+import com.carservice.support.ApiResponse;
 import com.carservice.support.IntegrationTest;
 import com.carservice.support.Session;
 import com.carservice.support.TestShops;
@@ -180,5 +181,7 @@ class ErrorResponsesIT {
                 .doesNotContain("<html", "Tomcat");
         String requestId = response.replaceAll("(?s).*X-Request-Id: (\\S+).*", "$1");
         assertThat(response).contains("\"requestId\":\"" + requestId + "\"");
+        ApiResponse.SECURITY_HEADERS.forEach(
+                (name, value) -> assertThat(response).containsOnlyOnce("\n" + name + ": " + value + "\r\n"));
     }
 }

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpResponse;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.StreamSupport;
@@ -13,6 +14,15 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** @param request the method and address it answers, for the message of a failure */
 public record ApiResponse(String request, int status, HttpHeaders headers, String text) {
+
+    /** Every answer has them once, whatever part of the application gives it. */
+    public static final Map<String, String> SECURITY_HEADERS = Map.of(
+            "Cache-Control", "no-cache, no-store, max-age=0, must-revalidate",
+            "Pragma", "no-cache",
+            "Expires", "0",
+            "X-Content-Type-Options", "nosniff",
+            "X-Frame-Options", "DENY",
+            "X-XSS-Protection", "0");
 
     private static final JsonMapper JSON = new JsonMapper();
 
@@ -60,6 +70,9 @@ public record ApiResponse(String request, int status, HttpHeaders headers, Strin
 
     public ApiResponse expect(int expectedStatus) {
         assertThat(status).as("%s gave %s", request, text).isEqualTo(expectedStatus);
+        SECURITY_HEADERS.forEach((name, value) -> assertThat(headers.allValues(name))
+                .as("%s of %s", name, request)
+                .containsExactly(value));
         return this;
     }
 

@@ -1,6 +1,7 @@
 package com.carservice.common.error;
 
 import com.carservice.common.web.RequestIdFilter;
+import com.carservice.common.web.SecurityHeadersFilter;
 import java.io.IOException;
 import org.apache.catalina.connector.Request;
 import org.apache.catalina.connector.Response;
@@ -42,6 +43,7 @@ class TomcatErrorReport implements WebServerFactoryCustomizer<TomcatServletWebSe
             ApiError error = ApiError.ofStatus(response.getStatus(), requestId);
             response.setStatus(error.status());
             response.setHeader(RequestIdFilter.HEADER, requestId);
+            SecurityHeadersFilter.addTo(request, response);
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
             try {
                 response.getReporter().write(json.writeValueAsString(error));
