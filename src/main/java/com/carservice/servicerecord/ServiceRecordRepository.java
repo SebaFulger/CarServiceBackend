@@ -31,13 +31,19 @@ interface ServiceRecordRepository extends Repository<ServiceRecord, UUID> {
             where r.vehicleId = :vehicleId and (r.serviceDate > :day or r.serviceDate = :day and r.id > :id)""")
     boolean existsAfter(UUID vehicleId, LocalDate day, @Nullable UUID id);
 
-    /** Whether other work has more kilometres on an earlier day, or fewer on a later one. */
+    /** Of other work on the vehicle, the last that was entered for the nearest earlier day. */
     @Query("""
-            select count(r) > 0 from ServiceRecord r
-            where r.vehicleId = :vehicleId and r.id is distinct from :id
-              and (r.serviceDate < :day and r.mileageKm > :mileageKm
-                or r.serviceDate > :day and r.mileageKm < :mileageKm)""")
-    boolean existsOutOfOrder(UUID vehicleId, LocalDate day, int mileageKm, @Nullable UUID id);
+            select r.mileageKm from ServiceRecord r
+            where r.vehicleId = :vehicleId and r.serviceDate < :day and r.id is distinct from :id
+            order by r.serviceDate desc, r.id desc limit 1""")
+    Optional<Integer> findMileageBefore(UUID vehicleId, LocalDate day, @Nullable UUID id);
+
+    /** Of other work on the vehicle, the first that was entered for the nearest later day. */
+    @Query("""
+            select r.mileageKm from ServiceRecord r
+            where r.vehicleId = :vehicleId and r.serviceDate > :day and r.id is distinct from :id
+            order by r.serviceDate, r.id limit 1""")
+    Optional<Integer> findMileageAfter(UUID vehicleId, LocalDate day, @Nullable UUID id);
 
     /** Whether the shop has any work. */
     boolean existsBy();

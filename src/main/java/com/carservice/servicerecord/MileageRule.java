@@ -7,8 +7,9 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 /**
- * The mileage of a vehicle follows the days, and the newest work says what it is now (ADR 0014). Only an owner can insist
- * on something else, such as a new odometer. The caller has locked the vehicle, so two jobs at once see each other.
+ * Whether a mileage fits (ADR 0014). It is compared only with its neighbours, so after a new odometer the comparison
+ * starts anew by itself. Only an owner can insist on something else. The caller has locked the vehicle, so two jobs at
+ * once see each other.
  */
 @Component
 class MileageRule {
@@ -30,8 +31,7 @@ class MileageRule {
     @Nullable
     String apply(Vehicle vehicle, @Nullable UUID id, WorkDetails work, @Nullable String overrideReason) {
         boolean newest = !records.existsAfter(vehicle.getId(), work.serviceDate(), id);
-        boolean conflict = newest && vehicle.wouldLoseKilometres(work.mileageKm())
-                || records.existsOutOfOrder(vehicle.getId(), work.serviceDate(), work.mileageKm(), id);
+        boolean conflict = newest ? vehicle.wouldLoseKilometres(work.mileageKm()) : !fitsBetween(vehicle, id, work);
         if (conflict && overrideReason == null) {
             throw ApiException.mileageConflict();
         }
@@ -39,5 +39,16 @@ class MileageRule {
             vehicle.updateMileage(work.mileageKm());
         }
         return conflict ? overrideReason : null;
+    }
+
+    /** If the later neighbour has less, the odometer was replaced in between, and the work may belong to either. */
+    private boolean fitsBetween(Vehicle vehicle, @Nullable UUID id, WorkDetails work) {
+        int least = records.findMileageBefore(vehicle.getId(), work.serviceDate(), id)
+                .orElse(0);
+        int most = records.findMileageAfter(vehicle.getId(), work.serviceDate(), id)
+                .orElse(Integer.MAX_VALUE);
+        boolean notLess = work.mileageKm() >= least;
+        boolean notMore = work.mileageKm() <= most;
+        return least <= most ? notLess && notMore : notLess || notMore;
     }
 }

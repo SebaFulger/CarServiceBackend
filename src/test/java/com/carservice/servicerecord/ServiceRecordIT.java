@@ -224,10 +224,10 @@ class ServiceRecordIT {
         update(mechanic, id, with(change, "version", 0)).expect(200);
 
         assertThat(mileageOf(mechanic, vehicle)).isEqualTo(5);
-        update(mechanic, id, with(with(change, "mileageKm", 6), "version", 1))
+        update(mechanic, id, with(with(change, "mileageKm", 4), "version", 1))
                 .expectError(409, "MILEAGE_CONFLICT", CONFLICT);
-        update(mechanic, id, with(with(change, "serviceDate", "2026-01-21"), "version", 1))
-                .expectError(409, "MILEAGE_CONFLICT", CONFLICT);
+        update(mechanic, id, with(with(change, "serviceDate", "2026-01-09"), "version", 1))
+                .expect(200);
     }
 
     @ParameterizedTest
