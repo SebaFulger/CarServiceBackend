@@ -81,6 +81,7 @@ compose exec -T db pg_dump --username postgres --format custom carservice >"$hom
 mv "$home/backups/unfinished" "$backup"
 
 echo "Starting $tag"
+# The API first. It still understands the web app of the release before, but a new web app may not work with an old API.
 compose up --detach --wait --wait-timeout 180 db api
 compose up --detach --wait --wait-timeout 60 --remove-orphans
 
