@@ -97,7 +97,8 @@ jobs:
           path: car-service-frontend l
           fetch-depth: 0
           persist-credentials: false
-      - name: Set up Node
+      - &set-up-node
+        name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.24.0
@@ -128,10 +129,18 @@ jobs:
     if: github.ref != 'refs/heads/main' || github.event_name == 'schedule'
     needs: [web-commit, api, web, scan]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - *checkout-api
       - *checkout-web
+      - *set-up-node
+      - &install-browser-tests
+        name: Install the browser tests
+        # Without the scripts of the packages: the job of a release can write to the registry.
+        working-directory: car-service-frontend l
+        run: |
+          corepack enable npm && npm ci --ignore-scripts
+          npx playwright install --with-deps --only-shell chromium webkit
       - &build-and-check
         name: Build and check
         # The images keep these two as labels, and a deploy takes its files from the first one.
@@ -145,6 +154,16 @@ jobs:
             exit 1
           fi
           "CarService l/ci/check.sh"
+      - &keep-browser-results
+        name: Keep what the browsers saw
+        # Pages and requests of shops that the check has made up and removed.
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-tests-${{ github.run_attempt }}
+          path: car-service-frontend l/e2e/results
+          if-no-files-found: ignore
+          retention-days: 7
       - &scan-api-image
         name: Scan the image of the API
         run: '"CarService l/ci/scan.sh" image carservice-check-api'
@@ -157,7 +176,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
     needs: [web-commit, api, web, scan]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     # The only job that may write to the registry.
     permissions:
       contents: read
@@ -169,7 +188,10 @@ jobs:
     steps:
       - *checkout-api
       - *checkout-web
+      - *set-up-node
+      - *install-browser-tests
       - *build-and-check
+      - *keep-browser-results
       - *scan-api-image
       - *scan-web-image
       - name: Sign in to the registry

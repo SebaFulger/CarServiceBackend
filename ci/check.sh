@@ -17,6 +17,11 @@ for project in "$PROJECT" "$PROJECT-server"; do
   fi
 done
 
+if [[ ! -x "../car-service-frontend l/node_modules/.bin/playwright" ]]; then
+  echo "The browser tests need npm ci in the web app, and once: npx playwright install chromium webkit" >&2
+  exit 1
+fi
+
 ANSWERS=$(mktemp -d "${TMPDIR:-/tmp}/carservice-check.XXXXXX")
 export ANSWERS
 # shellcheck source=ci/check/tools.sh
@@ -86,3 +91,4 @@ ci/check/mail.sh
 ci/check/limits.sh
 ci/check/https.sh
 ci/check/logs.sh
+ci/check/browser.sh

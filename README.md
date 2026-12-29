@@ -35,7 +35,8 @@ and the next start is a clean one.
 On macOS, Docker's app has to be allowed to read the folder when the system asks, otherwise the start hangs.
 
 `deploy/` is what a server gets with each release, and `ci/` is what the workflows run. `ci/check.sh` starts a second
-stack from nothing, tests it and removes it. Servers are in `docs/runbook.md`.
+stack from nothing, tests it, also in real browsers, and removes it. It needs `npm ci` in the web app and, once,
+`npx playwright install chromium webkit`. Servers are in `docs/runbook.md`.
 
 ## Run the API from source
 
