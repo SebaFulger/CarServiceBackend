@@ -6,9 +6,6 @@ import com.carservice.support.ApiClient;
 import com.carservice.support.IntegrationTest;
 import com.carservice.support.Session;
 import com.carservice.support.TestShops;
-import java.io.IOException;
-import java.net.Socket;
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -18,7 +15,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.core.env.Environment;
 
 /** Refusals that no feature decides. Each one has the common body and a request id, wherever it comes from. */
 @IntegrationTest
@@ -30,9 +26,6 @@ class ErrorResponsesIT {
 
     @Autowired
     private TestShops shops;
-
-    @Autowired
-    private Environment environment;
 
     @ParameterizedTest
     @CsvSource({
@@ -162,18 +155,18 @@ class ErrorResponsesIT {
                 "POST /api/v1/auth/login HTTP/1.1\nHost: localhost\nContent-Length: 100\n\nonly half of it",
                 "POST /api/v1/auth/login HTTP/1.1\nHost: localhost\nTransfer-Encoding: chunked\n\nbroken"
             })
-    void answersEvenAnUnreadableRequestWithTheCommonBody(String request, CapturedOutput log) throws IOException {
-        assertUnreadable(sendRaw(request));
+    void answersEvenAnUnreadableRequestWithTheCommonBody(String request, CapturedOutput log) {
+        assertUnreadable(api.sendRaw(request));
 
         assertThat(log).doesNotContain("Unexpected error");
     }
 
     /** Tomcat decodes the query when the controller asks for it, long after every filter. */
     @Test
-    void refusesAQueryThatCannotBeDecoded(CapturedOutput log) throws IOException {
+    void refusesAQueryThatCannotBeDecoded(CapturedOutput log) {
         String token = shops.registerOwner().accessToken();
 
-        assertUnreadable(sendRaw(
+        assertUnreadable(api.sendRaw(
                 "GET /api/v1/vehicles?q=%zz HTTP/1.1\nHost: localhost\nConnection: close\nAuthorization: Bearer "
                         + token));
 
@@ -187,15 +180,5 @@ class ErrorResponsesIT {
                 .doesNotContain("<html", "Tomcat");
         String requestId = response.replaceAll("(?s).*X-Request-Id: (\\S+).*", "$1");
         assertThat(response).contains("\"requestId\":\"" + requestId + "\"");
-    }
-
-    private String sendRaw(String request) throws IOException {
-        try (var socket = new Socket("localhost", environment.getRequiredProperty("local.server.port", int.class))) {
-            socket.setSoTimeout(5_000);
-            String lines = request.replace("\n", "\r\n") + "\r\n\r\n";
-            socket.getOutputStream().write(lines.getBytes(StandardCharsets.ISO_8859_1));
-            socket.shutdownOutput();
-            return new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        }
     }
 }

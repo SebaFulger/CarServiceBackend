@@ -89,6 +89,9 @@ logging:
     org.hibernate.orm.jdbc.error: "off"
     # Would log the path of every unknown URL, whatever a client put in it.
     org.springframework.web.servlet.PageNotFound: error
+    # Quote what they cannot read: an address with its query, an access token, the cookie with the refresh token.
+    org.apache.coyote: warn
+    org.apache.tomcat.util.http: warn
   pattern:
     correlation: "[%X{requestId:-}] "
 

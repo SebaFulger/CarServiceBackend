@@ -12,6 +12,7 @@ import com.carservice.support.RunningJar;
 import com.carservice.support.SentryInbox;
 import com.carservice.support.Session;
 import com.carservice.support.TestShops;
+import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -136,6 +137,32 @@ class LogHygieneIT {
                         assertThat(line.get("requestId").stringValue()).isEqualTo(requestId);
                         assertThat(line.get("stack_trace").stringValue()).contains("ck_vehicles_test");
                     });
+        }
+    }
+
+    /**
+     * Tomcat quotes them when it refuses them, before our code sees them. By itself it does so only for the first of a
+     * day, so here it is told to quote each one.
+     */
+    @Test
+    void keepsRequestsThatCannotBeReadOutOfTheLog() throws IOException {
+        var quoteEach = Map.of("JDK_JAVA_OPTIONS", "-Dorg.apache.juli.logging.UserDataHelper.CONFIG=INFO_ALL");
+        try (var jar = new RunningJar("unreadable", quoteEach)) {
+            Session owner = jar.shops().registerOwner();
+            String shop = "GET /api/v1/shop HTTP/1.1\nConnection: close\n";
+
+            assertThat(List.of(
+                            jar.api().sendRaw("GET /api/v1/vehicles?q=Aurel|0744909808 HTTP/1.1\nHost: localhost"),
+                            jar.api().sendRaw(shop + "Host: Aurel|"),
+                            jar.api()
+                                    .sendRaw(shop + "Host: localhost\nAuthorization: Bearer " + owner.accessToken()
+                                            + "\u0001")))
+                    .allSatisfy(answer -> assertThat(answer).startsWith("HTTP/1.1 400"));
+            // An unreadable cookie is only left out.
+            assertThat(jar.api().sendRaw(shop + "Host: localhost\nCookie: refresh_token=" + owner.refreshToken() + ","))
+                    .startsWith("HTTP/1.1 401");
+
+            assertClean(String.join("\n", jar.log()), owner);
         }
     }
 

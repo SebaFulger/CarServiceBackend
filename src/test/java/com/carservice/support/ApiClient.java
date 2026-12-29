@@ -3,6 +3,7 @@ package com.carservice.support;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.Socket;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -61,6 +62,24 @@ public final class ApiClient {
     /** Where the health checks and the metrics are. */
     public Call atTheManagementPort(String method, String path) {
         return new Call(method, managementPort, path);
+    }
+
+    /**
+     * Sends what no HTTP client would.
+     *
+     * @param request its lines, without the empty one at the end
+     * @return the whole answer, as it came
+     */
+    public String sendRaw(String request) {
+        try (var socket = new Socket("localhost", port.getAsInt())) {
+            socket.setSoTimeout(5_000);
+            String lines = request.replace("\n", "\r\n") + "\r\n\r\n";
+            socket.getOutputStream().write(lines.getBytes(StandardCharsets.ISO_8859_1));
+            socket.shutdownOutput();
+            return new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     /** Text for a query. */
