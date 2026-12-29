@@ -18,8 +18,8 @@ tests them together and publishes them. A server is one machine with Docker. Eve
 database passwords, renewing certificates, and Prometheus with Grafana, but these two by themselves and not as part of a
 deploy. **Not tried yet,** because it needs accounts or a real server: everything on GitHub, `docker login`, Let's
 Encrypt itself, and the tunnel to Grafana. `ci/check.sh` tries the nightly backup, `restore.sh`,
-`discard-unknown-files.sh`, the deletion of old backups and emails over TLS in every run, but they have not run on a
-server yet.
+`discard-unknown-files.sh`, `create-admin.sh`, the deletion of old backups and emails over TLS in every run, but they
+have not run on a server yet.
 
 ## What the owner has to create
 
@@ -253,7 +253,8 @@ then the restore can be undone, though what was entered after it is lost: run `r
 **If the database is lost together with its server,** see [below](#the-server-and-its-database-are-both-lost).
 
 **A restore brings back colleagues who were removed after the backup, with their old password.** Everyone has to sign in
-again, and each owner has to look at the team and remove them once more. Tell the owners.
+again, and each owner has to look at the team and remove them once more. Tell the owners. The same goes for
+[the accounts of the platform](#accounts-for-the-platform).
 
 To see that it worked, sign in, and compare these numbers with what the shops expect:
 
@@ -319,6 +320,7 @@ Change the file, then deploy the release that is running once more. Only what us
 | `GRAFANA_PASSWORD` | Nothing |
 | `SPRING_MAIL_PASSWORD` | Make a second password at the provider. Remove the old one after the deploy. An email that could not be sent is tried again for a day |
 | `APP_STORAGE_ACCESS_KEY`, `APP_STORAGE_SECRET_KEY` | Make a second key at the provider. Remove the old one after the deploy, but not in the first five minutes: addresses of files that were given out before stop working with it |
+| The password of a platform admin | No deploy, see [Accounts for the platform](#accounts-for-the-platform) |
 | Deploy keys, SSH keys | Make the new one as above, replace the secret, then remove the old public half |
 
 ## Certificates
@@ -456,6 +458,35 @@ UPDATE shops SET status = 'ACTIVE', version = version + 1, updated_at = now() WH
 
 Write down who asked, when, what proved it and what you changed. It is in no log: the one of the shop only has what people do
 in the app.
+
+## Accounts for the platform
+
+The people who run the platform see which shops there are and how much each of them uses, and can suspend one. They see
+no customer, vehicle or job (ADR 0009). They sign in at `https://<domain>/admin`, to which no page links. No page makes
+such an account either: whoever can sign in on the server does.
+
+```bash
+ssh -t deploy@<server> /opt/carservice/releases/r41-1/create-admin.sh <email>
+```
+
+Take the release that runs there, and a key of your own: the one of the workflows cannot open a terminal. The script asks
+for the password twice and does not show it. It wants at least 16 characters and refuses what is easy to guess or has
+leaked before. For that it sends the first five characters of a hash to `api.pwnedpasswords.com`, like the API. Let a
+password manager make it: there is no second factor, and no email for a forgotten password.
+
+| When | Command |
+|---|---|
+| A password is lost, or somebody else may know it | `create-admin.sh --new-password <email>`. Every session of this account ends at once |
+| Somebody no longer works here | `create-admin.sh --remove <email>`. The same, and the account is gone. The server still knows their SSH key: remove it from `/home/deploy/.ssh/authorized_keys` |
+
+Give everyone an account of their own, so that one of them can be removed. To see who has one:
+
+```bash
+docker exec carservice-db-1 psql -U postgres carservice -c "SELECT email, created_at FROM platform_admins ORDER BY email"
+```
+
+**After a restore look at this list.** Accounts that were removed after the backup are back, and passwords are the ones
+from then.
 
 ## Files
 

@@ -43,6 +43,9 @@ fi
 echo "Restoring $file"
 in_database pg_restore --username postgres --dbname postgres --clean --if-exists --create --exit-on-error <"$file"
 sql --dbname carservice --command "UPDATE user_sessions SET revoked_at = now() WHERE revoked_at IS NULL"
+sql --dbname carservice <<'SQL'
+SELECT 'DELETE FROM platform_admin_sessions' WHERE to_regclass('platform_admin_sessions') IS NOT NULL \gexec
+SQL
 
 # This also adds what the schema of an older backup does not have, such as the table for the next step.
 echo "Starting the API"

@@ -63,7 +63,10 @@ sql "INSERT INTO shops (id, name, logo_key, currency, time_zone, status, version
      INSERT INTO user_sessions (id, shop_id, user_id, client, created_at, expires_at)
      SELECT id, id, id, 'WEB', now(), now() + interval '1 day' FROM shops;
      INSERT INTO vehicles (id, shop_id, license_plate, brand, model, version, created_at, updated_at)
-     SELECT id, id, 'CJ01AAA', 'Dacia', 'Logan', 0, now(), now() FROM shops"
+     SELECT id, id, 'CJ01AAA', 'Dacia', 'Logan', 0, now(), now() FROM shops;
+     INSERT INTO platform_admins (id, email, password_hash, created_at) SELECT id, 'before@restore.test', 'x', now() FROM shops;
+     INSERT INTO platform_admin_sessions (token_hash, admin_id, created_at, expires_at)
+     SELECT 'x', id, now(), now() + interval '1 hour' FROM shops"
 attach "$photo"
 night_falls
 wait_for is_saved || fail "nobody made a backup in the night"
@@ -94,6 +97,7 @@ if restore "$backups/half.dump"; then fail "restore.sh accepts half a file"; fi
 restore "$good" || { cat "$ANSWERS/restore" >&2; fail "restore.sh did not work"; }
 [[ $(sql "SELECT name FROM shops") == Before ]] || fail "restore.sh did not bring the data back"
 [[ $(sql "SELECT count(*) FROM user_sessions WHERE revoked_at IS NULL") == 0 ]] || fail "sessions from the backup are open again"
+[[ $(sql "SELECT count(*) FROM platform_admin_sessions") == 0 ]] || fail "sessions of platform admins from the backup are open again"
 replaced=$(find "$backups" -name '*Z-restore.dump')
 [[ -n $replaced ]] || fail "restore.sh did not save what it replaced"
 grep -q After <<<"$(server exec -T db pg_restore --data-only --table shops --file - <"$replaced")" || fail "restore.sh saved something else than it replaced"
