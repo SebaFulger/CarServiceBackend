@@ -27,11 +27,17 @@ colleague=marker-colleague@leak.test
 printf '%s\n' "$owner" "$colleague" >>"$ANSWERS/private"
 here=http://localhost:$WEB_PORT
 
-registration='{"shopName":"Zefirelu","fullName":"Zefirelu","email":"'$owner'","password":"cheie-dinamometrica","language":"RO"}'
+registration='{"email":"'$owner'","language":"RO"}'
+# Shop, name and password come from whoever reads the mailbox (ADR 0012).
+confirmation() {
+  echo '{"token":"'"$1"'","shopName":"Zefirelu","fullName":"Zefirelu","password":"cheie-dinamometrica","language":"RO"}'
+}
 expect_status 202 "a registration" send "$SITE/api/v1/auth/register" --data "$registration"
 token=$(link "$here/confirm-registration" newest_to "$owner")
-expect_status 204 "confirming a registration" send "$SITE/api/v1/auth/register/confirm" --data "{\"token\":\"$token\"}"
-expect_status 404 "confirming it again" send "$SITE/api/v1/auth/register/confirm" --data "{\"token\":\"$token\"}"
+expect_status 200 "opening the link" send "$SITE/api/v1/auth/register/lookup" --data "{\"token\":\"$token\"}"
+grep -q "\"email\":\"$owner\"" "$ANSWERS/body" || fail "the link of a registration does not say whose it is"
+expect_status 204 "confirming a registration" send "$SITE/api/v1/auth/register/confirm" --data "$(confirmation "$token")"
+expect_status 404 "confirming it again" send "$SITE/api/v1/auth/register/confirm" --data "$(confirmation "$token")"
 expect_code "confirming it again" LINK_NOT_VALID
 expect_status 200 "a new owner signs in" send "$SITE/api/v1/auth/login" --data "{\"email\":\"$owner\",\"password\":\"cheie-dinamometrica\"}"
 signed_in=(--header "Authorization: Bearer $(sed -n 's/.*"accessToken":"\([^"]*\)".*/\1/p' "$ANSWERS/body")")
@@ -52,5 +58,5 @@ on_server_api() {
 on_server_api register "$registration" || fail "on a server, nobody can register"
 token=$(link https://carservice.test/confirm-registration \
   server exec -T mail wget -q -O - "http://127.0.0.1:8025/view/latest.txt?query=to:$owner")
-on_server_api register/confirm "{\"token\":\"$token\"}" || fail "on a server, a registration cannot be confirmed"
+on_server_api register/confirm "$(confirmation "$token")" || fail "on a server, a registration cannot be confirmed"
 ok "with the settings of a server, the email goes through TLS with a password, and its link leads to the domain"

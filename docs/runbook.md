@@ -322,7 +322,7 @@ docker exec carservice-db-1 psql -U postgres carservice \
 |---|---|
 | `sent_at` is empty | The mail server refuses or does not answer. The API tries again at `due_at`, for a day, so nothing is lost while you repair it |
 | `sent_at` has a time, `attempts` is not 0 | The mail server has taken it: look in the account of the provider. Or there was nothing to send, such as a new password for an address without an account |
-| `sent_at` has a time, `attempts` is 0 | Dropped, because the address got three within an hour |
+| `sent_at` has a time, `attempts` is 0 | Dropped, because the address got three of this kind within an hour. The links in those still work |
 | No row | It was more than a day ago. The log of the API says `Gave up` if it was never sent |
 
 Once the mail server works again, this sends at once what waits:
