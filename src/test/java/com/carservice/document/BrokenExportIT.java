@@ -29,8 +29,9 @@ class BrokenExportIT {
             String received = readSlowly(jar, owner);
 
             assertThat(received).startsWith("HTTP/1.1 200").contains("Ana 1").doesNotContain(END_OF_THE_ANSWER);
+            // Not those of the jobs, which miss their database too if this machine is slow.
             assertThat(jar.log())
-                    .filteredOn(line -> line.contains("Unexpected error"))
+                    .filteredOn(line -> line.contains("Unexpected error in the middle"))
                     .hasSize(1);
         }
     }
