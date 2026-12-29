@@ -92,7 +92,7 @@
     },
     {
       "type": "stat",
-      "title": "Requests in this period",
+      "title": "Requests",
       "description": "",
       "gridPos": {
         "x": 8,
@@ -124,8 +124,8 @@
     },
     {
       "type": "stat",
-      "title": "Server errors in this period",
-      "description": "Answers with 5xx from the API. nginx also answers 502 and 504, see its log.",
+      "title": "Errors",
+      "description": "In the log of the API, in the chosen period. Its answers with 5xx are not counted here, because Prometheus misses the first of each kind. nginx also answers 502 and 504, see its log.",
       "gridPos": {
         "x": 13,
         "y": 0,
@@ -139,7 +139,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(http_server_requests_seconds_count{job=\"api\",uri!~\"/actuator.*\",status=~\"5..\"}[$__range])) or vector(0)",
+          "expr": "sum(increase(logback_events_total{job=\"api\",level=\"error\"}[$__range]))",
           "legendFormat": ""
         }
       ],
@@ -172,8 +172,8 @@
     },
     {
       "type": "stat",
-      "title": "Within 300 ms in this period",
-      "description": "The target is 95%.",
+      "title": "Within 300 ms",
+      "description": "In the chosen period. The target is 95%.",
       "gridPos": {
         "x": 18,
         "y": 0,
