@@ -19,6 +19,7 @@ import static com.carservice.support.Bodies.registration;
 import static com.carservice.support.Bodies.shopChange;
 import static com.carservice.support.Bodies.signIn;
 import static com.carservice.support.Bodies.vehicleChange;
+import static com.carservice.support.Bodies.vinCheck;
 import static com.carservice.support.Bodies.workChange;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -94,6 +95,7 @@ class RolesIT {
             GET /vehicles/{id}            | 200 200 200 401
             PUT /vehicles/{id}            | 200 200 403 401
             DELETE /vehicles/{id}         | 204 403 403 401
+            POST /vehicles/vin-check      | 200 200 403 401
             PUT /vehicles/{id}/customer   | 200 200 403 401
             GET /service-records          | 200 200 200 401
             POST /service-records         | 201 201 403 401
@@ -235,6 +237,7 @@ class RolesIT {
             case "POST /vehicles" -> api.post("/vehicles").json(newVehicle());
             case "GET /vehicles/{id}" -> api.get("/vehicles/" + addVehicle());
             case "PUT /vehicles/{id}" -> api.put("/vehicles/" + addVehicle()).json(vehicleChange(0));
+            case "POST /vehicles/vin-check" -> api.post("/vehicles/vin-check").json(vinCheck("UU1KSD0A658000001"));
             case "PUT /vehicles/{id}/customer" ->
                 api.put("/vehicles/" + addVehicle() + "/customer").json(ownerChange(addCustomer(), "TRANSFER", 0));
             case "DELETE /vehicles/{id}" -> api.delete("/vehicles/" + addVehicle());

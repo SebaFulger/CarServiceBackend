@@ -56,6 +56,13 @@ class VehicleController {
         return vehicles.create(me, request);
     }
 
+    /** A POST only because of the VIN, which must not be in an address. */
+    @RolesAllowed({"OWNER", "MECHANIC"})
+    @PostMapping("/vin-check")
+    VinCheckResponse checkVin(@Valid @RequestBody VinCheckRequest request) {
+        return vehicles.checkVin(request);
+    }
+
     @RolesAllowed({"OWNER", "MECHANIC", "READ_ONLY"})
     @GetMapping("/{id}")
     @Refuses(404)

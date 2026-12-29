@@ -57,6 +57,15 @@ class VehicleService {
         return queries.find(id).orElseThrow(VehicleService::notFound);
     }
 
+    @Transactional(readOnly = true)
+    VinCheckResponse checkVin(VinCheckRequest request) {
+        String vin = VehicleIdentifiers.normaliseVin(request.vin());
+        return new VinCheckResponse(
+                vin,
+                Manufacturers.brandOf(vin).orElse(null),
+                vehicles.findByVin(vin).map(VehicleSummary::from).orElse(null));
+    }
+
     @Transactional
     VehicleResponse create(SignedInUser me, CreateVehicleRequest request) {
         requirePossibleYear(me, request.year());

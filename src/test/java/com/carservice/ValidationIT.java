@@ -455,6 +455,9 @@ class ValidationIT {
                         Bodies.with(Bodies.vehicleChange(0), "mileageOverrideReason", "Alt kilometraj la bord"),
                         200));
         valid.put(
+                "POST /vehicles/vin-check",
+                new Request("/vehicles/vin-check", Bodies.vinCheck("UU1KSD0A658000001"), 200));
+        valid.put(
                 "PUT /vehicles/{id}/customer",
                 new Request(
                         "/vehicles/" + soldVehicle + "/customer", Bodies.ownerChange(customer, "TRANSFER", 0), 200));

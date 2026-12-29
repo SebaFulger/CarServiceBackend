@@ -3,6 +3,7 @@ package com.carservice.vehicle;
 import static com.carservice.support.ApiClient.encoded;
 import static com.carservice.support.Bodies.newVehicle;
 import static com.carservice.support.Bodies.vehicleChange;
+import static com.carservice.support.Bodies.vinCheck;
 import static com.carservice.support.Bodies.with;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -106,6 +107,26 @@ class VehicleIT {
     void refusesACustomerWhoDoesNotExist() {
         create(shops.registerOwner(), with(OCTAVIA, "customerId", UUID.randomUUID()))
                 .expectError(404, "CUSTOMER_NOT_FOUND");
+    }
+
+    @Test
+    void saysWhatAVinTellsAndWhoHasItInTheShop() {
+        Session owner = shops.registerOwner();
+        UUID id = create(owner, OCTAVIA).expect(201).id();
+
+        assertThat(checkVin(owner, "tmb zzz-1z9e2011111").expect(200).text()).isEqualTo("""
+                        {"vin":"TMBZZZ1Z9E2011111","brand":"Škoda","vehicle":{"id":"%s","licensePlate":"CJ12STF",\
+                        "brand":"Škoda","model":"Octavia"}}""".formatted(id));
+        assertThat(checkVin(shops.registerOwner(), "TMBZZZ1Z9E2011111")
+                        .expect(200)
+                        .text())
+                .isEqualTo("{\"vin\":\"TMBZZZ1Z9E2011111\",\"brand\":\"Škoda\"}");
+        delete(owner, id).expect(204);
+        assertThat(checkVin(owner, "TMBZZZ1Z9E2011111").expect(200).json().has("vehicle"))
+                .isFalse();
+        assertThat(checkVin(owner, "99999999999999999").expect(200).text())
+                .isEqualTo("{\"vin\":\"99999999999999999\"}");
+        checkVin(owner, "TMB").expectError(400, "VALIDATION_FAILED", "vin INVALID_FORMAT");
     }
 
     @Test
@@ -315,6 +336,10 @@ class VehicleIT {
 
     private ApiResponse create(Session caller, Map<String, Object> vehicle) {
         return api.post("/vehicles").as(caller).json(vehicle).send();
+    }
+
+    private ApiResponse checkVin(Session caller, String vin) {
+        return api.post("/vehicles/vin-check").as(caller).json(vinCheck(vin)).send();
     }
 
     private ApiResponse get(Session caller, UUID id) {

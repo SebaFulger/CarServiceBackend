@@ -15,6 +15,8 @@ public interface VehicleRepository extends Repository<Vehicle, UUID> {
 
     Optional<Vehicle> findById(UUID id);
 
+    Optional<Vehicle> findByVin(String vin);
+
     /** Whatever happens to a vehicle or to work on it takes turns, so that each sees what the one before has done. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select v from Vehicle v where v.id = :id")

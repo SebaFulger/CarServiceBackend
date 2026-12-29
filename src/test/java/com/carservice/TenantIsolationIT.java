@@ -18,6 +18,7 @@ import static com.carservice.support.Bodies.refresh;
 import static com.carservice.support.Bodies.shopChange;
 import static com.carservice.support.Bodies.signIn;
 import static com.carservice.support.Bodies.vehicleChange;
+import static com.carservice.support.Bodies.vinCheck;
 import static com.carservice.support.Bodies.with;
 import static com.carservice.support.Bodies.workChange;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -431,6 +432,11 @@ class TenantIsolationIT {
                 new Own("GET /vehicles", 200, me -> api.get("/vehicles")),
                 // A plate or VIN of another shop is free here.
                 new Own("POST /vehicles", 201, me -> api.post("/vehicles").json(theirCar(newVehicle()))),
+                // Says nothing about the vehicle of another shop that has this VIN.
+                new Own(
+                        "POST /vehicles/vin-check",
+                        200,
+                        me -> api.post("/vehicles/vin-check").json(vinCheck(theirs.vin()))),
                 new Own(
                         "PUT /vehicles/{id}",
                         200,

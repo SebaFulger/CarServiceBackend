@@ -715,6 +715,27 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         default: { $ref: "#/components/responses/Error" }
 
+  /vehicles/vin-check:
+    post:
+      tags: [vehicles]
+      operationId: checkVin
+      summary: What a VIN says, before the vehicle is saved
+      description: |
+        Roles: OWNER, MECHANIC. A VIN with the wrong form is a 400. The brand comes from a list in the API, so the VIN
+        goes nowhere else, and is left out when the list does not have it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VinCheckRequest" }
+      responses:
+        "200":
+          description: What is known
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VinCheck" }
+        default: { $ref: "#/components/responses/Error" }
+
   /vehicles/{id}/customer:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -1536,6 +1557,22 @@ components:
           type: string
           enum: [TRANSFER, CORRECTION]
         version: { type: integer, format: int32 }
+
+    VinCheckRequest:
+      type: object
+      required: [vin]
+      properties:
+        vin: { type: string, minLength: 1, maxLength: 25 }
+
+    VinCheck:
+      type: object
+      required: [vin]
+      properties:
+        vin: { type: string, description: Normalised. }
+        brand: { type: string }
+        vehicle:
+          description: The one that already has this VIN in the shop.
+          $ref: "#/components/schemas/VehicleSummary"
 
     ServiceRecordSort:
       type: string

@@ -1,6 +1,7 @@
 package com.carservice.servicerecord;
 
 import com.carservice.customer.CustomerSummary;
+import com.carservice.vehicle.VehicleSummary;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -52,8 +53,6 @@ record ServiceRecordResponse(
                 updatedAt,
                 version);
     }
-
-    record VehicleSummary(UUID id, String licensePlate, String brand, String model) {}
 
     record MechanicSummary(UUID id, String fullName) {}
 }

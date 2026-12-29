@@ -107,6 +107,10 @@ public final class Bodies {
         return with(with(newCustomer(), "name", "Ana Popescu"), "version", version);
     }
 
+    public static Map<String, Object> vinCheck(String vin) {
+        return new HashMap<>(Map.of("vin", vin));
+    }
+
     /** @param mode TRANSFER or CORRECTION */
     public static Map<String, Object> ownerChange(UUID customer, String mode, int version) {
         return new HashMap<>(Map.of("customerId", customer, "mode", mode, "version", version));

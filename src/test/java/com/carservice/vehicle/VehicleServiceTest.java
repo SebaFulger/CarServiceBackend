@@ -200,6 +200,20 @@ class VehicleServiceTest {
     }
 
     @Test
+    void findsTheVehicleThatHasAVin() {
+        Vehicle known = vehicles.findById(ID).orElseThrow();
+        when(vehicles.findByVin("UU1KSD0A658000001")).thenReturn(Optional.of(known));
+
+        VinCheckResponse found = serviceAt(BEFORE_MIDNIGHT).checkVin(new VinCheckRequest("uu1 ksd-0a658000001"));
+
+        assertThat(found)
+                .isEqualTo(new VinCheckResponse(
+                        "UU1KSD0A658000001", "Dacia", new VehicleSummary(ID, "CJ12STF", "Dacia", "Logan")));
+        assertThat(serviceAt(BEFORE_MIDNIGHT).checkVin(new VinCheckRequest("99999999999999999")))
+                .isEqualTo(new VinCheckResponse("99999999999999999", null, null));
+    }
+
+    @Test
     void locksTheVehicleBeforeItsRecordsAreDeleted() {
         serviceAt(BEFORE_MIDNIGHT).delete(ME, ID);
 
