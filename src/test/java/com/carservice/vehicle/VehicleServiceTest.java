@@ -9,6 +9,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.carservice.audit.AuditAction;
@@ -33,6 +34,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -51,6 +54,7 @@ class VehicleServiceTest {
             new SignedInUser(UUID.randomUUID(), ME.shopId(), UUID.randomUUID(), Role.OWNER);
 
     private static final UUID CUSTOMER = UUID.randomUUID();
+    private static final UUID FORMER_CUSTOMER = UUID.randomUUID();
 
     private final VehicleRepository vehicles = mock();
     private final VehicleQueries queries = mock();
@@ -114,6 +118,48 @@ class VehicleServiceTest {
     }
 
     @Test
+    void leavesPastWorkWithTheOwnerWhoSoldTheVehicle() {
+        serviceAt(BEFORE_MIDNIGHT).changeCustomer(ME, ownedVehicle(), givenTo(CUSTOMER, CustomerChangeMode.TRANSFER));
+
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    void correctsThePastWorkOfAVehicleThatWasOnTheWrongCustomer() {
+        serviceAt(BEFORE_MIDNIGHT).changeCustomer(ME, ownedVehicle(), givenTo(CUSTOMER, CustomerChangeMode.CORRECTION));
+
+        verify(events).publishEvent(new PastWorkReassigned(ID, FORMER_CUSTOMER, CUSTOMER));
+    }
+
+    @ParameterizedTest
+    @EnumSource(CustomerChangeMode.class)
+    void givesTheFirstCustomerAllPastWork(CustomerChangeMode mode) {
+        serviceAt(BEFORE_MIDNIGHT).changeCustomer(ME, ID, givenTo(CUSTOMER, mode));
+
+        verify(events).publishEvent(new PastWorkReassigned(ID, null, CUSTOMER));
+    }
+
+    @Test
+    void locksTheCustomerBeforeTheVehicle() {
+        serviceAt(BEFORE_MIDNIGHT).changeCustomer(ME, ID, givenTo(CUSTOMER, CustomerChangeMode.TRANSFER));
+
+        var order = inOrder(customers, vehicles);
+        order.verify(customers).findAndLockShared(CUSTOMER);
+        order.verify(vehicles).findAndLock(ID);
+    }
+
+    @Test
+    void givesNoVehicleAwayThatChangedMeanwhileOrToSomeoneUnknown() {
+        var stale = new ChangeVehicleCustomerRequest(CUSTOMER, CustomerChangeMode.TRANSFER, 1);
+        var toNobodyHere = givenTo(UUID.randomUUID(), CustomerChangeMode.TRANSFER);
+
+        assertRefused(ErrorCode.STALE_VERSION, () -> serviceAt(BEFORE_MIDNIGHT).changeCustomer(ME, ID, stale));
+        assertRefused(
+                ErrorCode.CUSTOMER_NOT_FOUND, () -> serviceAt(BEFORE_MIDNIGHT).changeCustomer(ME, ID, toNobodyHere));
+        verify(vehicles, never()).saveAndFlush(any());
+    }
+
+    @Test
     void refusesALowerMileageWithoutAReason() {
         assertRefused(
                 ErrorCode.MILEAGE_CONFLICT, () -> serviceAt(BEFORE_MIDNIGHT).update(OWNER, ID, driven(124_999, null)));
@@ -171,7 +217,16 @@ class VehicleServiceTest {
                 ErrorCode.VEHICLE_NOT_FOUND, () -> serviceAt(BEFORE_MIDNIGHT).get(other));
         assertRefused(
                 ErrorCode.VEHICLE_NOT_FOUND, () -> serviceAt(BEFORE_MIDNIGHT).delete(ME, other));
-        verify(events, never()).publishEvent(any());
+        verifyNoInteractions(events);
+    }
+
+    private UUID ownedVehicle() {
+        vehicles.findById(ID).orElseThrow().giveTo(FORMER_CUSTOMER);
+        return ID;
+    }
+
+    private static ChangeVehicleCustomerRequest givenTo(UUID customer, CustomerChangeMode mode) {
+        return new ChangeVehicleCustomerRequest(customer, mode, 2);
     }
 
     private VehicleService serviceAt(Instant now) {

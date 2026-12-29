@@ -128,6 +128,50 @@ class OverlapIT {
                 .isZero();
     }
 
+    /** The work must name one of the two owners, the one who had the car when the work was saved. */
+    @ParameterizedTest
+    @CsvSource({
+        "TRANSFER, true, Ana Pop",
+        "TRANSFER, false, Dan Rus",
+        "CORRECTION, true, Dan Rus",
+        "CORRECTION, false, Dan Rus"
+    })
+    void namesOneOwnerOnWorkThatIsSavedWhileTheCarChangesHands(String mode, boolean workFirst, String named) {
+        UUID car = shops.addVehicle(owner, shops.addCustomer(owner, "Ana Pop"));
+        UUID dan = shops.addCustomer(owner, "Dan Rus");
+        Supplier<ApiResponse> addWork = () -> api.post("/service-records")
+                .as(owner)
+                .json(Bodies.newWork(car, owner.userId()))
+                .send()
+                .expect(201);
+        Supplier<ApiResponse> handOver = () -> handOver(car, dan, mode).expect(200);
+
+        queue.at("vehicles", car, workFirst ? List.of(addWork, handOver) : List.of(handOver, addWork));
+
+        assertThat(customerOfTheWorkOn(car)).isEqualTo(named);
+    }
+
+    /** Someone has the job open while the car is put on the right customer. Saving must not bring the wrong one back. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void keepsACorrectedCustomerOnWorkThatIsEditedMeanwhile(boolean editFirst) {
+        UUID car = shops.addVehicle(owner, shops.addCustomer(owner, "Ana Pop"));
+        UUID dan = shops.addCustomer(owner, "Dan Rus");
+        UUID work = shops.addWork(owner, car);
+        // The same mileage, so that the version of the car stays as it is.
+        Map<String, Object> change = Bodies.with(Bodies.workChange(owner.userId(), 0), "mileageKm", 125_000);
+        Supplier<ApiResponse> edit = () -> api.put("/service-records/" + work)
+                .as(owner)
+                .json(change)
+                .send()
+                .expect(200);
+        Supplier<ApiResponse> correct = () -> handOver(car, dan, "CORRECTION").expect(200);
+
+        queue.at("service_records", work, editFirst ? List.of(edit, correct) : List.of(correct, edit));
+
+        assertThat(customerOfTheWorkOn(car)).isEqualTo("Dan Rus");
+    }
+
     /** Demoting is in UserIT. An owner can also be shut out, or removed. */
     @ParameterizedTest
     @CsvSource({"demote, remove", "remove, deactivate", "deactivate, remove"})
@@ -357,6 +401,26 @@ class OverlapIT {
 
     private ApiResponse delete(Target target) {
         return api.delete(target.path()).as(owner).send();
+    }
+
+    private ApiResponse handOver(UUID car, UUID customer, String mode) {
+        return api.put("/vehicles/" + car + "/customer")
+                .as(owner)
+                .json(Bodies.ownerChange(customer, mode, 0))
+                .send();
+    }
+
+    private String customerOfTheWorkOn(UUID car) {
+        return api.get("/service-records?vehicleId=" + car)
+                .as(owner)
+                .send()
+                .expect(200)
+                .json()
+                .get("items")
+                .get(0)
+                .get("customer")
+                .get("name")
+                .stringValue();
     }
 
     private void assertGone(Target target) {

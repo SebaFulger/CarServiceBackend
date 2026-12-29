@@ -11,6 +11,7 @@ import static com.carservice.support.Bodies.newEmail;
 import static com.carservice.support.Bodies.newVehicle;
 import static com.carservice.support.Bodies.newWork;
 import static com.carservice.support.Bodies.ownChange;
+import static com.carservice.support.Bodies.ownerChange;
 import static com.carservice.support.Bodies.passwordChange;
 import static com.carservice.support.Bodies.passwordReset;
 import static com.carservice.support.Bodies.refresh;
@@ -93,6 +94,7 @@ class RolesIT {
             GET /vehicles/{id}            | 200 200 200 401
             PUT /vehicles/{id}            | 200 200 403 401
             DELETE /vehicles/{id}         | 204 403 403 401
+            PUT /vehicles/{id}/customer   | 200 200 403 401
             GET /service-records          | 200 200 200 401
             POST /service-records         | 201 201 403 401
             GET /service-records/{id}     | 200 200 200 401
@@ -233,6 +235,8 @@ class RolesIT {
             case "POST /vehicles" -> api.post("/vehicles").json(newVehicle());
             case "GET /vehicles/{id}" -> api.get("/vehicles/" + addVehicle());
             case "PUT /vehicles/{id}" -> api.put("/vehicles/" + addVehicle()).json(vehicleChange(0));
+            case "PUT /vehicles/{id}/customer" ->
+                api.put("/vehicles/" + addVehicle() + "/customer").json(ownerChange(addCustomer(), "TRANSFER", 0));
             case "DELETE /vehicles/{id}" -> api.delete("/vehicles/" + addVehicle());
             case "POST /service-records" -> api.post("/service-records").json(newWork(addVehicle(), caller.userId()));
             case "GET /service-records/{id}" -> api.get("/service-records/" + addWork());

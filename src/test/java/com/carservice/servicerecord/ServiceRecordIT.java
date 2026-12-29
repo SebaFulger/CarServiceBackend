@@ -89,6 +89,37 @@ class ServiceRecordIT {
     }
 
     @Test
+    void keepsThePastOwnerAfterASaleAndNamesTheRightOneAfterACorrection() {
+        Session owner = shops.registerOwner();
+        UUID vehicle = shops.addVehicle(owner);
+        UUID beforeAnyone = shops.addWork(owner, vehicle);
+        assertThat(get(owner, beforeAnyone).json().has("customer")).isFalse();
+
+        // The first customer gets the work from before, whatever the reason.
+        giveTo(owner, vehicle, shops.addCustomer(owner, "Ana Pop"), "TRANSFER", 0);
+        assertThat(customerOf(owner, beforeAnyone)).isEqualTo("Ana Pop");
+
+        giveTo(owner, vehicle, shops.addCustomer(owner, "Dan Ruz"), "TRANSFER", 1);
+        UUID afterTheSale = shops.addWork(owner, vehicle);
+        assertThat(customerOf(owner, beforeAnyone)).isEqualTo("Ana Pop");
+        assertThat(customerOf(owner, afterTheSale)).isEqualTo("Dan Ruz");
+
+        // It was another Dan who bought it. Ana did own it.
+        giveTo(owner, vehicle, shops.addCustomer(owner, "Dan Rus"), "CORRECTION", 2);
+        assertThat(customerOf(owner, beforeAnyone)).isEqualTo("Ana Pop");
+        assertThat(customerOf(owner, afterTheSale)).isEqualTo("Dan Rus");
+        assertThat(records(owner, "?q=ruz")).isEmpty();
+
+        api.put("/vehicles/" + vehicle + "/customer")
+                .as(owner)
+                .json(Map.of("mode", "CORRECTION", "version", 3))
+                .send()
+                .expect(200);
+        assertThat(get(owner, afterTheSale).json().has("customer")).isFalse();
+        assertThat(customerOf(owner, beforeAnyone)).isEqualTo("Ana Pop");
+    }
+
+    @Test
     void givesTheVehicleTheMileageOfItsNewestWork() {
         Session owner = shops.registerOwner();
         UUID vehicle = addVehicle(owner, "CJ 12 STF");
@@ -354,6 +385,21 @@ class ServiceRecordIT {
                 .send()
                 .expect(201)
                 .id();
+    }
+
+    private void giveTo(Session caller, UUID vehicle, UUID customer, String mode, int version) {
+        JsonNode given = api.put("/vehicles/" + vehicle + "/customer")
+                .as(caller)
+                .json(Bodies.ownerChange(customer, mode, version))
+                .send()
+                .expect(200)
+                .json();
+        assertThat(given.get("customer").get("id").stringValue()).isEqualTo(customer.toString());
+        assertThat(given.get("version").intValue()).isEqualTo(version + 1);
+    }
+
+    private String customerOf(Session caller, UUID work) {
+        return get(caller, work).expect(200).json().get("customer").get("name").stringValue();
     }
 
     private int mileageOf(Session caller, UUID vehicle) {

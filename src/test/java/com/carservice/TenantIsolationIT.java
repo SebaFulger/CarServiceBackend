@@ -11,6 +11,7 @@ import static com.carservice.support.Bodies.newEmail;
 import static com.carservice.support.Bodies.newVehicle;
 import static com.carservice.support.Bodies.newWork;
 import static com.carservice.support.Bodies.ownChange;
+import static com.carservice.support.Bodies.ownerChange;
 import static com.carservice.support.Bodies.passwordChange;
 import static com.carservice.support.Bodies.passwordReset;
 import static com.carservice.support.Bodies.refresh;
@@ -107,7 +108,7 @@ class TenantIsolationIT {
         }
     }
 
-    private record Mine(Session owner, UUID vehicle, UUID work) {}
+    private record Mine(Session owner, UUID customer, UUID vehicle, UUID work) {}
 
     /** From links in emails to us that nobody has used. */
     private record Tokens(String registration, String password, String email, String invitation) {}
@@ -264,6 +265,18 @@ class TenantIsolationIT {
                         "id",
                         "VEHICLE_NOT_FOUND",
                         their -> api.put("/vehicles/" + their.vehicle()).json(vehicleChange(0))),
+                new Borrowing(
+                        "PUT /vehicles/{id}/customer",
+                        "id",
+                        "VEHICLE_NOT_FOUND",
+                        their -> api.put("/vehicles/" + their.vehicle() + "/customer")
+                                .json(ownerChange(mine.customer(), "CORRECTION", 0))),
+                new Borrowing(
+                        "PUT /vehicles/{id}/customer",
+                        "customerId",
+                        "CUSTOMER_NOT_FOUND",
+                        their -> api.put("/vehicles/" + mine.vehicle() + "/customer")
+                                .json(ownerChange(their.customer(), "CORRECTION", 0))),
                 new Borrowing(
                         "DELETE /vehicles/{id}",
                         "id",
@@ -500,8 +513,9 @@ class TenantIsolationIT {
 
     private Mine openShop() {
         Session owner = shops.registerOwner();
-        UUID vehicle = shops.addVehicle(owner, shops.addCustomer(owner, "Ana Pop"));
-        return new Mine(owner, vehicle, shops.addWork(owner, vehicle));
+        UUID customer = shops.addCustomer(owner, "Ana Pop");
+        UUID vehicle = shops.addVehicle(owner, customer);
+        return new Mine(owner, customer, vehicle, shops.addWork(owner, vehicle));
     }
 
     private Map<String, Object> theirCar(Map<String, Object> body) {

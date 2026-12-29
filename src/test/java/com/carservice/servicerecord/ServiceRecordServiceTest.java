@@ -22,6 +22,7 @@ import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
 import com.carservice.user.User;
 import com.carservice.user.UserRepository;
+import com.carservice.vehicle.PastWorkReassigned;
 import com.carservice.vehicle.Vehicle;
 import com.carservice.vehicle.VehicleDeleted;
 import com.carservice.vehicle.VehicleRepository;
@@ -234,6 +235,15 @@ class ServiceRecordServiceTest {
         service.deleteAllOf(new VehicleDeleted(VEHICLE));
 
         verify(records).deleteAllOfVehicle(VEHICLE);
+    }
+
+    @Test
+    void putsPastWorkOnTheRightCustomer() {
+        UUID right = UUID.randomUUID();
+
+        service.nameTheRightCustomer(new PastWorkReassigned(VEHICLE, CUSTOMER, right));
+
+        verify(records).replaceCustomer(VEHICLE, CUSTOMER, right);
     }
 
     @Test

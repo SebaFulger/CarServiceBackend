@@ -62,6 +62,10 @@ public class Vehicle extends BusinessEntity {
         this.customerId = details.customerId();
     }
 
+    void giveTo(@Nullable UUID customerId) {
+        this.customerId = customerId;
+    }
+
     /** Taken from the newest work on the vehicle. */
     public void updateMileage(int mileageKm) {
         this.mileageKm = mileageKm;

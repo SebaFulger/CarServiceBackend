@@ -92,6 +92,26 @@ class VehicleService {
     }
 
     /**
+     * The customer is locked before the vehicle, as everywhere. Work that is being saved holds the vehicle, so it names
+     * the customer from before or the new one, and is corrected with the rest.
+     */
+    @Transactional
+    VehicleResponse changeCustomer(SignedInUser me, UUID id, ChangeVehicleCustomerRequest request) {
+        requireCustomer(request.customerId());
+        Vehicle vehicle = vehicles.findAndLock(id).orElseThrow(VehicleService::notFound);
+        vehicle.requireVersion(request.version());
+        VehicleDetails before = vehicle.details();
+        vehicle.giveTo(request.customerId());
+        vehicles.saveAndFlush(vehicle);
+        // The first customer of a vehicle gets the work from when nobody had written down whose it was.
+        if (request.mode() == CustomerChangeMode.CORRECTION || before.customerId() == null) {
+            events.publishEvent(new PastWorkReassigned(id, before.customerId(), request.customerId()));
+        }
+        logChange(me, AuditAction.CUSTOMER_CHANGED, id, before, vehicle.details());
+        return get(id);
+    }
+
+    /**
      * Locks the vehicle before its records are deleted. Hibernate writes the vehicle last, and without the lock
      * someone could add a record in between that outlives its car.
      */

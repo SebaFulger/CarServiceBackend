@@ -715,6 +715,33 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         default: { $ref: "#/components/responses/Error" }
 
+  /vehicles/{id}/customer:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    put:
+      tags: [vehicles]
+      operationId: changeVehicleCustomer
+      summary: Give a vehicle another owner
+      description: |
+        Roles: OWNER, MECHANIC. The history stays with the vehicle. With `TRANSFER`, past work keeps the customer who
+        brought the vehicle in, and its share links stop working. With `CORRECTION`, past work that names the wrong
+        customer gets the right one. A vehicle without a customer hands its first one to all its past work, in both
+        modes. 404 `CUSTOMER_NOT_FOUND` if the customer does not exist in the shop.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangeVehicleCustomerRequest" }
+      responses:
+        "200":
+          description: Vehicle updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Vehicle" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
   /vehicles/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -1499,6 +1526,16 @@ components:
       minLength: 3
       maxLength: 500
       description: Why a lower mileage is right, such as a new odometer. Ignored if there is no conflict.
+
+    ChangeVehicleCustomerRequest:
+      type: object
+      required: [mode, version]
+      properties:
+        customerId: { type: string, format: uuid, description: Without it the vehicle has no customer. }
+        mode:
+          type: string
+          enum: [TRANSFER, CORRECTION]
+        version: { type: integer, format: int32 }
 
     ServiceRecordSort:
       type: string

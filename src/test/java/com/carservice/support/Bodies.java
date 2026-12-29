@@ -107,6 +107,11 @@ public final class Bodies {
         return with(with(newCustomer(), "name", "Ana Popescu"), "version", version);
     }
 
+    /** @param mode TRANSFER or CORRECTION */
+    public static Map<String, Object> ownerChange(UUID customer, String mode, int version) {
+        return new HashMap<>(Map.of("customerId", customer, "mode", mode, "version", version));
+    }
+
     /**
      * With a plate and a VIN that no other body has, and without a customer, who has to exist. The mileage is the one
      * of {@link #newWork}, so that work leaves the vehicle and its version as they are.

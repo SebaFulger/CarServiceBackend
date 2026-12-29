@@ -73,6 +73,16 @@ class VehicleController {
         return vehicles.update(me, id, request);
     }
 
+    @RolesAllowed({"OWNER", "MECHANIC"})
+    @PutMapping("/{id}/customer")
+    @Refuses({404, 409})
+    VehicleResponse changeVehicleCustomer(
+            @AuthenticationPrincipal SignedInUser me,
+            @PathVariable UUID id,
+            @Valid @RequestBody ChangeVehicleCustomerRequest request) {
+        return vehicles.changeCustomer(me, id, request);
+    }
+
     @RolesAllowed("OWNER")
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)

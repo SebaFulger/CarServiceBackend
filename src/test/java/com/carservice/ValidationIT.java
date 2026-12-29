@@ -402,6 +402,7 @@ class ValidationIT {
         UUID colleague = shops.addColleague(caller, "MECHANIC").userId();
         UUID customer = shops.addCustomer(caller, "Ana Pop");
         UUID vehicle = shops.addVehicle(caller);
+        UUID soldVehicle = shops.addVehicle(caller);
         UUID work = shops.addWork(caller, vehicle);
         String refreshed =
                 shops.signInOnMobile(caller.email(), caller.password()).refreshToken();
@@ -453,6 +454,10 @@ class ValidationIT {
                         "/vehicles/" + vehicle,
                         Bodies.with(Bodies.vehicleChange(0), "mileageOverrideReason", "Alt kilometraj la bord"),
                         200));
+        valid.put(
+                "PUT /vehicles/{id}/customer",
+                new Request(
+                        "/vehicles/" + soldVehicle + "/customer", Bodies.ownerChange(customer, "TRANSFER", 0), 200));
         valid.put(
                 "POST /service-records",
                 new Request("/service-records", Bodies.newWork(vehicle, caller.userId()), 201));

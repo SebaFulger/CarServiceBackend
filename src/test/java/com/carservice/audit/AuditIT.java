@@ -6,6 +6,7 @@ import static com.carservice.support.Bodies.invitation;
 import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.newEmail;
 import static com.carservice.support.Bodies.ownChange;
+import static com.carservice.support.Bodies.ownerChange;
 import static com.carservice.support.Bodies.passwordChange;
 import static com.carservice.support.Bodies.shopChange;
 import static com.carservice.support.Bodies.vehicleChange;
@@ -245,6 +246,33 @@ class AuditIT {
                 .contains("{\"field\":\"customerId\",\"after\":\"%s\"}".formatted(customer), "{\"field\":\"notes\"}");
     }
 
+    @Test
+    void namesBothOwnersOfAVehicleByTheirIds() {
+        Session owner = shops.registerOwner();
+        UUID ana = shops.addCustomer(owner, "Ana Pop");
+        UUID dan = shops.addCustomer(owner, "Dan Rus");
+        UUID vehicle = shops.addVehicle(owner, ana);
+        api.put("/vehicles/" + vehicle + "/customer")
+                .as(owner)
+                .json(ownerChange(dan, "TRANSFER", 0))
+                .send()
+                .expect(200);
+        api.put("/vehicles/" + vehicle + "/customer")
+                .as(owner)
+                .json(ownerChange(dan, "CORRECTION", 1))
+                .send()
+                .expect(200);
+
+        List<JsonNode> story = entries(owner, "subjectId=" + vehicle);
+
+        // The second time nothing was left to change.
+        assertThat(story)
+                .extracting(entry -> entry.get("action").stringValue())
+                .containsExactly("CUSTOMER_CHANGED", "CREATED");
+        assertThat(story.getFirst().get("changes").toString())
+                .isEqualTo("[{\"field\":\"customerId\",\"before\":\"%s\",\"after\":\"%s\"}]".formatted(ana, dan));
+    }
+
     /** Everything that can be changed today, once. An erasure would have nothing to remove from the log. */
     @Test
     void hasAnEntryForEveryChangeAndNothingAboutAPersonInAnyOfThem() {
@@ -272,6 +300,11 @@ class AuditIT {
                 .as(owner)
                 .json(with(
                         with(vehicleChange(1), "mileageKm", 90_000), "mileageOverrideReason", "Alt kilometraj la bord"))
+                .send()
+                .expect(200);
+        api.put("/vehicles/" + vehicle + "/customer")
+                .as(owner)
+                .json(ownerChange(shops.addCustomer(owner, "Dan Rus"), "CORRECTION", 2))
                 .send()
                 .expect(200);
         UUID work = shops.addWork(owner, vehicle);
@@ -322,6 +355,7 @@ class AuditIT {
                         "CREATED VEHICLE",
                         "UPDATED VEHICLE",
                         "MILEAGE_OVERRIDDEN VEHICLE",
+                        "CUSTOMER_CHANGED VEHICLE",
                         "DELETED VEHICLE",
                         "CREATED SERVICE_RECORD",
                         "UPDATED SERVICE_RECORD",
@@ -334,6 +368,7 @@ class AuditIT {
                                 "Moldovan",
                                 "Rusu",
                                 "Ana Pop",
+                                "Dan Rus",
                                 "Horea",
                                 "ora 16",
                                 "SMS",

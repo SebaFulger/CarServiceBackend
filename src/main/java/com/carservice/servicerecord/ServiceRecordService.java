@@ -13,6 +13,7 @@ import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
 import com.carservice.user.UserRepository;
+import com.carservice.vehicle.PastWorkReassigned;
 import com.carservice.vehicle.Vehicle;
 import com.carservice.vehicle.VehicleDeleted;
 import com.carservice.vehicle.VehicleRepository;
@@ -119,6 +120,12 @@ class ServiceRecordService {
     @EventListener
     void deleteAllOf(VehicleDeleted event) {
         records.deleteAllOfVehicle(event.vehicleId());
+    }
+
+    /** Part of the transaction that gives the vehicle to someone else, which has already locked it. */
+    @EventListener
+    void nameTheRightCustomer(PastWorkReassigned event) {
+        records.replaceCustomer(event.vehicleId(), event.from(), event.to());
     }
 
     @EventListener
