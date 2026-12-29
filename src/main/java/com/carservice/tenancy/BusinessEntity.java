@@ -34,6 +34,11 @@ public abstract class BusinessEntity extends TenantOwnedEntity implements Versio
         return updatedAt;
     }
 
+    /** For a change that is only in rows which belong to this one. Without it the version would stay as it is. */
+    protected void touch(Instant now) {
+        this.updatedAt = now;
+    }
+
     @Override
     public Integer getVersion() {
         return version;

@@ -33,8 +33,8 @@ class RecordRules implements ModelConverter {
         Class<?> described = Json.mapper().constructType(type.getType()).getRawClass();
         if (schema != null && described.isRecord()) {
             Schema<?> definition = definition(schema, context);
+            requireText(described, definition);
             if (described.getSimpleName().endsWith("Request")) {
-                requireText(described, definition);
                 describeEmails(described, definition);
                 setOffUnlessSent(described, definition);
             } else {

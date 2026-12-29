@@ -19,11 +19,13 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 /**
  * An OpenAPI document as one line per fact, such as "GET /vehicles, query q: maxLength" = "100". What never reaches
- * the wire is left out (ADR 0005): names of schemas, descriptions, examples, tags, and a minimum length of zero.
+ * the wire is left out (ADR 0005): names of schemas, descriptions, examples, tags, and a minimum of no letters or items.
  */
 public final class ApiDescription {
 
     private static final Set<String> NOT_ON_THE_WIRE = Set.of("description", "example", "examples", "title");
+
+    private static final Set<String> FROM_NOTHING = Set.of("minLength", "minItems");
 
     private final Map<String, Object> document;
     private final SortedMap<String, String> facts = new TreeMap<>();
@@ -113,7 +115,7 @@ public final class ApiDescription {
 
     private void addFact(String place, String keyword, Object value) {
         String text = value instanceof Number ? plain(value) : value.toString();
-        boolean saysNothing = NOT_ON_THE_WIRE.contains(keyword) || keyword.equals("minLength") && text.equals("0");
+        boolean saysNothing = NOT_ON_THE_WIRE.contains(keyword) || FROM_NOTHING.contains(keyword) && text.equals("0");
         if (!saysNothing) {
             facts.put(place + ": " + keyword, text);
         }

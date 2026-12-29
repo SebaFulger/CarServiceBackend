@@ -51,6 +51,7 @@ class SchemaIT {
         long customers = count(database, "customers");
         long vehicles = count(database, "vehicles");
         long records = count(database, "service_records");
+        long lines = count(database, "work_lines");
 
         run("db/demo/R__demo_data.sql", database);
 
@@ -59,6 +60,7 @@ class SchemaIT {
         assertThat(count(database, "customers")).isPositive().isEqualTo(customers);
         assertThat(count(database, "vehicles")).isPositive().isEqualTo(vehicles);
         assertThat(count(database, "service_records")).isPositive().isEqualTo(records);
+        assertThat(count(database, "work_lines")).isPositive().isEqualTo(lines);
     }
 
     @Test

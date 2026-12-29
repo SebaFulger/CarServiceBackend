@@ -8,7 +8,7 @@ public enum FieldErrorCode {
     INVALID_FORMAT("has the wrong format"),
     INVALID_VALUE("is not one of the allowed values"),
     OUT_OF_RANGE("is outside the allowed range"),
-    TOO_MANY_DECIMALS("has more than two decimals"),
+    TOO_MANY_DECIMALS("has too many decimals"),
     IN_FUTURE("is in the future"),
     OUT_OF_ORDER("does not fit the values before and after it"),
     TAKEN("is already in use"),

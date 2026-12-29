@@ -50,7 +50,7 @@ class OverlapIT {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"shops", "users", "customers", "vehicles", "service_records"})
+    @ValueSource(strings = {"shops", "users", "customers", "vehicles", "service_records", "job_templates"})
     void savesOnlyTheFirstOfTwoEditsOfOneVersion(String table) {
         Target target = target(table);
 
@@ -68,7 +68,9 @@ class OverlapIT {
         "vehicles, true",
         "vehicles, false",
         "service_records, true",
-        "service_records, false"
+        "service_records, false",
+        "job_templates, true",
+        "job_templates, false"
     })
     void keepsWhatIsDeletedDeletedWhenItIsEditedMeanwhile(String table, boolean deletionFirst) {
         Target target = target(table);
@@ -431,6 +433,10 @@ class OverlapIT {
             case "service_records" -> {
                 UUID work = shops.addWork(owner, shops.addVehicle(owner));
                 yield new Target(table, work, "/service-records/" + work, Bodies.workChange(owner.userId(), 0));
+            }
+            case "job_templates" -> {
+                UUID template = shops.addTemplate(owner);
+                yield new Target(table, template, "/job-templates/" + template, Bodies.templateChange(0));
             }
             default -> throw new IllegalArgumentException(table);
         };

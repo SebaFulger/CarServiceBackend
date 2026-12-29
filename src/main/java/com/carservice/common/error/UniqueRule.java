@@ -9,7 +9,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 public enum UniqueRule {
     EMAIL("uq_users_email", ErrorCode.EMAIL_TAKEN, "email"),
     LICENSE_PLATE("uq_vehicles_license_plate", ErrorCode.LICENSE_PLATE_TAKEN, "licensePlate"),
-    VIN("uq_vehicles_vin", ErrorCode.VIN_TAKEN, "vin");
+    VIN("uq_vehicles_vin", ErrorCode.VIN_TAKEN, "vin"),
+    TEMPLATE_NAME("uq_job_templates_name", ErrorCode.TEMPLATE_NAME_TAKEN, "name");
 
     private final String constraint;
     private final ErrorCode code;

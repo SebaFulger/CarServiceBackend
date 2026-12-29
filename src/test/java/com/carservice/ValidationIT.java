@@ -48,7 +48,9 @@ import tools.jackson.databind.JsonNode;
 class ValidationIT {
 
     private static final Object LEFT_OUT = new Object();
-    private static final Pattern FACT = Pattern.compile("(\\S+ \\S+), body application/json \\.(\\w+): (\\w+)");
+    private static final Pattern FACT =
+            Pattern.compile("(\\S+ \\S+), body application/json \\.(\\w+(?: \\[] \\.\\w+)?): (\\w+)");
+    private static final Pattern IN_A_LIST = Pattern.compile("(\\w+)\\[0]\\.(\\w+)");
 
     @Autowired
     private ApiClient api;
@@ -69,7 +71,11 @@ class ValidationIT {
     /** A valid request. The tests change one thing about it. */
     private record Request(String path, Map<String, Object> body, int status) {}
 
-    /** One property of a request body, with its keywords from the contract. */
+    /**
+     * One property of a request body, with its keywords from the contract.
+     *
+     * @param name for a list of objects, one of a property in the first of them, such as lines[0].quantity
+     */
     private record Field(String endpoint, String name, Map<String, String> rules) {
 
         boolean isRequired() {
@@ -108,10 +114,7 @@ class ValidationIT {
     @MethodSource("wrongValues")
     void namesTheFieldThatIsWrong(String endpoint, String field, Object value, String code) {
         Request valid = requestFor(endpoint);
-        Map<String, Object> body = Bodies.with(valid.body(), field, value);
-        if (value == LEFT_OUT) {
-            body.remove(field);
-        }
+        Map<String, Object> body = with(valid.body(), field, value);
 
         ApiResponse answer = call(owner, endpoint, valid).json(body).send();
 
@@ -120,6 +123,25 @@ class ValidationIT {
         } else {
             answer.expectError(400, "VALIDATION_FAILED", field + " " + code);
         }
+    }
+
+    private static Map<String, Object> with(Map<String, Object> body, String field, Object value) {
+        Matcher inAList = IN_A_LIST.matcher(field);
+        if (inAList.matches()) {
+            List<Object> changed = new ArrayList<>((List<?>) body.get(inAList.group(1)));
+            changed.set(0, with(objectAt(changed.getFirst()), inAList.group(2), value));
+            return Bodies.with(body, inAList.group(1), changed);
+        }
+        Map<String, Object> changed = Bodies.with(body, field, value);
+        if (value == LEFT_OUT) {
+            changed.remove(field);
+        }
+        return changed;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> objectAt(Object item) {
+        return (Map<String, Object>) item;
     }
 
     private static Stream<Arguments> wrongValues() {
@@ -152,6 +174,7 @@ class ValidationIT {
             }
             case "number" -> Stream.of("5.50", true, List.of(5)).forEach(value -> wrong.put(value, "INVALID_FORMAT"));
             case "boolean" -> Stream.of("true", 1).forEach(value -> wrong.put(value, "INVALID_FORMAT"));
+            case "array" -> Stream.of("x", 5, Map.of("x", 1)).forEach(value -> wrong.put(value, "INVALID_FORMAT"));
             default -> throw new IllegalStateException("No wrong values for " + field);
         }
         if (field.isPlainText()) {
@@ -190,7 +213,7 @@ class ValidationIT {
 
     /** Rules the contract can only describe. By name, so that they hold for every request that has the field. */
     private static Map<Object, String> wrongByTheTextOfTheContract(Field field) {
-        return switch (field.name()) {
+        return switch (field.name().replaceAll(".*\\.", "")) {
             // Short enough as sent, but not a plate or a VIN once the spaces and hyphens are gone.
             case "licensePlate" -> Map.of("-", "INVALID_FORMAT", "CJ 12 345 678 901", "INVALID_FORMAT");
             case "vin" ->
@@ -198,7 +221,8 @@ class ValidationIT {
                         "UU1KSD0A65800000", "INVALID_FORMAT",
                         "UU1KSD0A6580000012", "INVALID_FORMAT",
                         "OU1KSD0A658000001", "INVALID_FORMAT");
-            case "total", "labourRate" -> Map.of(new BigDecimal("5.005"), "TOO_MANY_DECIMALS");
+            case "total", "labourRate", "unitPrice" -> Map.of(new BigDecimal("5.005"), "TOO_MANY_DECIMALS");
+            case "quantity" -> Map.of(new BigDecimal("5.0005"), "TOO_MANY_DECIMALS");
             case "year" -> Map.of(3000, "OUT_OF_RANGE");
             case "serviceDate" -> Map.of("9999-12-31", "IN_FUTURE");
             case "inspectionExpiresOn", "insuranceExpiresOn", "roadTaxExpiresOn" ->
@@ -298,17 +322,20 @@ class ValidationIT {
                     atTheLimit.put(field.name(), new BigDecimal(field.rules().get(limit)));
                 } else if (limit.equals("maximum") && field.isPlainText() && !isSecretOrIdentifier(field)) {
                     int length = Integer.parseInt(field.rules().get("maxLength"));
-                    atTheLimit.put(field.name(), "ș".repeat(length));
+                    // Another letter in a change, because the names of templates are unique.
+                    atTheLimit.put(field.name(), (endpoint.startsWith("PUT") ? "ț" : "ș").repeat(length));
                 }
             }
-            Map<String, Object> body = new HashMap<>(request.body());
-            body.putAll(atTheLimit);
+            Map<String, Object> body = request.body();
+            for (var each : atTheLimit.entrySet()) {
+                body = with(body, each.getKey(), each.getValue());
+            }
 
             ApiResponse answer = call(caller, endpoint, request).json(body).send();
 
             assertThat(answer.status()).as(endpoint + answer.text()).isEqualTo(request.status());
             atTheLimit.forEach((name, value) -> {
-                JsonNode shown = answer.text().isEmpty() ? null : answer.json().get(name);
+                JsonNode shown = answer.text().isEmpty() ? null : valueAt(answer.json(), name);
                 if (shown != null && shown.isNumber()) {
                     assertThat(shown.decimalValue()).isEqualByComparingTo((BigDecimal) value);
                 } else if (shown != null) {
@@ -316,6 +343,11 @@ class ValidationIT {
                 }
             });
         });
+    }
+
+    private static JsonNode valueAt(JsonNode answer, String field) {
+        Matcher inAList = IN_A_LIST.matcher(field);
+        return inAList.matches() ? answer.get(inAList.group(1)).get(0).get(inAList.group(2)) : answer.get(field);
     }
 
     /** These have their own rules, which other tests are about. */
@@ -487,6 +519,10 @@ class ValidationIT {
         valid.put(
                 "PUT /service-records/{id}",
                 new Request("/service-records/" + work, Bodies.workChange(caller.userId(), 0), 200));
+        valid.put("POST /job-templates", new Request("/job-templates", Bodies.newTemplate(), 201));
+        valid.put(
+                "PUT /job-templates/{id}",
+                new Request("/job-templates/" + shops.addTemplate(caller), Bodies.templateChange(0), 200));
         valid.put(
                 "PUT /users/me/password",
                 new Request(
@@ -501,9 +537,9 @@ class ValidationIT {
         ApiDescription.contract().forEach((place, value) -> {
             Matcher fact = FACT.matcher(place);
             if (fact.matches()) {
+                String name = fact.group(2).replace(" [] ", "[0]");
                 fields.computeIfAbsent(
-                                fact.group(1) + " " + fact.group(2),
-                                key -> new Field(fact.group(1), fact.group(2), new TreeMap<>()))
+                                fact.group(1) + " " + name, key -> new Field(fact.group(1), name, new TreeMap<>()))
                         .rules()
                         .put(fact.group(3), value);
             }

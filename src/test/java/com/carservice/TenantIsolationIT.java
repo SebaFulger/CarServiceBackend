@@ -9,6 +9,7 @@ import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.newCustomer;
 import static com.carservice.support.Bodies.newEmail;
 import static com.carservice.support.Bodies.newShop;
+import static com.carservice.support.Bodies.newTemplate;
 import static com.carservice.support.Bodies.newVehicle;
 import static com.carservice.support.Bodies.newWork;
 import static com.carservice.support.Bodies.ownChange;
@@ -18,6 +19,7 @@ import static com.carservice.support.Bodies.passwordReset;
 import static com.carservice.support.Bodies.refresh;
 import static com.carservice.support.Bodies.shopChange;
 import static com.carservice.support.Bodies.signIn;
+import static com.carservice.support.Bodies.templateChange;
 import static com.carservice.support.Bodies.vehicleChange;
 import static com.carservice.support.Bodies.vinCheck;
 import static com.carservice.support.Bodies.with;
@@ -58,6 +60,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * Works in one shop with everything another shop has: its ids, its plate, the names of its customers. The answer has
@@ -87,6 +90,7 @@ class TenantIsolationIT {
             UUID customer,
             UUID vehicle,
             UUID work,
+            UUID template,
             String email,
             String plate,
             String vin,
@@ -133,7 +137,11 @@ class TenantIsolationIT {
     @Autowired
     private UserRepository users;
 
+    @Autowired
+    private JdbcClient jdbc;
+
     private final Belongings nobodys = new Belongings(
+            UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
@@ -167,6 +175,7 @@ class TenantIsolationIT {
                 customer,
                 vehicle,
                 shops.addWork(theirMechanic, vehicle),
+                shops.addTemplate(stranger),
                 theirMechanic.email(),
                 car.get("licensePlate").toString().replace(" ", ""),
                 car.get("vin").toString(),
@@ -234,6 +243,21 @@ class TenantIsolationIT {
                         "mechanicId",
                         "USER_NOT_FOUND",
                         their -> api.post("/service-records").json(newWork(mine.vehicle(), their.user()))),
+                new Borrowing(
+                        "GET /job-templates/{id}",
+                        "id",
+                        "JOB_TEMPLATE_NOT_FOUND",
+                        their -> api.get("/job-templates/" + their.template())),
+                new Borrowing(
+                        "PUT /job-templates/{id}",
+                        "id",
+                        "JOB_TEMPLATE_NOT_FOUND",
+                        their -> api.put("/job-templates/" + their.template()).json(templateChange(0))),
+                new Borrowing(
+                        "DELETE /job-templates/{id}",
+                        "id",
+                        "JOB_TEMPLATE_NOT_FOUND",
+                        their -> api.delete("/job-templates/" + their.template())),
                 new Borrowing(
                         "GET /audit-log",
                         "subjectId",
@@ -449,6 +473,15 @@ class TenantIsolationIT {
                         200,
                         me -> api.put("/vehicles/" + me.vehicle()).json(theirCar(vehicleChange(0)))),
                 new Own("GET /service-records", 200, me -> api.get("/service-records")),
+                new Own("GET /job-templates", 200, me -> {
+                    shops.addTemplate(me.owner());
+                    return api.get("/job-templates");
+                }),
+                // A name of another shop is free here.
+                new Own(
+                        "POST /job-templates",
+                        201,
+                        me -> api.post("/job-templates").json(with(newTemplate(), "name", nameOfTheirTemplate()))),
                 new Own("GET /audit-log", 200, me -> api.get("/audit-log?action=SIGNED_IN")));
     }
 
@@ -533,6 +566,13 @@ class TenantIsolationIT {
 
     private Map<String, Object> theirCar(Map<String, Object> body) {
         return with(with(body, "licensePlate", theirs.plate()), "vin", theirs.vin());
+    }
+
+    private String nameOfTheirTemplate() {
+        return jdbc.sql("SELECT name FROM job_templates WHERE id = ?")
+                .param(theirs.template())
+                .query(String.class)
+                .single();
     }
 
     private static String movedTo(UUID shop, Session session) {

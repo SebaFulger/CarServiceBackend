@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class AuditChangeTest {
@@ -20,6 +21,16 @@ class AuditChangeTest {
         assertThat(AuditChange.between(WORK, corrected))
                 .containsExactly(
                         new AuditChange("total", "1980.50", "2230.00"), new AuditChange("description", null, null));
+    }
+
+    @Test
+    void saysOfAListOnlyHowLongItIs() {
+        record Job(List<String> lines) {}
+
+        assertThat(AuditChange.between(new Job(List.of("Ulei")), new Job(List.of("Filtru", "Pentru Ana Pop"))))
+                .containsExactly(new AuditChange("lines", "1", "2"));
+        assertThat(AuditChange.between(new Job(List.of("Ulei")), new Job(List.of("Filtru"))))
+                .containsExactly(new AuditChange("lines", "1", "1"));
     }
 
     /** Whoever adds a field has to decide that it may be kept. Until then it is not. */

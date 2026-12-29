@@ -39,6 +39,7 @@ class QueryCountIT {
                 shops.addColleague(owner, "MECHANIC");
             }
             shops.invite(owner, Bodies.newEmail(), "MECHANIC");
+            shops.addTemplate(owner);
         }
 
         for (String list : List.of(
@@ -48,6 +49,7 @@ class QueryCountIT {
                 "/vehicles",
                 "/service-records",
                 "/service-records?q=dacia",
+                "/job-templates",
                 "/audit-log")) {
             String size = list + (list.contains("?") ? "&" : "?") + "size=";
             assertThat(statementsOf(owner, size + ROWS, ROWS)).as(list).isEqualTo(statementsOf(owner, size + 1, 1));

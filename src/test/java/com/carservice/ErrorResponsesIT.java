@@ -137,7 +137,7 @@ class ErrorResponsesIT {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/users/%20", "/vehicles/%20", "/service-records/%20"})
+    @ValueSource(strings = {"/users/%20", "/vehicles/%20", "/service-records/%20", "/job-templates/%20"})
     void namesABlankIdInThePath(String path) {
         api.get(path).as(shops.registerOwner()).send().expectError(400, "VALIDATION_FAILED", "id INVALID_FORMAT");
     }

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import com.carservice.common.ValidEmail;
 import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Valid;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
@@ -17,6 +18,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
+import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
@@ -86,13 +88,27 @@ class FieldErrorsTest {
         assertThat(errorsIn(form)).containsExactly(new ApiFieldError("total", expected));
     }
 
+    @Test
+    void saysWhichLineOfAListIsWrong() {
+        record Line(@NotNull BigDecimal quantity) {}
+        record Job(@Size(max = 3) List<@NotNull @Valid Line> lines) {}
+        var good = new Line(BigDecimal.ONE);
+
+        assertThat(errorsIn(new Job(Arrays.asList(good, null, new Line(null)))))
+                .containsExactly(
+                        new ApiFieldError("lines[1]", FieldErrorCode.REQUIRED),
+                        new ApiFieldError("lines[2].quantity", FieldErrorCode.REQUIRED));
+        assertThat(errorsIn(new Job(List.of(good, good, good, good))))
+                .containsExactly(new ApiFieldError("lines", FieldErrorCode.TOO_LONG));
+    }
+
     private static Form withText(String text) {
         return new Form(text, VALID.email(), VALID.phone(), VALID.year(), VALID.total());
     }
 
-    private static List<ApiFieldError> errorsIn(Form form) {
+    private static List<ApiFieldError> errorsIn(Record request) {
         Stream<ConstraintViolation<?>> violations =
-                validator.validate(form).stream().map(violation -> violation);
+                validator.validate(request).stream().map(violation -> violation);
         return FieldErrors.in(violations);
     }
 }

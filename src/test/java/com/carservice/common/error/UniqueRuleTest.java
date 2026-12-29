@@ -15,7 +15,8 @@ class UniqueRuleTest {
     @CsvSource({
         "uq_users_email, EMAIL_TAKEN, email",
         "uq_vehicles_license_plate, LICENSE_PLATE_TAKEN, licensePlate",
-        "uq_vehicles_vin, VIN_TAKEN, vin"
+        "uq_vehicles_vin, VIN_TAKEN, vin",
+        "uq_job_templates_name, TEMPLATE_NAME_TAKEN, name"
     })
     void reportsATakenValueOnItsField(String constraint, ErrorCode code, String field) {
         assertThat(UniqueRule.brokenBy(violationOf(constraint))).hasValueSatisfying(rule -> {

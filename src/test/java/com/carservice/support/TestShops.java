@@ -115,6 +115,15 @@ public final class TestShops {
                 .id();
     }
 
+    public UUID addTemplate(Session caller) {
+        return api.post("/job-templates")
+                .as(caller)
+                .json(Bodies.newTemplate())
+                .send()
+                .expect(201)
+                .id();
+    }
+
     public Session signIn(String email, String password) {
         ApiResponse response = api.post("/auth/login")
                 .json(Bodies.signIn(email, password))

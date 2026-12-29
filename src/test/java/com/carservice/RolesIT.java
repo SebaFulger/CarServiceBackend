@@ -9,6 +9,7 @@ import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.newCustomer;
 import static com.carservice.support.Bodies.newEmail;
 import static com.carservice.support.Bodies.newShop;
+import static com.carservice.support.Bodies.newTemplate;
 import static com.carservice.support.Bodies.newVehicle;
 import static com.carservice.support.Bodies.newWork;
 import static com.carservice.support.Bodies.ownChange;
@@ -19,6 +20,7 @@ import static com.carservice.support.Bodies.refresh;
 import static com.carservice.support.Bodies.registration;
 import static com.carservice.support.Bodies.shopChange;
 import static com.carservice.support.Bodies.signIn;
+import static com.carservice.support.Bodies.templateChange;
 import static com.carservice.support.Bodies.vehicleChange;
 import static com.carservice.support.Bodies.vinCheck;
 import static com.carservice.support.Bodies.workChange;
@@ -104,6 +106,11 @@ class RolesIT {
             GET /service-records/{id}     | 200 200 200 401
             PUT /service-records/{id}     | 200 200 403 401
             DELETE /service-records/{id}  | 204 403 403 401
+            GET /job-templates            | 200 200 200 401
+            POST /job-templates           | 201 403 403 401
+            GET /job-templates/{id}       | 200 200 200 401
+            PUT /job-templates/{id}       | 200 403 403 401
+            DELETE /job-templates/{id}    | 204 403 403 401
             GET /audit-log                | 200 403 403 401
             """;
 
@@ -161,7 +168,8 @@ class RolesIT {
     @ValueSource(strings = {"MECHANIC", "READ_ONLY"})
     void listsForEveryRoleWhatTheOwnerSees(String role) {
         addWork();
-        for (String list : List.of("/customers", "/vehicles", "/service-records")) {
+        addTemplate();
+        for (String list : List.of("/customers", "/vehicles", "/service-records", "/job-templates")) {
             String seenByOwner =
                     api.get(list).as(team.owner()).send().expect(200).text();
 
@@ -222,6 +230,7 @@ class RolesIT {
                     "GET /customers",
                     "GET /vehicles",
                     "GET /service-records",
+                    "GET /job-templates",
                     "GET /audit-log" -> api.get(pathOf(cell));
             case "PUT /users/me/password" ->
                 api.put("/users/me/password").json(passwordChange(caller.password(), caller.password()));
@@ -250,6 +259,11 @@ class RolesIT {
                 api.put("/service-records/" + addWork())
                         .json(workChange(team.owner().userId(), 0));
             case "DELETE /service-records/{id}" -> api.delete("/service-records/" + addWork());
+            case "POST /job-templates" -> api.post("/job-templates").json(newTemplate());
+            case "GET /job-templates/{id}" -> api.get("/job-templates/" + addTemplate());
+            case "PUT /job-templates/{id}" ->
+                api.put("/job-templates/" + addTemplate()).json(templateChange(0));
+            case "DELETE /job-templates/{id}" -> api.delete("/job-templates/" + addTemplate());
             default -> throw new AssertionError("No request for " + cell.endpoint());
         };
         return anonymous ? request : request.as(caller);
@@ -310,6 +324,10 @@ class RolesIT {
 
     private UUID addWork() {
         return shops.addWork(team.owner(), addVehicle());
+    }
+
+    private UUID addTemplate() {
+        return shops.addTemplate(team.owner());
     }
 
     private int versionOfTheShop() {

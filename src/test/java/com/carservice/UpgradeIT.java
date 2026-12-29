@@ -12,7 +12,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * What becomes of the rows from before (ADR 0014), and how the release before this one gets along with the new schema.
- * It knows a customer only as two fields on a vehicle. Its statements are written out here.
+ * It knows a customer only as two fields on a vehicle, and a total without lines. Its statements are written out here.
  */
 class UpgradeIT {
 
@@ -48,6 +48,10 @@ class UpgradeIT {
         addVehicle(SHOP, "GONE1", "Dan Rus", "0744777888", 10, true);
         addVehicle(SHOP, "GONE2", "Dan Rus", "0744 777 888", 5, true);
         addVehicle(OTHER_SHOP, "SAME1", "Ana Pop", "0744123456", 10, false);
+        addVehicle(SHOP, "PAPER", null, null, 10, false);
+        addWork(SHOP, "PAPER", "2024-03-01", 500, "Frâne față\nși spate, plătit cash", "1980.50");
+        addWork(SHOP, "PAPER", "2024-04-01", 600, "x".repeat(300), "0.01");
+        addWork(SHOP, "PAPER", "2024-05-01", 700, "În garanție", "0");
         totalsBefore = totals();
 
         Flyway.configure().dataSource(dataSource).load().migrate();
@@ -59,7 +63,7 @@ class UpgradeIT {
         assertThat(database.sql("""
                                 SELECT license_plate FROM vehicles
                                 WHERE (customer_id IS NULL) <> (customer_name IS NULL AND customer_phone IS NULL)""").query(String.class).list()).isEmpty();
-        assertThat(totalsBefore).hasSize(22);
+        assertThat(totalsBefore).hasSize(27);
         assertThat(totalsAfter).isEqualTo(totalsBefore);
         assertThat(database.sql("""
                                 SELECT count(*) FROM service_records work JOIN vehicles v ON v.id = work.vehicle_id
@@ -118,6 +122,44 @@ class UpgradeIT {
                         UPDATE service_records SET mileage_km = 6500, service_date = service_date
                         WHERE mileage_km = 5000""").update();
         assertThat(mileageOf("DRIVEN")).isEqualTo(6500);
+    }
+
+    @Test
+    void makesOneLineOfEachAmountFromTheFirstLineOfTheDescription() {
+        assertThat(linesOf("PAPER", "2024-03-01")).containsExactly("0 LABOR Frâne față 1.000 1980.50");
+        assertThat(linesOf("PAPER", "2024-04-01")).containsExactly("0 LABOR " + "x".repeat(200) + " 1.000 0.01");
+        assertThat(linesOf("PAPER", "2024-05-01")).isEmpty();
+        assertThat(database.sql("SELECT DISTINCT status FROM service_records")
+                        .query(String.class)
+                        .list())
+                .containsExactly("DONE");
+        assertThat(totalsThatAreNoSum()).isEmpty();
+    }
+
+    @Test
+    void givesALineToATotalThatTheReleaseBeforeSaves() {
+        addVehicle(SHOP, "PRICED", null, null, 0, false);
+        addWork(SHOP, "PRICED", "2026-02-01", 5000, "Ambreiaj", "900");
+        assertThat(linesOf("PRICED", "2026-02-01")).containsExactly("0 LABOR Ambreiaj 1.000 900.00");
+
+        // This release makes three lines of it, and the one before changes something else.
+        database.sql("""
+                        INSERT INTO work_lines (id, shop_id, service_record_id, position, kind, description, quantity, unit_price)
+                        SELECT gen_random_uuid(), shop_id, id, n, 'PART', 'Piesa ' || n, 1, 300
+                        FROM service_records CROSS JOIN generate_series(1, 2) AS n WHERE description = 'Ambreiaj'""").update();
+        database.sql("UPDATE work_lines SET unit_price = 300 WHERE description = 'Ambreiaj'")
+                .update();
+        correctInTheReleaseBefore("Ambreiaj", "Ambreiaj și volantă", "900");
+        assertThat(linesOf("PRICED", "2026-02-01"))
+                .containsExactly(
+                        "0 LABOR Ambreiaj 1.000 300.00", "1 PART Piesa 1 1.000 300.00", "2 PART Piesa 2 1.000 300.00");
+
+        correctInTheReleaseBefore("Ambreiaj și volantă", "Ambreiaj, volantă", "1000");
+        assertThat(linesOf("PRICED", "2026-02-01")).containsExactly("0 LABOR Ambreiaj, volantă 1.000 1000.00");
+
+        correctInTheReleaseBefore("Ambreiaj, volantă", "Gratuit", "0");
+        assertThat(linesOf("PRICED", "2026-02-01")).isEmpty();
+        assertThat(totalsThatAreNoSum()).isEmpty();
     }
 
     @Test
@@ -219,11 +261,40 @@ class UpgradeIT {
     }
 
     private static void addWork(UUID shop, String plate, String day, int mileageKm) {
+        addWork(shop, plate, day, mileageKm, "Schimb ulei", "390.50");
+    }
+
+    private static void addWork(UUID shop, String plate, String day, int mileageKm, String description, String total) {
         database.sql("""
                         INSERT INTO service_records (id, shop_id, vehicle_id, mechanic_id, service_date, mileage_km,
                                                      description, total, version, created_at, updated_at)
-                        SELECT gen_random_uuid(), shop_id, id, shop_id, ?::date, ?, 'Schimb ulei', 390.50, 0, now(), now()
-                        FROM vehicles WHERE shop_id = ? AND license_plate = ?""").params(day, mileageKm, shop, plate).update();
+                        SELECT gen_random_uuid(), shop_id, id, shop_id, ?::date, ?, ?, ?::numeric, 0, now(), now()
+                        FROM vehicles WHERE shop_id = ? AND license_plate = ?""")
+                .params(day, mileageKm, description, total, shop, plate)
+                .update();
+    }
+
+    /** Changed or not, all its columns are written. */
+    private static void correctInTheReleaseBefore(String description, String next, String total) {
+        database.sql("""
+                        UPDATE service_records SET mechanic_id = mechanic_id, service_date = service_date,
+                                                   mileage_km = mileage_km, description = ?, total = ?::numeric,
+                                                   version = version + 1
+                        WHERE description = ?""").params(next, total, description).update();
+    }
+
+    private static List<String> linesOf(String plate, String day) {
+        return database.sql("""
+                        SELECT concat_ws(' ', position, kind, line.description, quantity, unit_price)
+                        FROM work_lines line JOIN service_records work ON work.id = service_record_id
+                             JOIN vehicles v ON v.id = vehicle_id
+                        WHERE license_plate = ? AND service_date = ?::date ORDER BY position""").params(plate, day).query(String.class).list();
+    }
+
+    private static List<UUID> totalsThatAreNoSum() {
+        return database.sql("""
+                        SELECT id FROM service_records work WHERE total <> (
+                            SELECT coalesce(sum(line_total), 0) FROM work_lines WHERE service_record_id = work.id)""").query(UUID.class).list();
     }
 
     private static int mileageOf(String plate) {

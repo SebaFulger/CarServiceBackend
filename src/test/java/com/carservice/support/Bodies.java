@@ -2,6 +2,7 @@ package com.carservice.support;
 
 import java.math.BigDecimal;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -177,6 +178,39 @@ public final class Bodies {
                 new BigDecimal("2230.00"),
                 "version",
                 version));
+    }
+
+    /** The name is one that no other body has. */
+    public static Map<String, Object> newTemplate() {
+        return new HashMap<>(Map.of(
+                "name",
+                "Schimb ulei " + UUID.randomUUID(),
+                "description",
+                "Schimb de ulei și filtru",
+                "warrantyNote",
+                "6 luni la manoperă",
+                "lines",
+                List.of(
+                        Map.of(
+                                "kind",
+                                "LABOR",
+                                "description",
+                                "Manoperă schimb ulei",
+                                "quantity",
+                                new BigDecimal("0.5")),
+                        Map.of(
+                                "kind",
+                                "PART",
+                                "description",
+                                "Ulei 5W-30",
+                                "quantity",
+                                new BigDecimal("4.3"),
+                                "unitPrice",
+                                new BigDecimal("48.90")))));
+    }
+
+    public static Map<String, Object> templateChange(int version) {
+        return with(newTemplate(), "version", version);
     }
 
     public static Map<String, Object> with(Map<String, Object> body, String field, Object value) {

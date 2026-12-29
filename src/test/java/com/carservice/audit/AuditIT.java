@@ -9,6 +9,7 @@ import static com.carservice.support.Bodies.ownChange;
 import static com.carservice.support.Bodies.ownerChange;
 import static com.carservice.support.Bodies.passwordChange;
 import static com.carservice.support.Bodies.shopChange;
+import static com.carservice.support.Bodies.templateChange;
 import static com.carservice.support.Bodies.vehicleChange;
 import static com.carservice.support.Bodies.with;
 import static com.carservice.support.Bodies.workChange;
@@ -330,6 +331,13 @@ class AuditIT {
                 .expect(200);
         api.delete("/service-records/" + work).as(owner).send().expect(204);
         api.delete("/vehicles/" + vehicle).as(owner).send().expect(204);
+        UUID template = shops.addTemplate(owner);
+        api.put("/job-templates/" + template)
+                .as(owner)
+                .json(templateChange(0))
+                .send()
+                .expect(200);
+        api.delete("/job-templates/" + template).as(owner).send().expect(204);
         api.put("/users/me").as(colleague).json(ownChange(0)).send().expect(200);
         api.post("/auth/email-change/confirm")
                 .json(link(shops.askForNewEmail(colleague, newEmail())))
@@ -374,7 +382,10 @@ class AuditIT {
                         "DELETED VEHICLE",
                         "CREATED SERVICE_RECORD",
                         "UPDATED SERVICE_RECORD",
-                        "DELETED SERVICE_RECORD");
+                        "DELETED SERVICE_RECORD",
+                        "CREATED JOB_TEMPLATE",
+                        "UPDATED JOB_TEMPLATE",
+                        "DELETED JOB_TEMPLATE");
         // Clients have a word for each. Every body above has all its optional fields.
         assertThat(jdbc.sql("""
                                 SELECT DISTINCT change ->> 'field'
@@ -401,6 +412,9 @@ class AuditIT {
                                 "dCi",
                                 "gri",
                                 "distribu",
+                                "ulei",
+                                "Ulei",
+                                "6 luni",
                                 "Fabricii",
                                 "RO12345678",
                                 "Garan",

@@ -4,6 +4,7 @@ import com.carservice.common.openapi.OneOf;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.lang.reflect.RecordComponent;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
@@ -31,8 +32,13 @@ record AuditChange(
 
     private static AuditChange of(String field, @Nullable Object before, @Nullable Object after) {
         return AuditField.named(field).filter(AuditField::keepsValues).isPresent()
-                ? new AuditChange(field, Objects.toString(before, null), Objects.toString(after, null))
+                ? new AuditChange(field, textOf(before), textOf(after))
                 : new AuditChange(field, null, null);
+    }
+
+    /** Of a list only how long it is: what it holds may name a person. */
+    private static @Nullable String textOf(@Nullable Object value) {
+        return value instanceof Collection<?> list ? String.valueOf(list.size()) : Objects.toString(value, null);
     }
 
     private static @Nullable Object valueOf(RecordComponent field, @Nullable Record state) {
