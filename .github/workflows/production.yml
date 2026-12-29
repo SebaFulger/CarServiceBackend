@@ -28,6 +28,8 @@ defaults:
 jobs:
   deploy:
     name: Deploy
+    # Another branch could bring other scripts.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
