@@ -31,15 +31,40 @@ wait_for() {
 is_saved() { [[ -n $(nightly) ]]; }
 is_missed() { ! look; }
 
+# The files below are named after what happens to them. There is no storage here, so nothing is deleted meanwhile.
+shop=00000000-0000-7000-8000-000000000001
+photo=$shop/00000000-0000-7000-8000-00000000000a
+logo=$shop/00000000-0000-7000-8000-00000000000b
+new_photo=$shop/00000000-0000-7000-8000-00000000000c
+new_logo=$shop/00000000-0000-7000-8000-00000000000d
+half_sent=$shop/00000000-0000-7000-8000-00000000000e
+nobodys=$shop/00000000-0000-7000-8000-00000000000f
+attach() {
+  sql "INSERT INTO attachments (id, shop_id, vehicle_id, kind, file_name, content_type, size_bytes, uploaded_by, created_at)
+       VALUES ('${1#*/}', '$shop', '$shop', 'OTHER', 'x', 'image/jpeg', 1, '$shop', now())"
+}
+waiting() {
+  sql "SELECT object_key FROM stored_object_deletions WHERE due_at BETWEEN now() + interval '$1' AND now() + interval '$2' ORDER BY 1"
+}
+goes_in_30_days() { waiting '29 days 23 hours' '30 days'; }
+discard() { on_server "$ANSWERS/server/releases/r1-1/discard-unknown-files.sh" "$ANSWERS/bucket" >"$ANSWERS/discard" 2>&1; }
+
 # --- One is made ---
 
+printf '%s\n' "$photo" >"$ANSWERS/bucket"
+if discard; then fail "without any shop in the database, all files of the bucket are taken for unknown"; fi
+[[ -z $(goes_in_30_days) ]] || fail "discard-unknown-files.sh refuses an empty database, but only afterwards"
+
 look || fail "a new server has no backup: $(cat "$ANSWERS/look")"
-sql "INSERT INTO shops (id, name, currency, time_zone, status, version, created_at, updated_at)
-     VALUES ('00000000-0000-7000-8000-000000000001', 'Before', 'RON', 'Europe/Bucharest', 'ACTIVE', 0, now(), now());
+sql "INSERT INTO shops (id, name, logo_key, currency, time_zone, status, version, created_at, updated_at)
+     VALUES ('$shop', 'Before', '$logo', 'RON', 'Europe/Bucharest', 'ACTIVE', 0, now(), now());
      INSERT INTO users (id, shop_id, email, full_name, password_hash, role, active, version, created_at, updated_at)
      SELECT id, id, 'before@restore.test', 'Before', 'x', 'OWNER', true, 0, now(), now() FROM shops;
      INSERT INTO user_sessions (id, shop_id, user_id, client, created_at, expires_at)
-     SELECT id, id, id, 'WEB', now(), now() + interval '1 day' FROM shops"
+     SELECT id, id, id, 'WEB', now(), now() + interval '1 day' FROM shops;
+     INSERT INTO vehicles (id, shop_id, license_plate, brand, model, version, created_at, updated_at)
+     SELECT id, id, 'CJ01AAA', 'Dacia', 'Logan', 0, now(), now() FROM shops"
+attach "$photo"
 night_falls
 wait_for is_saved || fail "nobody made a backup in the night"
 sleep 3
@@ -53,7 +78,14 @@ ok "every night has one backup, made by a role that can only read"
 # --- One comes back ---
 
 head -c $(($(wc -c <"$good") * 9 / 10)) "$good" >"$backups/half.dump"
-sql "UPDATE shops SET name = 'After'"
+# Since then the photo was deleted, there is a new one and a new logo, an upload broke off, and a customer was erased.
+sql "UPDATE shops SET name = 'After', logo_key = '$new_logo';
+     DELETE FROM attachments;
+     INSERT INTO stored_object_deletions (object_key, due_at, shop_id, size_bytes)
+     VALUES ('$photo', now() + interval '20 days', '$shop', 1), ('$logo', now() + interval '20 days', '$shop', 1),
+            ('$half_sent', now() + interval '1 hour', '$shop', 1);
+     INSERT INTO erasures (subject, kind, shop_id, erased_at) VALUES (gen_random_uuid(), 'CUSTOMER', '$shop', now())"
+attach "$new_photo"
 
 if restore "$backups/half.dump"; then fail "restore.sh accepts half a file"; fi
 [[ $(sql "SELECT name FROM shops") == After ]] || fail "restore.sh changed the database before it had read the whole file"
@@ -65,7 +97,24 @@ restore "$good" || { cat "$ANSWERS/restore" >&2; fail "restore.sh did not work";
 replaced=$(find "$backups" -name '*Z-restore.dump')
 [[ -n $replaced ]] || fail "restore.sh did not save what it replaced"
 grep -q After <<<"$(server exec -T db pg_restore --data-only --table shops --file - <"$replaced")" || fail "restore.sh saved something else than it replaced"
-ok "a backup can be restored, half a one is refused, and what was there is saved"
+[[ $(sql "SELECT count(*) FROM erasures") == 1 ]] || fail "restore.sh forgot who was erased after the backup"
+[[ $(sql "SELECT count(*) FROM stored_object_deletions") == 3 && $(goes_in_30_days) == "$new_photo"$'\n'"$new_logo"$'\n'"$half_sent" ]] \
+  || fail "of the files that only the replaced database knew, these are deleted in 30 days: $(goes_in_30_days)"
+ok "a backup can be restored, half a one is refused, and nobody who was erased is forgotten"
+
+# As after the loss of a server: all that is known of the files is what lies in the bucket.
+printf '%s\r\n' "$photo" "$logo" "$new_photo" "$nobodys" "$nobodys" 'logs/today.txt' >"$ANSWERS/bucket"
+for _ in 1 2; do discard || fail "the list of a bucket is refused: $(cat "$ANSWERS/discard")"; done
+[[ $(goes_in_30_days) == "$new_photo"$'\n'"$new_logo"$'\n'"$half_sent"$'\n'"$nobodys" ]] \
+  || fail "of the files in the bucket, these are deleted in 30 days: $(goes_in_30_days)"
+echo 'logs/today.txt' >"$ANSWERS/bucket"
+if discard; then fail "discard-unknown-files.sh accepts a list without a file of ours"; fi
+
+restore "$replaced" || { cat "$ANSWERS/restore" >&2; fail "a restore cannot be undone"; }
+[[ $(sql "SELECT name || count(attachments.id) FROM shops, attachments GROUP BY name") == After1 ]] || fail "after undoing a restore, something is missing"
+[[ $(goes_in_30_days) == "$nobodys" ]] || fail "undoing a restore deletes these files: $(goes_in_30_days)"
+[[ $(waiting '0 hours' '1 hour') == "$half_sent" ]] || fail "undoing a restore changes when a broken upload is deleted"
+ok "a file that the database in use knows stays, all others go after 30 days, also when a restore is undone"
 
 # --- One fails ---
 

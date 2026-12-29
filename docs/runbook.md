@@ -16,9 +16,10 @@ tests them together and publishes them. A server is one machine with Docker. Eve
 
 **Tried on a test server on 2026-12-29:** deploying, going back, backups, restoring, replacing the signing key and the
 database passwords, renewing certificates, and Prometheus with Grafana, but these two by themselves and not as part of a
-deploy. **Not tried yet,** because it needs accounts or a real server: everything on GitHub, `docker login`, Let's Encrypt
-itself, and the tunnel to Grafana. `ci/check.sh` tries the nightly backup, `restore.sh`, the deletion of old backups and
-emails over TLS in every run, but they have not run on a server yet.
+deploy. **Not tried yet,** because it needs accounts or a real server: everything on GitHub, `docker login`, Let's
+Encrypt itself, and the tunnel to Grafana. `ci/check.sh` tries the nightly backup, `restore.sh`,
+`discard-unknown-files.sh`, the deletion of old backups and emails over TLS in every run, but they have not run on a
+server yet.
 
 ## What the owner has to create
 
@@ -244,8 +245,12 @@ was erased, the table `erasures`, over from the database it replaces. The API er
 that, it needs a release that knows the table. If the script stops because `erasures` does not exist, deploy a newer
 release and run it again.
 
-**If the database is lost together with its server,** the list is only as new as the newest backup. Ask each owner whom
-they have erased since then, and have them do it again.
+**Photos and documents stay as they are.** Files that the backup does not know, because they were sent after it, are deleted
+30 days after the restore. The script takes their keys from the database it replaces and says how many there are. Until
+then the restore can be undone, though what was entered after it is lost: run `restore.sh` again with the file
+`<time>-restore.dump` that it has made. Every file is still there.
+
+**If the database is lost together with its server,** see [below](#the-server-and-its-database-are-both-lost).
 
 **A restore brings back colleagues who were removed after the backup, with their old password.** Everyone has to sign in
 again, and each owner has to look at the team and remove them once more. Tell the owners.
@@ -259,6 +264,44 @@ docker exec carservice-db-1 psql -U postgres carservice -c "SELECT (SELECT count
 
 If the database is gone altogether, or on a new server, deploy first, which makes an empty one, and then restore the
 same way.
+
+### The server and its database are both lost
+
+What is left is the newest backup that someone has copied elsewhere, the two files with settings in the password manager,
+and the bucket.
+
+1. Set up a new server, see [Once: a server](#once-a-server), with the old `.env` and `api.env`. Deploy the release that
+   ran last.
+2. Copy the backup to `/opt/carservice/backups/` and restore it as above.
+3. **People who were erased after this backup are back, and nothing here knows who they were.** Ask each owner whom they
+   have erased since then, and have them do it again. A shop that was closed since then is open again: ask its owner too.
+4. Files that were sent after the backup are in the bucket, but no page shows them and nothing will ever delete them. The
+   key of the API cannot list the bucket. So make another one at the provider that can only list it. On your own computer,
+   write it in a file `bucket.env`:
+
+   ```text
+   AWS_ACCESS_KEY_ID=...
+   AWS_SECRET_ACCESS_KEY=...
+   AWS_REGION=...
+   ```
+
+   Then make the list. Afterwards delete the file, and the key at the provider:
+
+   ```bash
+   docker run --rm --env-file bucket.env amazon/aws-cli:2.33.0 s3api list-objects-v2 --endpoint-url https://<storage> \
+     --bucket <bucket> --query 'Contents[].[Key]' --output text >bucket.txt
+   ```
+
+5. Copy the list to the server and hand it to the script of the release that runs there:
+
+   ```bash
+   scp bucket.txt deploy@<server>:/opt/carservice/
+   ssh deploy@<server> /opt/carservice/releases/r41-1/discard-unknown-files.sh /opt/carservice/bucket.txt
+   ```
+
+   It says how many of the files the database does not know. **There should be few of them,** those from the days between
+   the backup and the loss. They are deleted 30 days later. If it is most of them, the wrong backup was restored: restore
+   the right one within these 30 days, and its files stay. Then run the script again, with the same list.
 
 After a restore the extension `unaccent` belongs to `postgres` and no longer to `carservice`. The API does not notice.
 Migrations never alter or drop an extension; if that is ever needed, do it by hand as `postgres`.
@@ -431,7 +474,8 @@ or without `APP_SCANNER`, an upload is refused and everything else works. **Not 
 5. Deploy, and attach a photo to a vehicle.
 
 The storage is not backed up here. A deleted file stays in it for 30 days, as long as the oldest backup, so that a restored
-database finds its files. What an erasure deletes is gone at once.
+database finds its files. What an erasure deletes is gone at once. After a restore, see
+[Back up and restore](#back-up-and-restore).
 
 ## When it is down or slow
 

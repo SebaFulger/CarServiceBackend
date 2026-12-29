@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Puts a backup in the place of the database: restore.sh <file>. It saves what is there now, ends all sessions, and
-# keeps the list of who was erased. After a failure run it again, also with another file. See docs/runbook.md.
+# keeps the list of who was erased, and of files that the backup does not know. After a failure run it again, also with
+# another file. See docs/runbook.md.
 set -euo pipefail
 
 if [[ $# -ne 1 || ! -f $1 ]]; then
@@ -9,23 +10,10 @@ if [[ $# -ne 1 || ! -f $1 ]]; then
 fi
 file=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 
-release=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
-home=$(cd "$release/../.." && pwd -P)
-cd "$release"
+# shellcheck source=deploy/database.sh
+source "$(dirname "${BASH_SOURCE[0]}")/database.sh"
 umask 077
-
-exec 9>>"$home/releases.log"
-if ! flock --nonblock 9; then
-  echo "A deploy or another restore is running." >&2
-  exit 1
-fi
-
-export RELEASE=${release##*/}
-DEPLOY_USER=$(id -u):$(id -g)
-export DEPLOY_USER
-compose() { docker compose --env-file "$home/.env" "$@"; }
-in_database() { compose exec -T db "$@"; }
-sql() { in_database psql --username postgres --no-align --tuples-only --quiet --set ON_ERROR_STOP=1 "$@"; }
+work_alone
 
 changed=
 finish() {
@@ -60,14 +48,39 @@ sql --dbname carservice --command "UPDATE user_sessions SET revoked_at = now() W
 echo "Starting the API"
 compose start --wait --wait-timeout 180 api
 
+# erased_in <dump>: the rows of the table erasures.
+erased_in() {
+  in_database pg_restore --data-only --table erasures --file - <"$1" \
+    | awk '/^\\\.$/ { row = 0 } row; /^COPY public\.erasures / { row = 1 }'
+}
+# files_in <dump>: the keys of files, also of those that wait for their deletion. A backup of an older release may have
+# other columns, or none of them.
+files_in() {
+  in_database pg_restore --data-only --table attachments --table shops --table stored_object_deletions --file - <"$1" \
+    | awk -F '\t' '
+        /^\\\.$/ { table = "" }
+        table == "attachments" { print $at["shop_id"] "/" $at["id"] }
+        table == "shops" && ("logo_key" in at) && $at["logo_key"] != "\\N" { print $at["logo_key"] }
+        table == "stored_object_deletions" { print $at["object_key"] }
+        /^COPY public\./ {
+          split($0, words, /[ .]/)
+          table = words[3]
+          sub(/^[^(]*\(/, "")
+          sub(/\).*$/, "")
+          count = split($0, names, ", ")
+          split("", at)
+          for (i = 1; i <= count; i++) at[names[i]] = i
+        }'
+}
 # From every database that a restore has replaced, because after a failed try the last one may be incomplete.
-erased=$(
+in_replaced() {
+  local replaced
   for replaced in "$home"/backups/*-restore.dump; do
-    if [[ ! -f $replaced ]]; then continue; fi
-    in_database pg_restore --data-only --table erasures --file - <"$replaced" \
-      | awk '/^\\\.$/ { row = 0 } row; /^COPY public\.erasures / { row = 1 }' || exit 1
+    if [[ -f $replaced ]]; then "$1" "$replaced" || exit 1; fi
   done | sort -u
-)
+}
+
+erased=$(in_replaced erased_in)
 if [[ -n $erased ]]; then
   sql --dbname carservice --single-transaction <<SQL
 CREATE TEMPORARY TABLE carried (LIKE erasures);
@@ -77,6 +90,12 @@ $erased
 INSERT INTO erasures SELECT * FROM carried ON CONFLICT DO NOTHING;
 SQL
   echo "Carried over: $(wc -l <<<"$erased" | tr -d ' ') erased customers and shops. The API erases them again tonight."
+fi
+
+files=$(in_replaced files_in)
+if [[ -n $files ]]; then
+  unknown=$(discard_unknown_files <<<"$files")
+  echo "Files that the backup does not know: $unknown. They are deleted in 30 days, unless this restore is undone."
 fi
 
 compose start backups
