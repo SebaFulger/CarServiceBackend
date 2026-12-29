@@ -36,6 +36,43 @@ const attacks = {
     console.log(refused[0]?.answer);
   },
 
+  // 18 uploads that send most of their 10 MB and then one byte a second. Prints how many nginx keeps.
+  async uploads(seconds, token) {
+    const files = Array.from({ length: 18 }, () => connect('web', 8080));
+    for (const file of files) {
+      file.write(
+        'POST /api/v1/uploads/attachments HTTP/1.1\r\nHost: web\r\nContent-Type: image/jpeg\r\n' +
+          `Content-Length: 10485760\r\nAuthorization: Bearer ${token}\r\n\r\n`,
+      );
+    }
+    await wait(1);
+    const kept = () => files.filter((file) => !file.answer && !file.destroyed);
+    kept().forEach((file) => file.write(Buffer.alloc(9_500_000)));
+    setInterval(() => kept().forEach((file) => file.write('x')), 1000);
+    await wait(seconds);
+    console.log(kept().length);
+  },
+
+  // Three photos of 10 MB at the same time, several rounds of them. Prints the status of each.
+  async photos(rounds, token, vehicle) {
+    const photo = Buffer.alloc(10_000_000);
+    photo.set([0xff, 0xd8, 0xff, 0xe0]);
+    const answers = [];
+    const send = async () => {
+      for (let n = 0; n < rounds; n++) {
+        const answer = await fetch(`http://web:8080/api/v1/uploads/attachments?vehicleId=${vehicle}&fileName=Zmarkfile.jpg`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}`, 'content-type': 'image/jpeg' },
+          body: photo,
+        });
+        await answer.arrayBuffer();
+        answers.push(answer.status);
+      }
+    };
+    await Promise.all([send(), send(), send()]);
+    console.log(...answers);
+  },
+
   // 300 HTTP/2 connections that ask and never take an answer. nginx has to keep what it cannot send. Each connection
   // is opened again when it closes.
   async flood(seconds, ...paths) {

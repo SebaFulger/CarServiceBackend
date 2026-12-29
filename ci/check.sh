@@ -28,7 +28,7 @@ export ANSWERS
 source ci/check/tools.sh
 
 remove_stack() {
-  compose --profile attack down --volumes --remove-orphans --timeout 5 >/dev/null 2>&1
+  compose --profile attack --profile scanner down --volumes --remove-orphans --timeout 5 >/dev/null 2>&1
   server down --volumes --remove-orphans --timeout 5 >/dev/null 2>&1
 }
 
@@ -88,7 +88,9 @@ ci/check/server.sh
 ci/check/backups.sh
 ci/check/app.sh
 ci/check/mail.sh
+ci/check/uploads.sh
 ci/check/limits.sh
 ci/check/https.sh
 ci/check/logs.sh
+ci/check/scanner.sh
 ci/check/browser.sh
