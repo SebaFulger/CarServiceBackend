@@ -37,7 +37,7 @@ public class SecurityHeadersFilter extends HeaderWriterFilter {
         WRITERS.forEach(writer -> writer.writeHeaders(request, response));
     }
 
-    /** When a body breaks off, Tomcat closes the answer to the filters that read it. It is written here. */
+    /** When a body breaks off, the answer is written in an error dispatch, which filters skip by default. */
     @Override
     protected boolean shouldNotFilterErrorDispatch() {
         return false;
