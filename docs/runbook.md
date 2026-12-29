@@ -350,8 +350,9 @@ or without `APP_SCANNER`, an upload is refused and everything else works. **Not 
 3. Fill in `APP_STORAGE_...` in `api.env`, and `WEB_FILES_ORIGIN` in `.env`: `https://` and the name in the address of a
    file, without a path. Some providers put the name of the bucket in front. If photos stay empty and the console of the
    browser names `img-src`, this is the setting that is wrong.
-4. Decide about viruses. `APP_SCANNER=clamav` needs a clamd that the API can reach, at `APP_SCANNER_HOST`. It takes 3 to
-   4 GB, so the server needs 8, and our stack does not have one yet. `APP_SCANNER=none` stores files without a scan. The
+4. Decide about viruses. `APP_SCANNER=clamav` needs a clamd that the API can reach, at `APP_SCANNER_HOST`. In our
+   test it took 1.1 GB, and 2.2 GB while it loaded new signatures, which it does every day. With a limit of 2 GB it was
+   killed, so give it 3. The rest of the stack may take 3.2, so the server needs 8. Our stack does not have a clamd yet. `APP_SCANNER=none` stores files without a scan. The
    owner has to agree to that in writing.
 5. Deploy, and attach a photo to a vehicle.
 
