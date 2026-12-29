@@ -144,40 +144,167 @@ class OverlapIT {
         api.get("/users").as(owner).send().expect(200);
     }
 
-    @ParameterizedTest
-    @CsvSource({
-        "a VIN, VIN_TAKEN,   vin TAKEN",
-        "a colleague, EMAIL_TAKEN, email TAKEN",
-        "a new shop's email, EMAIL_TAKEN, email TAKEN"
-    })
-    void givesAValueToOnlyOneOfFourAtOnce(String what, String code, String fieldError) {
-        String unique = UUID.randomUUID().toString();
-        String email = unique + "@shop.test";
-
-        List<ApiResponse> answers = Race.of(4, () -> switch (what) {
-            case "a VIN" ->
-                api.post("/vehicles")
+    @Test
+    void givesAVinToOnlyOneOfFourAtOnce() {
+        List<ApiResponse> answers = Race.of(
+                4,
+                () -> api.post("/vehicles")
                         .as(owner)
                         .json(Bodies.with(Bodies.newVehicle(), "vin", "WVWZZZ1KZAW000123"))
-                        .send();
-            case "a colleague" ->
-                api.post("/users").as(owner).json(Bodies.newColleague(email)).send();
-            default ->
-                api.post("/auth/register")
-                        .json(Bodies.with(Bodies.registration(email), "shopName", unique))
-                        .send();
-        });
+                        .send());
 
         assertThat(answers).filteredOn(answer -> answer.status() == 201).hasSize(1);
         assertThat(answers)
                 .filteredOn(answer -> answer.status() != 201)
-                .allSatisfy(answer -> answer.expectError(409, code, fieldError));
-        // A refused registration takes the shop it has just written with it.
-        assertThat(jdbc.sql("SELECT count(*) FROM shops WHERE name = ?")
-                        .param(unique)
+                .allSatisfy(answer -> answer.expectError(409, "VIN_TAKEN", "vin TAKEN"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a registration", "a new password", "a new email", "an invitation"})
+    void letsOnlyOneOfFourClicksUseALink(String what) {
+        String email = Bodies.newEmail();
+        Supplier<ApiResponse> click = switch (what) {
+            case "a registration" -> {
+                String token = shops.askForShop(email);
+                yield () -> api.post("/auth/register/confirm")
+                        .json(Bodies.link(token))
+                        .send();
+            }
+            case "a new password" -> {
+                String token = shops.askForNewPassword(owner.email());
+                yield () -> api.post("/auth/password-reset/confirm")
+                        .json(Bodies.passwordReset(token))
+                        .send();
+            }
+            case "a new email" -> {
+                String token = shops.askForNewEmail(owner, email);
+                yield () -> api.post("/auth/email-change/confirm")
+                        .json(Bodies.link(token))
+                        .send();
+            }
+            case "an invitation" -> {
+                String token = shops.invite(owner, email, "MECHANIC");
+                yield () -> api.post("/auth/invitations/accept")
+                        .json(Bodies.acceptance(token))
+                        .send();
+            }
+            default -> throw new IllegalArgumentException(what);
+        };
+
+        List<ApiResponse> answers = Race.of(4, click);
+
+        assertThat(answers).filteredOn(answer -> answer.status() == 204).hasSize(1);
+        assertThat(answers)
+                .filteredOn(answer -> answer.status() != 204)
+                .allSatisfy(answer -> answer.expectError(404, "LINK_NOT_VALID"));
+    }
+
+    /** Someone is invited by two shops and registers one of their own, and clicks on all three links at once. */
+    @Test
+    void givesAnAddressToTheFirstClick() {
+        String email = Bodies.newEmail();
+        String here = shops.invite(owner, email, "MECHANIC");
+        String elsewhere = shops.invite(shops.registerOwner(), email, "MECHANIC");
+        String ownShop = shops.askForShop(email);
+
+        List<ApiResponse> answers = Race.between(
+                () -> api.post("/auth/invitations/accept")
+                        .json(Bodies.acceptance(here))
+                        .send(),
+                () -> api.post("/auth/invitations/accept")
+                        .json(Bodies.acceptance(elsewhere))
+                        .send(),
+                () -> api.post("/auth/register/confirm")
+                        .json(Bodies.link(ownShop))
+                        .send());
+
+        assertThat(answers).filteredOn(answer -> answer.status() == 204).hasSize(1);
+        for (ApiResponse invitation : answers.subList(0, 2)) {
+            if (invitation.status() != 204) {
+                invitation.expectError(409, "EMAIL_TAKEN", "email TAKEN");
+            }
+        }
+        ApiResponse registration = answers.getLast();
+        if (registration.status() != 204) {
+            registration.expectError(404, "LINK_NOT_VALID");
+        }
+        assertThat(jdbc.sql("SELECT count(*) FROM shops s WHERE NOT EXISTS (SELECT FROM users WHERE shop_id = s.id)")
                         .query(Long.class)
                         .single())
-                .isEqualTo(what.endsWith("email") ? 1 : 0);
+                .as("shops without anyone")
+                .isZero();
+    }
+
+    @Test
+    void keepsOneInvitationOfFourForOneAddress() {
+        String email = Bodies.newEmail();
+
+        List<ApiResponse> answers = Race.of(
+                4,
+                () -> api.post("/invitations")
+                        .as(owner)
+                        .json(Bodies.invitation(email))
+                        .send());
+
+        assertThat(answers).allSatisfy(answer -> answer.expect(201));
+        assertThat(api.get("/invitations").as(owner).send().expect(200).items("email"))
+                .containsExactly(email);
+    }
+
+    /** The invitation is replaced while the person accepts the one before. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void doesNotInviteSomeoneWhoIsJoiningAtThisMoment(boolean acceptanceFirst) {
+        String email = Bodies.newEmail();
+        String token = shops.invite(owner, email, "MECHANIC");
+        UUID invitation = jdbc.sql("SELECT id FROM invitations WHERE email = ?")
+                .param(email)
+                .query(UUID.class)
+                .single();
+        Supplier<ApiResponse> accept = () -> api.post("/auth/invitations/accept")
+                .json(Bodies.acceptance(token))
+                .send();
+        Supplier<ApiResponse> invite = () -> api.post("/invitations")
+                .as(owner)
+                .json(Bodies.invitation(email))
+                .send();
+
+        List<ApiResponse> answers = queue.at(
+                "invitations", invitation, acceptanceFirst ? List.of(accept, invite) : List.of(invite, accept));
+
+        if (acceptanceFirst) {
+            answers.getFirst().expect(204);
+            answers.getLast().expectError(409, "EMAIL_TAKEN", "email TAKEN");
+        } else {
+            answers.getFirst().expect(201);
+            answers.getLast().expectError(404, "LINK_NOT_VALID");
+        }
+    }
+
+    /** The first job and another currency, in both orders: the amount must never end up in a currency it was not in. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void keepsTheCurrencyOfTheFirstAmount(boolean amountFirst) {
+        UUID car = shops.addVehicle(owner);
+        Supplier<ApiResponse> addWork = () -> api.post("/service-records")
+                .as(owner)
+                .json(Bodies.newWork(car, owner.userId()))
+                .send();
+        Supplier<ApiResponse> change = () -> api.put("/shop")
+                .as(owner)
+                .json(Bodies.with(Bodies.shopChange(0), "currency", "EUR"))
+                .send();
+
+        List<ApiResponse> answers =
+                queue.at("shops", owner.shopId(), amountFirst ? List.of(addWork, change) : List.of(change, addWork));
+
+        if (amountFirst) {
+            answers.getFirst().expect(201);
+            answers.getLast().expectError(409, "CURRENCY_LOCKED");
+        } else {
+            answers.getFirst().expect(200);
+            answers.getLast().expect(201);
+        }
     }
 
     @Test

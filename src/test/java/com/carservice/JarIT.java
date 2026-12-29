@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeout;
 import com.carservice.support.RunningJar;
 import com.carservice.support.Session;
 import com.carservice.support.SharedPostgres;
+import com.carservice.support.TestShops;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
@@ -15,6 +16,8 @@ import java.util.jar.JarFile;
 import java.util.zip.ZipEntry;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import tools.jackson.databind.JsonNode;
 
 /** What ships, and what only shows when it runs by itself. */
 class JarIT {
@@ -50,6 +53,41 @@ class JarIT {
 
         assertThatThrownBy(() -> new RunningJar("not_used", Map.of("SPRING_DATASOURCE_URL", demo.getUrl())).close())
                 .hasMessageContaining("applied migration not resolved locally: demo data");
+    }
+
+    @Test
+    void refusesToStartWithoutAMailServer() {
+        assertThatThrownBy(() -> new RunningJar("no_mail", Map.of("SPRING_MAIL_HOST", "")).close())
+                .hasMessageContaining("Set SPRING_MAIL_HOST");
+    }
+
+    @Test
+    void signsInSomeoneFromBeforePhase3WithTheirPassword() throws IOException {
+        var phase2 = SharedPostgres.createDatabase("phase_2");
+        Flyway.configure()
+                .dataSource(phase2)
+                .locations("classpath:db/migration")
+                .target("2")
+                .load()
+                .migrate();
+        JdbcClient.create(phase2).sql("""
+                INSERT INTO shops (id, name, currency, time_zone, status, version, created_at, updated_at)
+                VALUES ('01930000-0000-7000-8000-000000000009', 'Atelier Vechi', 'RON', 'Europe/Bucharest', 'ACTIVE', 4,
+                        now(), now());
+                INSERT INTO users (id, shop_id, email, full_name, password_hash, role, active, version, created_at,
+                                   updated_at)
+                VALUES ('01930000-0000-7000-8000-000000000909', '01930000-0000-7000-8000-000000000009', 'vechi@shop.test',
+                        'Ana Pop', '{bcrypt}$2a$10$x5A8k/Et.wDn4KEyodK/Huqe26ivzrzurZUVgwN7KVyNCaGjEowfq', 'OWNER', true, 2,
+                        now(), now())""").update();
+
+        try (var jar = new RunningJar("not_used_either", Map.of("SPRING_DATASOURCE_URL", phase2.getUrl()))) {
+            Session owner = jar.shops().signIn("vechi@shop.test", TestShops.PASSWORD);
+
+            JsonNode shop = jar.api().get("/shop").as(owner).send().expect(200).json();
+            assertThat(shop.get("name").stringValue()).isEqualTo("Atelier Vechi");
+            assertThat(shop.get("language").stringValue()).isEqualTo("RO");
+            jar.shops().addColleague(owner, "MECHANIC");
+        }
     }
 
     /** A restart would not bring the database back, so only readiness may change. */

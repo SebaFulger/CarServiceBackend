@@ -1,5 +1,6 @@
 package com.carservice.support;
 
+import com.carservice.mail.Postman;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Inherited;
 import java.lang.annotation.Retention;
@@ -22,6 +23,6 @@ import org.springframework.test.context.ActiveProfiles;
 @Inherited
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
-@Import(TestEnvironment.class)
+@Import({TestEnvironment.class, Postman.class})
 @ExtendWith(FailuresNameTheirCase.class)
 public @interface IntegrationTest {}

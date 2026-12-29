@@ -19,8 +19,8 @@ class UniqueRuleTest {
     })
     void reportsATakenValueOnItsField(String constraint, ErrorCode code, String field) {
         assertThat(UniqueRule.brokenBy(violationOf(constraint))).hasValueSatisfying(rule -> {
-            assertThat(rule.code()).isEqualTo(code);
-            assertThat(rule.fieldErrors()).containsExactly(new ApiFieldError(field, FieldErrorCode.TAKEN));
+            assertThat(rule.refusal().code()).isEqualTo(code);
+            assertThat(rule.refusal().fieldErrors()).containsExactly(new ApiFieldError(field, FieldErrorCode.TAKEN));
         });
     }
 

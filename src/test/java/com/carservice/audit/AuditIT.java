@@ -1,6 +1,10 @@
 package com.carservice.audit;
 
 import static com.carservice.support.Bodies.colleagueChange;
+import static com.carservice.support.Bodies.invitation;
+import static com.carservice.support.Bodies.link;
+import static com.carservice.support.Bodies.newEmail;
+import static com.carservice.support.Bodies.ownChange;
 import static com.carservice.support.Bodies.passwordChange;
 import static com.carservice.support.Bodies.shopChange;
 import static com.carservice.support.Bodies.vehicleChange;
@@ -195,6 +199,87 @@ class AuditIT {
         assertThat(entries(team.owner(), "userId=" + team.readOnly().userId()))
                 .extracting(entry -> entry.get("action").stringValue())
                 .startsWith("PASSWORD_CHANGED", "SIGNED_IN");
+    }
+
+    /** Everything that can be changed today, once. An erasure would have nothing to remove from the log. */
+    @Test
+    void hasAnEntryForEveryChangeAndNothingAboutAPersonInAnyOfThem() {
+        Session owner = shops.registerOwner();
+        Session colleague = shops.addColleague(owner, "MECHANIC");
+        api.put("/shop").as(owner).json(shopChange(0)).send().expect(200);
+        UUID invitation = api.post("/invitations")
+                .as(owner)
+                .json(invitation(newEmail()))
+                .send()
+                .expect(201)
+                .id();
+        api.delete("/invitations/" + invitation).as(owner).send().expect(204);
+        UUID vehicle = shops.addVehicle(owner);
+        api.put("/vehicles/" + vehicle).as(owner).json(vehicleChange(0)).send().expect(200);
+        UUID work = shops.addWork(owner, vehicle);
+        api.put("/service-records/" + work)
+                .as(owner)
+                .json(workChange(owner.userId(), 0))
+                .send()
+                .expect(200);
+        api.delete("/service-records/" + work).as(owner).send().expect(204);
+        api.delete("/vehicles/" + vehicle).as(owner).send().expect(204);
+        api.put("/users/me").as(colleague).json(ownChange(0)).send().expect(200);
+        api.post("/auth/email-change/confirm")
+                .json(link(shops.askForNewEmail(colleague, newEmail())))
+                .send()
+                .expect(204);
+        api.put("/users/me/password")
+                .as(owner)
+                .json(passwordChange(owner.password(), "alta-cheie-dinamometrica"))
+                .send()
+                .expect(204);
+        api.delete("/users/" + colleague.userId()).as(owner).send().expect(204);
+
+        List<String> log = jdbc.sql("SELECT to_jsonb(e)::text FROM audit_log e WHERE shop_id = ?")
+                .param(owner.shopId())
+                .query(String.class)
+                .list();
+
+        assertThat(jdbc.sql("SELECT DISTINCT action || ' ' || subject_type FROM audit_log WHERE shop_id = ?")
+                        .param(owner.shopId())
+                        .query(String.class)
+                        .list())
+                .containsExactlyInAnyOrder(
+                        "CREATED SHOP",
+                        "UPDATED SHOP",
+                        "CREATED USER",
+                        "INVITATION_ACCEPTED USER",
+                        "SIGNED_IN USER",
+                        "UPDATED USER",
+                        "PASSWORD_CHANGED USER",
+                        "EMAIL_CHANGED USER",
+                        "DELETED USER",
+                        "CREATED INVITATION",
+                        "DELETED INVITATION",
+                        "CREATED VEHICLE",
+                        "UPDATED VEHICLE",
+                        "DELETED VEHICLE",
+                        "CREATED SERVICE_RECORD",
+                        "UPDATED SERVICE_RECORD",
+                        "DELETED SERVICE_RECORD");
+        assertThat(log)
+                .allSatisfy(entry -> assertThat(entry)
+                        .doesNotContain(
+                                "@",
+                                "Nord",
+                                "Moldovan",
+                                "Rusu",
+                                "Ana Pop",
+                                "0700",
+                                "Dacia",
+                                "CJ",
+                                "UU1KSD",
+                                "distribu",
+                                "Fabricii",
+                                "RO12345678",
+                                "Garan",
+                                "nord.test"));
     }
 
     @ParameterizedTest

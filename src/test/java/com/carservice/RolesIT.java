@@ -1,11 +1,16 @@
 package com.carservice;
 
+import static com.carservice.support.Bodies.acceptance;
 import static com.carservice.support.Bodies.colleagueChange;
-import static com.carservice.support.Bodies.newColleague;
+import static com.carservice.support.Bodies.emailChange;
+import static com.carservice.support.Bodies.invitation;
+import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.newEmail;
 import static com.carservice.support.Bodies.newVehicle;
 import static com.carservice.support.Bodies.newWork;
+import static com.carservice.support.Bodies.ownChange;
 import static com.carservice.support.Bodies.passwordChange;
+import static com.carservice.support.Bodies.passwordReset;
 import static com.carservice.support.Bodies.refresh;
 import static com.carservice.support.Bodies.registration;
 import static com.carservice.support.Bodies.shopChange;
@@ -24,6 +29,7 @@ import com.carservice.support.ShopRows;
 import com.carservice.support.Team;
 import com.carservice.support.TestShops;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeAll;
@@ -47,7 +53,13 @@ class RolesIT {
 
     /** The status each caller gets, in the order above. */
     private static final String TABLE = """
-            POST /auth/register           | 201 201 201 201
+            POST /auth/register           | 202 202 202 202
+            POST /auth/register/confirm   | 204 204 204 204
+            POST /auth/password-reset     | 202 202 202 202
+            POST /auth/password-reset/confirm | 204 204 204 204
+            POST /auth/email-change/confirm | 204 204 204 204
+            POST /auth/invitations/lookup | 200 200 200 200
+            POST /auth/invitations/accept | 204 204 204 204
             GET /auth/csrf                | 204 204 204 204
             POST /auth/login              | 200 200 200 200
             POST /auth/mobile/login       | 200 200 200 200
@@ -56,12 +68,16 @@ class RolesIT {
             POST /auth/mobile/refresh     | 200 200 200 401
             POST /auth/mobile/logout      | 204 204 204 204
             GET /users/me                 | 200 200 200 401
+            PUT /users/me                 | 200 200 200 401
+            POST /users/me/email-change   | 202 202 202 401
             PUT /users/me/password        | 204 204 204 401
             GET /users                    | 200 403 403 401
-            POST /users                   | 201 403 403 401
             GET /users/{id}               | 200 403 403 401
             PUT /users/{id}               | 200 403 403 401
             DELETE /users/{id}            | 204 403 403 401
+            GET /invitations              | 200 403 403 401
+            POST /invitations             | 201 403 403 401
+            DELETE /invitations/{id}      | 204 403 403 401
             GET /shop                     | 200 200 200 401
             PUT /shop                     | 200 403 403 401
             GET /vehicles                 | 200 200 200 401
@@ -164,6 +180,19 @@ class RolesIT {
         Session caller = anonymous ? team.owner() : team.withRole(cell.caller());
         Call request = switch (cell.endpoint()) {
             case "POST /auth/register" -> api.post("/auth/register").json(registration(newEmail()));
+            case "POST /auth/register/confirm" -> api.post(pathOf(cell)).json(link(shops.askForShop(newEmail())));
+            case "POST /auth/password-reset" -> api.post(pathOf(cell)).json(Map.of("email", caller.email()));
+            case "POST /auth/password-reset/confirm" ->
+                api.post(pathOf(cell))
+                        .json(passwordReset(
+                                shops.askForNewPassword(newColleague().email())));
+            case "POST /auth/email-change/confirm" ->
+                api.post(pathOf(cell)).json(link(shops.askForNewEmail(newColleague(), newEmail())));
+            case "POST /auth/invitations/lookup" -> api.post(pathOf(cell)).json(link(invite()));
+            case "POST /auth/invitations/accept" -> api.post(pathOf(cell)).json(acceptance(invite()));
+            case "PUT /users/me" -> api.put("/users/me").json(ownChange(versionOf(caller)));
+            case "POST /users/me/email-change" ->
+                api.post(pathOf(cell)).json(emailChange(newEmail(), caller.password()));
             case "GET /auth/csrf" -> api.get("/auth/csrf");
             case "POST /auth/login" -> api.post("/auth/login").json(signIn(caller.email(), caller.password()));
             case "POST /auth/mobile/login" ->
@@ -173,16 +202,19 @@ class RolesIT {
                 api.post(pathOf(cell)).json(refresh(anonymous ? "unknown" : phoneOf(caller)));
             case "GET /users/me",
                     "GET /users",
+                    "GET /invitations",
                     "GET /shop",
                     "GET /vehicles",
                     "GET /service-records",
                     "GET /audit-log" -> api.get(pathOf(cell));
             case "PUT /users/me/password" ->
                 api.put("/users/me/password").json(passwordChange(caller.password(), caller.password()));
-            case "POST /users" -> api.post("/users").json(newColleague(newEmail()));
             case "GET /users/{id}" -> api.get("/users/" + team.mechanic().userId());
-            case "PUT /users/{id}" -> api.put("/users/" + addColleague()).json(colleagueChange(0));
-            case "DELETE /users/{id}" -> api.delete("/users/" + addColleague());
+            case "PUT /users/{id}" ->
+                api.put("/users/" + newColleague().userId()).json(colleagueChange(0));
+            case "DELETE /users/{id}" -> api.delete("/users/" + newColleague().userId());
+            case "POST /invitations" -> api.post("/invitations").json(invitation(newEmail()));
+            case "DELETE /invitations/{id}" -> api.delete("/invitations/" + openInvitation());
             case "PUT /shop" -> api.put("/shop").json(shopChange(versionOfTheShop()));
             case "POST /vehicles" -> api.post("/vehicles").json(newVehicle());
             case "GET /vehicles/{id}" -> api.get("/vehicles/" + addVehicle());
@@ -217,13 +249,31 @@ class RolesIT {
         return shops.signInOnMobile(caller.email(), caller.password()).refreshToken();
     }
 
-    private UUID addColleague() {
-        return api.post("/users")
+    private Session newColleague() {
+        return shops.addColleague(team.owner(), "MECHANIC");
+    }
+
+    private String invite() {
+        return shops.invite(team.owner(), newEmail(), "MECHANIC");
+    }
+
+    private UUID openInvitation() {
+        return api.post("/invitations")
                 .as(team.owner())
-                .json(newColleague(newEmail()))
+                .json(invitation(newEmail()))
                 .send()
                 .expect(201)
                 .id();
+    }
+
+    private int versionOf(Session caller) {
+        return api.get("/users/me")
+                .as(caller)
+                .send()
+                .expect(200)
+                .json()
+                .get("version")
+                .intValue();
     }
 
     private UUID addVehicle() {

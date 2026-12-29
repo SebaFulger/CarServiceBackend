@@ -26,6 +26,11 @@ public class ApiException extends RuntimeException {
         return new ApiException(ErrorCode.VALIDATION_FAILED, List.of(new ApiFieldError(field, problem)), null);
     }
 
+    /** For a value that nobody else may have. */
+    public static ApiException taken(ErrorCode code, String field) {
+        return new ApiException(code, List.of(new ApiFieldError(field, FieldErrorCode.TAKEN)), null);
+    }
+
     public static ApiException tryAgainAfter(ErrorCode code, Duration wait) {
         return new ApiException(code, List.of(), wait);
     }

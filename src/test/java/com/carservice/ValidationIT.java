@@ -90,7 +90,7 @@ class ValidationIT {
     @BeforeAll
     void openAShop() {
         owner = shops.registerOwner();
-        requests = requestsOf(owner);
+        requests = requestsOf(owner, newEmail());
         before = rows.of(owner.shopId());
     }
 
@@ -188,7 +188,7 @@ class ValidationIT {
                         "UU1KSD0A65800000", "INVALID_FORMAT",
                         "UU1KSD0A6580000012", "INVALID_FORMAT",
                         "OU1KSD0A658000001", "INVALID_FORMAT");
-            case "total" -> Map.of(new BigDecimal("5.005"), "TOO_MANY_DECIMALS");
+            case "total", "labourRate" -> Map.of(new BigDecimal("5.005"), "TOO_MANY_DECIMALS");
             case "year" -> Map.of(3000, "OUT_OF_RANGE");
             case "serviceDate" -> Map.of("9999-12-31", "IN_FUTURE");
             case "password", "newPassword" ->
@@ -239,20 +239,17 @@ class ValidationIT {
                 "deletedAt", "2001-01-01T00:00:00Z",
                 "version", 41));
         extras.put("email", "someone-else@shop.test");
-        List<String> stored = new ArrayList<>();
+        String newcomer = newEmail();
 
-        requestsOf(caller).forEach((endpoint, request) -> {
+        requestsOf(caller, newcomer).forEach((endpoint, request) -> {
             Map<String, Object> body = new HashMap<>(extras);
             body.putAll(request.body());
             ApiResponse answer = call(caller, endpoint, request).json(body).send();
             assertThat(answer.status()).as(endpoint + answer.text()).isEqualTo(request.status());
-            if (endpoint.equals("POST /auth/register")) {
-                stored.addAll(
-                        rows.of(UUID.fromString(answer.json().get("shopId").stringValue())));
-            }
         });
 
-        stored.addAll(rows.of(caller.shopId()));
+        List<String> stored = new ArrayList<>(rows.of(caller.shopId()));
+        stored.addAll(rows.of(shops.signIn(newcomer, TestShops.PASSWORD).shopId()));
         // The rows also hold random ids and hashes, so a text as short as "dead" would turn up by chance.
         assertThat(stored)
                 .hasSizeGreaterThan(10)
@@ -271,7 +268,7 @@ class ValidationIT {
     @ValueSource(strings = {"maximum", "minimum"})
     void acceptsEveryFieldAtItsLimit(String limit) {
         Session caller = shops.registerOwner();
-        requestsOf(caller).forEach((endpoint, request) -> {
+        requestsOf(caller, newEmail()).forEach((endpoint, request) -> {
             Map<String, Object> atTheLimit = new HashMap<>();
             for (Field field : fields()) {
                 if (!field.endpoint().equals(endpoint)) {
@@ -303,15 +300,24 @@ class ValidationIT {
 
     /** These have their own rules, which other tests are about. */
     private static boolean isSecretOrIdentifier(Field field) {
-        return Set.of("licensePlate", "vin", "email", "password", "currentPassword", "newPassword", "refreshToken")
+        return Set.of(
+                        "licensePlate",
+                        "vin",
+                        "email",
+                        "newEmail",
+                        "password",
+                        "currentPassword",
+                        "newPassword",
+                        "token",
+                        "refreshToken")
                 .contains(field.name());
     }
 
     @Test
     void measuresTheLengthOfAPasswordInLettersAndItsLimitInBytes() {
         String longest = "ș".repeat(35) + "ab";
-        String email = register(longest, 201);
-        register("ș".repeat(12), 201);
+        String email = register(longest);
+        register("ș".repeat(12));
 
         signIn(email, longest).expect(200);
         signIn(email, longest.substring(0, 36)).expectError(401, "INVALID_CREDENTIALS");
@@ -328,17 +334,22 @@ class ValidationIT {
     @Test
     void takesPasswordsExactlyAsTyped() {
         String typed = "  cheie dinamometrică ";
-        String email = register(typed, 201);
+        String email = register(typed);
         assertSignsInOnlyWith(email, typed);
 
         Session caller = shops.signIn(email, typed);
         String colleague = newEmail();
-        api.post("/users")
-                .as(caller)
-                .json(Bodies.with(Bodies.newColleague(colleague), "password", typed))
+        api.post("/auth/invitations/accept")
+                .json(Bodies.with(Bodies.acceptance(shops.invite(caller, colleague, "MECHANIC")), "password", typed))
                 .send()
-                .expect(201);
+                .expect(204);
         assertSignsInOnlyWith(colleague, typed);
+        String forgotten = "  cheie nouă dinamometrică ";
+        api.post("/auth/password-reset/confirm")
+                .json(Bodies.with(Bodies.passwordReset(shops.askForNewPassword(colleague)), "newPassword", forgotten))
+                .send()
+                .expect(204);
+        assertSignsInOnlyWith(colleague, forgotten);
 
         String next = " altă cheie dinamometrică  ";
         changePassword(caller, typed.strip(), next)
@@ -377,8 +388,15 @@ class ValidationIT {
         assertThat(stored.get("description").stringValue()).isEqualTo(text);
     }
 
-    /** In an order in which each one still works after those before it. */
-    private Map<String, Request> requestsOf(Session caller) {
+    /**
+     * In an order in which each one still works after those before it.
+     *
+     * @param newcomer gets a shop from one of them
+     */
+    private Map<String, Request> requestsOf(Session caller, String newcomer) {
+        Session forgetful = shops.addColleague(caller, "MECHANIC");
+        Session moving = shops.addColleague(caller, "MECHANIC");
+        String invitation = shops.invite(caller, newEmail(), "MECHANIC");
         UUID colleague = shops.addColleague(caller, "MECHANIC").userId();
         UUID vehicle = shops.addVehicle(caller);
         UUID work = shops.addWork(caller, vehicle);
@@ -389,12 +407,36 @@ class ValidationIT {
         var signIn = Bodies.signIn(caller.email(), caller.password());
 
         Map<String, Request> valid = new LinkedHashMap<>();
-        valid.put("POST /auth/register", new Request("/auth/register", Bodies.registration(newEmail()), 201));
+        valid.put("POST /auth/register", new Request("/auth/register", Bodies.registration(newEmail()), 202));
+        valid.put(
+                "POST /auth/register/confirm",
+                new Request("/auth/register/confirm", Bodies.link(shops.askForShop(newcomer)), 204));
+        valid.put(
+                "POST /auth/password-reset",
+                new Request("/auth/password-reset", new HashMap<>(Map.of("email", caller.email())), 202));
+        valid.put(
+                "POST /auth/password-reset/confirm",
+                new Request(
+                        "/auth/password-reset/confirm",
+                        Bodies.passwordReset(shops.askForNewPassword(forgetful.email())),
+                        204));
+        valid.put(
+                "POST /auth/email-change/confirm",
+                new Request("/auth/email-change/confirm", Bodies.link(shops.askForNewEmail(moving, newEmail())), 204));
+        valid.put(
+                "POST /auth/invitations/lookup", new Request("/auth/invitations/lookup", Bodies.link(invitation), 200));
+        valid.put(
+                "POST /auth/invitations/accept",
+                new Request("/auth/invitations/accept", Bodies.acceptance(invitation), 204));
         valid.put("POST /auth/login", new Request("/auth/login", signIn, 200));
         valid.put("POST /auth/mobile/login", new Request("/auth/mobile/login", signIn, 200));
         valid.put("POST /auth/mobile/refresh", new Request("/auth/mobile/refresh", Bodies.refresh(refreshed), 200));
         valid.put("POST /auth/mobile/logout", new Request("/auth/mobile/logout", Bodies.refresh(signedOut), 204));
-        valid.put("POST /users", new Request("/users", Bodies.newColleague(newEmail()), 201));
+        valid.put("POST /invitations", new Request("/invitations", Bodies.invitation(newEmail()), 201));
+        valid.put("PUT /users/me", new Request("/users/me", Bodies.ownChange(0), 200));
+        valid.put(
+                "POST /users/me/email-change",
+                new Request("/users/me/email-change", Bodies.emailChange(newEmail(), caller.password()), 202));
         valid.put("PUT /users/{id}", new Request("/users/" + colleague, Bodies.colleagueChange(0), 200));
         valid.put("PUT /shop", new Request("/shop", Bodies.shopChange(0), 200));
         valid.put("POST /vehicles", new Request("/vehicles", Bodies.newVehicle(), 201));
@@ -458,12 +500,9 @@ class ValidationIT {
                 .send();
     }
 
-    private String register(String password, int status) {
+    private String register(String password) {
         String email = newEmail();
-        api.post("/auth/register")
-                .json(Bodies.with(Bodies.registration(email), "password", password))
-                .send()
-                .expect(status);
+        shops.register(email, password);
         return email;
     }
 

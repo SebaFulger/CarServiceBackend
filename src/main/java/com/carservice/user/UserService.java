@@ -21,7 +21,6 @@ class UserService {
 
     private final UserRepository users;
     private final ShopRepository shops;
-    private final Passwords passwords;
     private final AuditLog auditLog;
     private final ApplicationEventPublisher events;
     private final Clock clock;
@@ -29,13 +28,11 @@ class UserService {
     UserService(
             UserRepository users,
             ShopRepository shops,
-            Passwords passwords,
             AuditLog auditLog,
             ApplicationEventPublisher events,
             Clock clock) {
         this.users = users;
         this.shops = shops;
-        this.passwords = passwords;
         this.auditLog = auditLog;
         this.events = events;
         this.clock = clock;
@@ -47,6 +44,17 @@ class UserService {
                 find(me.userId()), shops.findById(me.shopId()).orElseThrow());
     }
 
+    @Transactional
+    CurrentUserResponse updateCurrent(SignedInUser me, UpdateCurrentUserRequest request) {
+        User user = find(me.userId());
+        user.requireVersion(request.version());
+        UserProfile before = user.profile();
+        user.rename(request.fullName());
+        users.saveAndFlush(user);
+        auditLog.recordChange(me.userId(), AuditAction.UPDATED, AuditSubject.USER, me.userId(), before, user.profile());
+        return getCurrent(me);
+    }
+
     @Transactional(readOnly = true)
     PageResponse<UserResponse> list(Pageable page) {
         return PageResponse.from(users.findAll(page).map(UserResponse::from));
@@ -55,13 +63,6 @@ class UserService {
     @Transactional(readOnly = true)
     UserResponse get(UUID id) {
         return UserResponse.from(find(id));
-    }
-
-    /** Without a transaction of its own, because hashing is slow. Saving one row needs no more than its own. */
-    UserResponse create(CreateUserRequest request) {
-        String passwordHash = passwords.hashNew(request.password(), "password");
-        User user = new User(request.email(), request.fullName(), passwordHash, request.role());
-        return UserResponse.from(users.save(user));
     }
 
     @Transactional

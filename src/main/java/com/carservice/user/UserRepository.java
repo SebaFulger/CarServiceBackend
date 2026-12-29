@@ -31,6 +31,9 @@ public interface UserRepository extends Repository<User, UUID> {
     @Query("select u from User u where u.id = :id and u.deletedAt is null")
     Optional<User> findAndLock(UUID id);
 
+    @Query("select count(u) > 0 from User u where u.email = :email and u.deletedAt is null")
+    boolean existsByEmail(String email);
+
     @Query("""
             select count(u) from User u
             where u.role = com.carservice.tenancy.Role.OWNER and u.active and u.deletedAt is null""")

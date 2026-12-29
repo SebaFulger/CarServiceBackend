@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.carservice.common.Language;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.shop.Shop;
@@ -46,6 +48,7 @@ class SessionServiceTest {
 
     private final UserSessionRepository sessions = mock();
     private final RefreshTokenRepository tokens = mock();
+    private final AccountLinkRepository links = mock();
     private final UserRepository users = mock();
     private final ShopRepository shops = mock();
     private final List<RefreshToken> issued = new ArrayList<>();
@@ -53,6 +56,7 @@ class SessionServiceTest {
     private final SessionService service = new SessionService(
             sessions,
             tokens,
+            links,
             users,
             shops,
             accessTokens(),
@@ -60,7 +64,7 @@ class SessionServiceTest {
             new SessionProperties(Duration.ofDays(14), Duration.ofDays(90), Duration.ofSeconds(30), true),
             Clock.fixed(NOW, ZoneOffset.UTC));
 
-    private final Shop shop = new Shop(UUID.randomUUID(), "Atelier Nord");
+    private final Shop shop = new Shop(UUID.randomUUID(), "Atelier Nord", Language.RO);
     private final User user = withId(new User("ana@nord.test", "Ana Pop", HASH, Role.MECHANIC), UUID.randomUUID());
     private UserSession session = withId(
             new UserSession(user.getId(), SessionClient.WEB, EARLIER, NOW.plus(Duration.ofDays(89))),
@@ -69,6 +73,7 @@ class SessionServiceTest {
     @BeforeEach
     void storeEverything() {
         ReflectionTestUtils.setField(user, "shopId", shop.getId());
+        ReflectionTestUtils.setField(user, "version", 4);
         ReflectionTestUtils.setField(session, "shopId", shop.getId());
         when(shops.findById(shop.getId())).thenReturn(Optional.of(shop));
         when(users.find(user.getId())).thenReturn(Optional.of(user));
@@ -257,6 +262,7 @@ class SessionServiceTest {
 
         assertThat(service.replacePassword(me, HASH, "new")).isTrue();
         assertThat(user.getPasswordHash()).isEqualTo("new");
+        verify(links).deleteAll(user.getId());
     }
 
     private void assertReuseEndsTheSession() {

@@ -7,15 +7,17 @@ import org.springframework.validation.annotation.Validated;
 /**
  * How often one caller may ask.
  *
- * @param registrationsPerHour per IP address
+ * @param accountRequestsPerHour registrations and password resets together, per IP address
  * @param signInsPerMinute per IP address, web and mobile together
  * @param refreshesPerMinute per IP address, web and mobile together
+ * @param linksPerMinute per IP address, for everything behind a link from an email
  * @param otherPerMinute per user, or per IP address for requests without one
  */
 @Validated
 @ConfigurationProperties("app.rate-limits")
 record RateLimitProperties(
-        @Positive int registrationsPerHour,
+        @Positive int accountRequestsPerHour,
         @Positive int signInsPerMinute,
         @Positive int refreshesPerMinute,
+        @Positive int linksPerMinute,
         @Positive int otherPerMinute) {}

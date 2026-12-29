@@ -1,0 +1,12 @@
+This address already has a CarService account
+
+Hello,
+
+Someone wanted to use this email address for their CarService account, but the address already has another account.
+Nothing has changed.
+
+An address can have only one account. If it was you, choose another address.
+
+If it was not you, there is nothing to do.
+
+CarService

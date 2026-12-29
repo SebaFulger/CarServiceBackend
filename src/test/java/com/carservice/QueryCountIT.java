@@ -36,16 +36,13 @@ class QueryCountIT {
         for (int i = 0; i < ROWS; i++) {
             shops.addWork(team.get(i % team.size()), shops.addVehicle(owner));
             if (i >= team.size()) {
-                api.post("/users")
-                        .as(owner)
-                        .json(Bodies.newColleague(Bodies.newEmail()))
-                        .send()
-                        .expect(201);
+                shops.addColleague(owner, "MECHANIC");
             }
+            shops.invite(owner, Bodies.newEmail(), "MECHANIC");
         }
 
-        for (String list :
-                List.of("/users", "/vehicles", "/service-records", "/service-records?q=dacia", "/audit-log")) {
+        for (String list : List.of(
+                "/users", "/invitations", "/vehicles", "/service-records", "/service-records?q=dacia", "/audit-log")) {
             String size = list + (list.contains("?") ? "&" : "?") + "size=";
             assertThat(statementsOf(owner, size + ROWS, ROWS)).as(list).isEqualTo(statementsOf(owner, size + 1, 1));
         }

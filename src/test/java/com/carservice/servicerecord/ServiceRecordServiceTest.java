@@ -8,11 +8,13 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.carservice.common.Language;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ApiFieldError;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
 import com.carservice.shop.Shop;
+import com.carservice.shop.ShopCurrencyChanging;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
@@ -64,7 +66,8 @@ class ServiceRecordServiceTest {
         ServiceRecord record = new ServiceRecord(VEHICLE, details(FORMER_COLLEAGUE));
         ReflectionTestUtils.setField(record, "id", RECORD);
         ReflectionTestUtils.setField(record, "version", 2);
-        when(shops.findById(SHOP)).thenReturn(Optional.of(new Shop(SHOP, "Atelier Nord")));
+        when(shops.findById(SHOP)).thenReturn(Optional.of(new Shop(SHOP, "Atelier Nord", Language.RO)));
+        when(shops.findAndLockShared(SHOP)).thenReturn(Optional.of(new Shop(SHOP, "Atelier Nord", Language.RO)));
         when(vehicles.findAndLockShared(VEHICLE)).thenReturn(Optional.of(mock(Vehicle.class)));
         for (UUID person : new UUID[] {OWNER.userId(), MECHANIC.userId(), COLLEAGUE}) {
             when(users.find(person)).thenReturn(Optional.of(mock(User.class)));
@@ -120,6 +123,7 @@ class ServiceRecordServiceTest {
 
     @Test
     void refusesWorkOnAVehicleThatIsNotInTheShop() {
+        when(shops.findAndLockShared(SHOP)).thenReturn(Optional.of(new Shop(SHOP, "Atelier Nord", Language.RO)));
         when(vehicles.findAndLockShared(VEHICLE)).thenReturn(Optional.empty());
 
         assertRefused(ErrorCode.VEHICLE_NOT_FOUND, () -> service.create(OWNER, work(COLLEAGUE, TODAY)));
@@ -173,6 +177,15 @@ class ServiceRecordServiceTest {
         service.deleteAllOf(new VehicleDeleted(VEHICLE));
 
         verify(records).deleteAllOfVehicle(VEHICLE);
+    }
+
+    @Test
+    void locksTheCurrencyOnceThereIsWork() {
+        var change = new ShopCurrencyChanging(SHOP);
+        service.keepTheCurrencyOfItsAmounts(change);
+
+        when(records.existsBy()).thenReturn(true);
+        assertRefused(ErrorCode.CURRENCY_LOCKED, () -> service.keepTheCurrencyOfItsAmounts(change));
     }
 
     @Test

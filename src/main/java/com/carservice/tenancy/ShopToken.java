@@ -1,5 +1,8 @@
-package com.carservice.auth;
+package com.carservice.tenancy;
 
+import com.carservice.common.Sha256;
+import com.carservice.common.error.ApiException;
+import com.carservice.common.error.ErrorCode;
 import java.nio.ByteBuffer;
 import java.security.SecureRandom;
 import java.util.Base64;
@@ -8,10 +11,11 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The refresh token as the client holds it: the shop id, so that the lookup can stay inside that shop, and 256 random
- * bits. The shop id proves nothing. Only a token whose hash is stored in that shop counts.
+ * A secret as its holder has it, such as a refresh token or the token in a link: the shop id, so that the lookup can stay
+ * inside that shop, and 256 random bits. The shop id proves nothing. Only a token whose hash is stored in that shop
+ * counts.
  */
-final class RefreshTokenValue {
+public final class ShopToken {
 
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final int SHOP_BYTES = 16;
@@ -20,12 +24,12 @@ final class RefreshTokenValue {
     private final String text;
     private final UUID shopId;
 
-    private RefreshTokenValue(String text, UUID shopId) {
+    private ShopToken(String text, UUID shopId) {
         this.text = text;
         this.shopId = shopId;
     }
 
-    static RefreshTokenValue generate(UUID shopId) {
+    public static ShopToken generate(UUID shopId) {
         byte[] secret = new byte[RANDOM_BYTES];
         RANDOM.nextBytes(secret);
         byte[] token = ByteBuffer.allocate(SHOP_BYTES + RANDOM_BYTES)
@@ -33,33 +37,42 @@ final class RefreshTokenValue {
                 .putLong(shopId.getLeastSignificantBits())
                 .put(secret)
                 .array();
-        return new RefreshTokenValue(Base64.getUrlEncoder().withoutPadding().encodeToString(token), shopId);
+        return new ShopToken(Base64.getUrlEncoder().withoutPadding().encodeToString(token), shopId);
     }
 
     /** Empty for anything that cannot be one of our tokens. */
-    static Optional<RefreshTokenValue> parse(@Nullable String text) {
+    public static Optional<ShopToken> parse(@Nullable String text) {
         if (text == null) {
             return Optional.empty();
         }
         try {
             ByteBuffer token = ByteBuffer.wrap(Base64.getUrlDecoder().decode(text));
             return token.remaining() == SHOP_BYTES + RANDOM_BYTES
-                    ? Optional.of(new RefreshTokenValue(text, new UUID(token.getLong(), token.getLong())))
+                    ? Optional.of(new ShopToken(text, new UUID(token.getLong(), token.getLong())))
                     : Optional.empty();
         } catch (IllegalArgumentException e) {
             return Optional.empty();
         }
     }
 
-    String text() {
+    /**
+     * For a token from a link in an email.
+     *
+     * @throws ApiException with LINK_NOT_VALID for anything that cannot be one of our tokens
+     */
+    public static ShopToken ofLink(String text) {
+        return parse(text).orElseThrow(() -> new ApiException(ErrorCode.LINK_NOT_VALID));
+    }
+
+    public String text() {
         return text;
     }
 
-    UUID shopId() {
+    public UUID shopId() {
         return shopId;
     }
 
-    String hash() {
+    public String hash() {
         return Sha256.hex(text);
     }
 }

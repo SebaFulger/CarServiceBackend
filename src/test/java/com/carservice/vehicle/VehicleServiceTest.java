@@ -9,6 +9,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.carservice.common.Language;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ApiFieldError;
 import com.carservice.common.error.ErrorCode;
@@ -48,7 +49,7 @@ class VehicleServiceTest {
         Vehicle vehicle = new Vehicle(new VehicleDetails("cj 12 stf", null, "Dacia", "Logan", 2014, null, null));
         ReflectionTestUtils.setField(vehicle, "id", ID);
         ReflectionTestUtils.setField(vehicle, "version", 2);
-        when(shops.findById(ME.shopId())).thenReturn(Optional.of(new Shop(ME.shopId(), "Atelier Nord")));
+        when(shops.findById(ME.shopId())).thenReturn(Optional.of(new Shop(ME.shopId(), "Atelier Nord", Language.RO)));
         when(vehicles.findById(ID)).thenReturn(Optional.of(vehicle));
         when(vehicles.findAndLock(ID)).thenReturn(Optional.of(vehicle));
         when(vehicles.saveAndFlush(any())).thenAnswer(call -> {

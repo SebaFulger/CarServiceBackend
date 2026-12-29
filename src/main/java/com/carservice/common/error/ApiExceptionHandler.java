@@ -57,7 +57,7 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler
     ResponseEntity<Object> handleBrokenConstraint(DataIntegrityViolationException e, WebRequest request) {
         return UniqueRule.brokenBy(e)
-                .map(rule -> answer(rule.code(), rule.fieldErrors(), HttpHeaders.EMPTY, request))
+                .map(rule -> handleRefusal(rule.refusal(), request))
                 .orElseGet(() -> handleUnexpected(e, request));
     }
 

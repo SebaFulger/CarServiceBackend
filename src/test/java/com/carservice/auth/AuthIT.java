@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carservice.support.ApiClient;
 import com.carservice.support.ApiResponse;
+import com.carservice.support.Bodies;
 import com.carservice.support.IntegrationTest;
 import com.carservice.support.LeakedPasswordService;
 import com.carservice.support.Race;
@@ -40,21 +41,20 @@ class AuthIT {
     @Test
     void registersAShopAndSignsItsOwnerInOnTheWeb() {
         String email = newEmail();
-        JsonNode registration =
-                register(email.toUpperCase(), "cheie-dinamometrica").expect(201).json();
+        shops.register(email.toUpperCase(), "cheie-dinamometrica");
 
         ApiResponse signedIn = login(email, "cheie-dinamometrica").expect(200);
 
         JsonNode body = signedIn.json();
+        JsonNode user = body.get("user");
         assertThat(body.propertyNames())
                 .containsExactlyInAnyOrder("sessionId", "accessToken", "expiresInSeconds", "user");
         assertThat(body.get("expiresInSeconds").intValue()).isEqualTo(900);
         assertThat(body.get("user").toString()).isEqualTo("""
                         {"id":"%s","fullName":"Ștefan Moldovan","email":"%s","role":"OWNER",\
-                        "shop":{"id":"%s","name":"Atelier Nord","currency":"RON","timeZone":"Europe/Bucharest"}}""".formatted(
-                        registration.get("userId").stringValue(),
-                        email,
-                        registration.get("shopId").stringValue()));
+                        "shop":{"id":"%s","name":"Atelier Nord","currency":"RON","timeZone":"Europe/Bucharest","language":"RO"},\
+                        "version":0}""".formatted(
+                user.get("id").stringValue(), email, user.get("shop").get("id").stringValue()));
         assertThat(signedIn.setCookie("refresh_token").orElseThrow())
                 .contains("Path=/api/v1/auth", "Max-Age=1209600", "Secure", "HttpOnly", "SameSite=Strict");
     }
@@ -62,13 +62,6 @@ class AuthIT {
     @Test
     void knowsTheDemoAccountsOnlyInTheLocalProfile() {
         login("owner@nord.test", "cheie-dinamometrica").expectError(401, "INVALID_CREDENTIALS");
-    }
-
-    @Test
-    void refusesAnEmailThatHasAnAccountInAnyShop() {
-        Session owner = shops.registerOwner();
-
-        register(owner.email().toUpperCase(), "alta-parola-lunga").expectError(409, "EMAIL_TAKEN", "email TAKEN");
     }
 
     @Test
@@ -362,21 +355,14 @@ class AuthIT {
                         "VALIDATION_FAILED",
                         "email INVALID_FORMAT",
                         "fullName TOO_LONG",
+                        "language REQUIRED",
                         "password TOO_SHORT",
                         "shopName REQUIRED");
     }
 
     private ApiResponse register(String email, String password) {
         return api.post("/auth/register")
-                .json(Map.of(
-                        "shopName",
-                        " Atelier Nord ",
-                        "fullName",
-                        "Ștefan Moldovan",
-                        "email",
-                        email,
-                        "password",
-                        password))
+                .json(Bodies.with(Bodies.registration(email), "password", password))
                 .send();
     }
 

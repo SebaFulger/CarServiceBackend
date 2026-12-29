@@ -1,5 +1,7 @@
 package com.carservice.shop;
 
+import com.carservice.common.Language;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -9,23 +11,34 @@ record ShopResponse(
         String name,
         @Nullable String taxId,
         @Nullable String phone,
+        @Nullable String email,
+        @Nullable String website,
         @Nullable String address,
         @Nullable String city,
-        String currency,
+        Currency currency,
         String timeZone,
+        Language language,
+        @Nullable BigDecimal labourRate,
+        @Nullable String reportFooter,
         Instant updatedAt,
         int version) {
 
     static ShopResponse from(Shop shop) {
+        ShopDetails details = shop.details();
         return new ShopResponse(
                 shop.getId(),
-                shop.getName(),
-                shop.getTaxId(),
-                shop.getPhone(),
-                shop.getAddress(),
-                shop.getCity(),
-                shop.getCurrency(),
+                details.name(),
+                details.taxId(),
+                details.phone(),
+                details.email(),
+                details.website(),
+                details.address(),
+                details.city(),
+                details.currency(),
                 shop.getTimeZone().getId(),
+                details.language(),
+                details.labourRate(),
+                details.reportFooter(),
                 shop.getUpdatedAt(),
                 shop.getVersion());
     }

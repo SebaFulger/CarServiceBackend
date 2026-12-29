@@ -12,9 +12,9 @@ import static org.mockito.Mockito.when;
 
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
+import com.carservice.user.Accounts;
 import com.carservice.user.Credentials;
 import com.carservice.user.Passwords;
-import com.carservice.user.UserRepository;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
@@ -26,15 +26,15 @@ class SignInServiceTest {
     private static final Credentials ACCOUNT = new Credentials(UUID.randomUUID(), UUID.randomUUID(), "stored-hash");
 
     private final LoginThrottle throttle = mock();
-    private final UserRepository users = mock();
+    private final Accounts accounts = mock();
     private final Passwords passwords = mock();
     private final SessionService sessions = mock();
-    private final SignInService service = new SignInService(throttle, users, passwords, sessions);
+    private final SignInService service = new SignInService(throttle, accounts, passwords, sessions);
 
     @Test
     void startsASessionAndForgetsEarlierMistakes() {
         IssuedSession started = mock();
-        when(users.findCredentials(EMAIL)).thenReturn(Optional.of(ACCOUNT));
+        when(accounts.find(EMAIL)).thenReturn(Optional.of(ACCOUNT));
         when(passwords.matches("right", "stored-hash")).thenReturn(true);
         when(sessions.start(ACCOUNT, SessionClient.WEB)).thenReturn(started);
 
@@ -45,7 +45,7 @@ class SignInServiceTest {
 
     @Test
     void keepsCountingAfterAWrongPassword() {
-        when(users.findCredentials(EMAIL)).thenReturn(Optional.of(ACCOUNT));
+        when(accounts.find(EMAIL)).thenReturn(Optional.of(ACCOUNT));
 
         assertRefused(ErrorCode.INVALID_CREDENTIALS, "wrong");
         verify(throttle).countAttempt(EMAIL);
@@ -54,7 +54,7 @@ class SignInServiceTest {
 
     @Test
     void checksAPasswordEvenWithoutAnAccount() {
-        when(users.findCredentials(EMAIL)).thenReturn(Optional.empty());
+        when(accounts.find(EMAIL)).thenReturn(Optional.empty());
 
         assertRefused(ErrorCode.INVALID_CREDENTIALS, "anything");
         verify(passwords).matches("anything", null);

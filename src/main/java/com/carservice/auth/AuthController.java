@@ -35,10 +35,17 @@ class AuthController {
 
     @PermitAll
     @PostMapping("/register")
-    @ResponseStatus(HttpStatus.CREATED)
-    @Refuses(409)
-    RegistrationResponse registerShop(@Valid @RequestBody RegisterRequest request) {
-        return registrations.register(request);
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    void registerShop(@Valid @RequestBody RegisterRequest request) {
+        registrations.request(request);
+    }
+
+    @PermitAll
+    @PostMapping("/register/confirm")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Refuses(404)
+    void confirmRegistration(@Valid @RequestBody LinkRequest request) {
+        registrations.confirm(request.token());
     }
 
     @PermitAll

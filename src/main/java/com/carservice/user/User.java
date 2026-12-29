@@ -43,6 +43,14 @@ public class User extends BusinessEntity {
         this.active = active;
     }
 
+    void rename(String fullName) {
+        this.fullName = fullName;
+    }
+
+    public void changeEmail(String newEmail) {
+        this.email = newEmail;
+    }
+
     public void changePassword(String newHash) {
         this.passwordHash = newHash;
     }

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carservice.support.ApiClient;
 import com.carservice.support.ApiResponse;
+import com.carservice.support.Bodies;
 import com.carservice.support.IntegrationTest;
 import com.carservice.support.Session;
 import com.carservice.support.TestClock;
@@ -18,7 +19,9 @@ import org.springframework.test.context.TestPropertySource;
 @IntegrationTest
 @TestPropertySource(
         properties = {
-            "app.rate-limits.registrations-per-hour=2",
+            "app.rate-limits.account-requests-per-hour=2",
+            "app.rate-limits.links-per-minute=6",
+            "app.invitations.per-day=3",
             "app.rate-limits.sign-ins-per-minute=4",
             "app.rate-limits.refreshes-per-minute=3",
             "app.rate-limits.other-per-minute=5"
@@ -67,6 +70,38 @@ class RateLimitIT {
     }
 
     @Test
+    void limitsWhatIsBehindALink() {
+        for (int i = 0; i < 6; i++) {
+            api.post("/auth/invitations/lookup")
+                    .json(Bodies.link("unknown"))
+                    .send()
+                    .expectError(404, "LINK_NOT_VALID");
+        }
+
+        api.post("/auth/password-reset/confirm").json(Map.of()).send().expectError(429, "RATE_LIMITED");
+    }
+
+    @Test
+    void limitsTheInvitationsOfAShopInADay() {
+        Session owner = shops.registerOwner();
+        shops.invite(owner, Bodies.newEmail(), "MECHANIC");
+        clock.advance(Duration.ofHours(4));
+        owner = shops.signIn(owner.email(), owner.password());
+        String again = Bodies.newEmail();
+        shops.invite(owner, again, "MECHANIC");
+        shops.invite(owner, again, "OWNER");
+
+        ApiResponse refused = invite(owner).expectError(429, "RATE_LIMITED");
+
+        assertThat(Integer.parseInt(refused.header("Retry-After"))).isBetween(71_900, 72_000);
+        shops.invite(shops.registerOwner(), Bodies.newEmail(), "MECHANIC");
+        clock.advance(Duration.ofHours(20));
+        owner = shops.signIn(owner.email(), owner.password());
+        invite(owner).expect(201);
+        invite(owner).expectError(429, "RATE_LIMITED");
+    }
+
+    @Test
     void limitsRefreshes() {
         for (int i = 0; i < 3; i++) {
             api.post("/auth/mobile/refresh")
@@ -90,5 +125,12 @@ class RateLimitIT {
 
         assertThat(refused.header("Retry-After")).isEqualTo("12");
         api.get("/shop").as(colleague).send().expect(200);
+    }
+
+    private ApiResponse invite(Session owner) {
+        return api.post("/invitations")
+                .as(owner)
+                .json(Bodies.invitation(Bodies.newEmail()))
+                .send();
     }
 }

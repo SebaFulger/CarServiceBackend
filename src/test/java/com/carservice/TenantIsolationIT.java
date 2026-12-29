@@ -1,11 +1,16 @@
 package com.carservice;
 
+import static com.carservice.support.Bodies.acceptance;
 import static com.carservice.support.Bodies.colleagueChange;
-import static com.carservice.support.Bodies.newColleague;
+import static com.carservice.support.Bodies.emailChange;
+import static com.carservice.support.Bodies.invitation;
+import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.newEmail;
 import static com.carservice.support.Bodies.newVehicle;
 import static com.carservice.support.Bodies.newWork;
+import static com.carservice.support.Bodies.ownChange;
 import static com.carservice.support.Bodies.passwordChange;
+import static com.carservice.support.Bodies.passwordReset;
 import static com.carservice.support.Bodies.refresh;
 import static com.carservice.support.Bodies.shopChange;
 import static com.carservice.support.Bodies.signIn;
@@ -63,13 +68,23 @@ class TenantIsolationIT {
     /** Endpoints that take nothing a shop owns, and why that is enough. */
     private static final Map<String, String> NOTHING_TO_BORROW = Map.of(
             "GET /auth/csrf", "sets a random cookie and reads no data",
-            "POST /auth/register", "always creates a shop of its own",
+            "POST /auth/register", "always asks for a shop of its own",
+            "POST /auth/password-reset", "gives every address the same answer, and mails only the address itself",
             "POST /auth/login", "the shop follows from the account whose password is proven",
             "POST /auth/mobile/login", "the shop follows from the account whose password is proven");
 
     /** What a request can borrow from a shop. */
     private record Belongings(
-            UUID shop, UUID user, UUID session, UUID vehicle, UUID work, String plate, String vin, String customer) {}
+            UUID shop,
+            UUID user,
+            UUID invitation,
+            UUID session,
+            UUID vehicle,
+            UUID work,
+            String email,
+            String plate,
+            String vin,
+            String customer) {}
 
     /** @param id the input that holds an id of the other shop, or null if it is something else of theirs */
     private record Borrowing(String endpoint, String id, String answer, Function<Belongings, Call> request) {
@@ -90,6 +105,9 @@ class TenantIsolationIT {
     }
 
     private record Mine(Session owner, UUID vehicle, UUID work) {}
+
+    /** From links in emails to us that nobody has used. */
+    private record Tokens(String registration, String password, String email, String invitation) {}
 
     @Autowired
     private ApiClient api;
@@ -115,6 +133,8 @@ class TenantIsolationIT {
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
+            UUID.randomUUID(),
+            newEmail(),
             "B99NIM",
             "WVWZZZ1KZAW000999",
             "Nimeni");
@@ -122,6 +142,7 @@ class TenantIsolationIT {
     private Belongings theirs;
     private Mine mine;
     private Session myPhone;
+    private Tokens tokens;
 
     @BeforeAll
     void openTwoShops() {
@@ -133,13 +154,21 @@ class TenantIsolationIT {
         theirs = new Belongings(
                 stranger.shopId(),
                 theirMechanic.userId(),
+                invitationOf(stranger),
                 sessionOf(theirMechanic),
                 vehicle,
                 shops.addWork(theirMechanic, vehicle),
+                theirMechanic.email(),
                 car.get("licensePlate").toString().replace(" ", ""),
                 car.get("vin").toString(),
                 "Pavel");
         mine = openShop();
+        Session colleague = shops.addColleague(mine.owner(), "MECHANIC");
+        tokens = new Tokens(
+                shops.askForShop(newEmail()),
+                shops.askForNewPassword(mine.owner().email()),
+                shops.askForNewEmail(colleague, newEmail()),
+                shops.invite(mine.owner(), newEmail(), "MECHANIC"));
         myPhone = shops.signInOnMobile(mine.owner().email(), mine.owner().password());
     }
 
@@ -232,6 +261,41 @@ class TenantIsolationIT {
                 new Borrowing(
                         "DELETE /users/{id}", "id", "USER_NOT_FOUND", their -> api.delete("/users/" + their.user())),
                 new Borrowing(
+                        "DELETE /invitations/{id}",
+                        "id",
+                        "INVITATION_NOT_FOUND",
+                        their -> api.delete("/invitations/" + their.invitation())),
+                new Borrowing(
+                        "POST /auth/register/confirm",
+                        null,
+                        "LINK_NOT_VALID",
+                        their -> api.post("/auth/register/confirm")
+                                .json(link(movedTo(their.shop(), tokens.registration())))),
+                new Borrowing(
+                        "POST /auth/password-reset/confirm",
+                        null,
+                        "LINK_NOT_VALID",
+                        their -> api.post("/auth/password-reset/confirm")
+                                .json(passwordReset(movedTo(their.shop(), tokens.password())))),
+                new Borrowing(
+                        "POST /auth/email-change/confirm",
+                        null,
+                        "LINK_NOT_VALID",
+                        their -> api.post("/auth/email-change/confirm")
+                                .json(link(movedTo(their.shop(), tokens.email())))),
+                new Borrowing(
+                        "POST /auth/invitations/lookup",
+                        null,
+                        "LINK_NOT_VALID",
+                        their -> api.post("/auth/invitations/lookup")
+                                .json(link(movedTo(their.shop(), tokens.invitation())))),
+                new Borrowing(
+                        "POST /auth/invitations/accept",
+                        null,
+                        "LINK_NOT_VALID",
+                        their -> api.post("/auth/invitations/accept")
+                                .json(acceptance(movedTo(their.shop(), tokens.invitation())))),
+                new Borrowing(
                         "POST /auth/refresh",
                         null,
                         "SESSION_ENDED",
@@ -292,7 +356,18 @@ class TenantIsolationIT {
                         me -> api.put("/users/me/password")
                                 .json(passwordChange(me.owner().password(), "alta-cheie-dinamometrica"))),
                 new Own("GET /users", 200, me -> api.get("/users")),
-                new Own("POST /users", 201, me -> api.post("/users").json(newColleague(newEmail()))),
+                new Own("PUT /users/me", 200, me -> api.put("/users/me").json(ownChange(0))),
+                new Own(
+                        "POST /users/me/email-change",
+                        202,
+                        // An address of another shop gets the same answer as a free one.
+                        me -> api.post("/users/me/email-change")
+                                .json(emailChange(theirs.email(), me.owner().password()))),
+                new Own("GET /invitations", 200, me -> {
+                    invitationOf(me.owner());
+                    return api.get("/invitations");
+                }),
+                new Own("POST /invitations", 201, me -> api.post("/invitations").json(invitation(theirs.email()))),
                 new Own("GET /shop", 200, me -> api.get("/shop")),
                 new Own("PUT /shop", 200, me -> api.put("/shop").json(shopChange(0))),
                 new Own("GET /vehicles", 200, me -> api.get("/vehicles")),
@@ -358,6 +433,15 @@ class TenantIsolationIT {
                 .toList();
     }
 
+    private UUID invitationOf(Session owner) {
+        return api.post("/invitations")
+                .as(owner)
+                .json(invitation(newEmail()))
+                .send()
+                .expect(201)
+                .id();
+    }
+
     private UUID sessionOf(Session someone) {
         String id = api.post("/auth/login")
                 .json(signIn(someone.email(), someone.password()))
@@ -379,9 +463,13 @@ class TenantIsolationIT {
         return with(with(body, "licensePlate", theirs.plate()), "vin", theirs.vin());
     }
 
-    /** The first 16 bytes of a refresh token name the shop it is looked up in. */
     private static String movedTo(UUID shop, Session session) {
-        ByteBuffer token = ByteBuffer.wrap(Base64.getUrlDecoder().decode(session.refreshToken()));
+        return movedTo(shop, session.refreshToken());
+    }
+
+    /** The first 16 bytes of a token name the shop it is looked up in. */
+    private static String movedTo(UUID shop, String ofOurs) {
+        ByteBuffer token = ByteBuffer.wrap(Base64.getUrlDecoder().decode(ofOurs));
         token.putLong(shop.getMostSignificantBits()).putLong(shop.getLeastSignificantBits());
         return Base64.getUrlEncoder().withoutPadding().encodeToString(token.array());
     }

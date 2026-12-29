@@ -1,0 +1,16 @@
+Ai deja un cont CarService
+
+Bună,
+
+Cineva a cerut un cont nou de service în CarService cu această adresă de email, dar adresa are deja un cont.
+Nu s-a schimbat nimic.
+
+Dacă ai fost tu, intră în cont aici:
+
+{site}/sign-in
+
+Dacă nu mai știi parola, poți cere una nouă din aceeași pagină.
+
+Dacă nu ai fost tu, nu face nimic.
+
+CarService

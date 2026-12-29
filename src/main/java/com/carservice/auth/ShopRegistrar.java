@@ -1,30 +1,60 @@
 package com.carservice.auth;
 
+import com.carservice.audit.AuditAction;
+import com.carservice.audit.AuditLog;
+import com.carservice.audit.AuditSubject;
+import com.carservice.common.error.ApiException;
+import com.carservice.common.error.ErrorCode;
+import com.carservice.mail.EmailKind;
+import com.carservice.mail.EmailQueue;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.Role;
 import com.carservice.user.User;
 import com.carservice.user.UserRepository;
-import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Creates a shop and its first owner, both or neither. */
+/** The two halves of a registration, each of them all or nothing. */
 @Component
 class ShopRegistrar {
 
+    private final Registrations registrations;
+    private final EmailQueue emails;
     private final ShopRepository shops;
     private final UserRepository users;
+    private final AuditLog auditLog;
 
-    ShopRegistrar(ShopRepository shops, UserRepository users) {
+    ShopRegistrar(
+            Registrations registrations,
+            EmailQueue emails,
+            ShopRepository shops,
+            UserRepository users,
+            AuditLog auditLog) {
+        this.registrations = registrations;
+        this.emails = emails;
         this.shops = shops;
         this.users = users;
+        this.auditLog = auditLog;
     }
 
     @Transactional
-    RegistrationResponse create(UUID shopId, RegisterRequest request, String passwordHash) {
-        shops.save(new Shop(shopId, request.shopName()));
-        User owner = users.save(new User(request.email(), request.fullName(), passwordHash, Role.OWNER));
-        return new RegistrationResponse(shopId, owner.getId());
+    void keep(Registration registration) {
+        registrations.add(registration);
+        emails.add(EmailKind.REGISTRATION, registration.email(), null, registration.id());
+    }
+
+    /** Creates the shop and its first owner. */
+    @Transactional
+    void create(String tokenHash) {
+        Registration confirmed =
+                registrations.take(tokenHash).orElseThrow(() -> new ApiException(ErrorCode.LINK_NOT_VALID));
+        Shop shop = shops.save(new Shop(confirmed.id(), confirmed.shopName(), confirmed.language()));
+        User owner =
+                users.save(new User(confirmed.email(), confirmed.fullName(), confirmed.passwordHash(), Role.OWNER));
+        auditLog.recordChange(
+                owner.getId(), AuditAction.CREATED, AuditSubject.SHOP, shop.getId(), null, shop.details());
+        auditLog.recordChange(
+                owner.getId(), AuditAction.CREATED, AuditSubject.USER, owner.getId(), null, owner.profile());
     }
 }

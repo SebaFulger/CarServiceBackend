@@ -70,9 +70,7 @@ class ListsIT {
             create("/service-records", work);
 
             if (i > 1) {
-                Map<String, Object> colleague = Bodies.newColleague(Bodies.newEmail());
-                colleague.put("fullName", i % 2 == 0 ? "Ana Pop" : "Dan Rus");
-                create("/users", colleague);
+                shops.addColleague(owner, "MECHANIC", i % 2 == 0 ? "Ana Pop" : "Dan Rus");
             }
         }
     }

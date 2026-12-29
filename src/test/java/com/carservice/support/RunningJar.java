@@ -20,6 +20,7 @@ public final class RunningJar implements AutoCloseable {
     private final int port = TestSocketUtils.findAvailableTcpPort();
     private final int managementPort = TestSocketUtils.findAvailableTcpPort();
     private final ApiClient api = new ApiClient(() -> port, () -> managementPort);
+    private final MailServer mailServer = new MailServer();
     private final DriverManagerDataSource database;
     private final Path output;
     private final Process process;
@@ -43,6 +44,15 @@ public final class RunningJar implements AutoCloseable {
                         "APP_JWT_KEYS_0_ID", "test",
                         "APP_JWT_KEYS_0_SECRET", "${random.value}${random.value}",
                         "APP_BREACHEDPASSWORDS_ENABLED", "false"));
+        // The mail server of the tests knows neither TLS nor passwords.
+        command.environment()
+                .putAll(Map.of(
+                        "SPRING_MAIL_HOST", "localhost",
+                        "SPRING_MAIL_PORT", String.valueOf(mailServer.port()),
+                        "APP_MAIL_SECURE", "false",
+                        "APP_MAIL_FROM", "CarService <no-reply@carservice.test>",
+                        "APP_MAIL_SENDCRON", "* * * * * *",
+                        "APP_SITE_URL", "https://carservice.test"));
         command.environment().putAll(variables);
         process = command.start();
         try {
@@ -71,7 +81,7 @@ public final class RunningJar implements AutoCloseable {
     }
 
     public TestShops shops() {
-        return new TestShops(api);
+        return new TestShops(api, new Mailbox(mailServer, () -> {}));
     }
 
     public JdbcClient jdbc() {
@@ -87,6 +97,7 @@ public final class RunningJar implements AutoCloseable {
     @Override
     public void close() {
         process.destroy();
+        mailServer.close();
         try {
             if (!process.waitFor(30, TimeUnit.SECONDS)) {
                 process.destroyForcibly();

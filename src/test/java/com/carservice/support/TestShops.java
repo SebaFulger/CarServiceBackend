@@ -1,5 +1,6 @@
 package com.carservice.support;
 
+import java.util.Map;
 import java.util.UUID;
 import tools.jackson.databind.JsonNode;
 
@@ -9,15 +10,17 @@ public final class TestShops {
     public static final String PASSWORD = "cheie-dinamometrica";
 
     private final ApiClient api;
+    private final Mailbox mailbox;
 
-    TestShops(ApiClient api) {
+    TestShops(ApiClient api, Mailbox mailbox) {
         this.api = api;
+        this.mailbox = mailbox;
     }
 
     /** A new shop of its own for the calling test, with its owner signed in on the web. */
     public Session registerOwner() {
         String email = Bodies.newEmail();
-        api.post("/auth/register").json(Bodies.registration(email)).send().expect(201);
+        register(email, PASSWORD);
         return signIn(email, PASSWORD);
     }
 
@@ -27,14 +30,63 @@ public final class TestShops {
         return new Team(owner, addColleague(owner, "MECHANIC"), addColleague(owner, "READ_ONLY"));
     }
 
+    public void register(String email, String password) {
+        api.post("/auth/register/confirm")
+                .json(Bodies.link(askForShop(email, password)))
+                .send()
+                .expect(204);
+    }
+
+    /** @return the token from the email */
+    public String askForShop(String email) {
+        return askForShop(email, PASSWORD);
+    }
+
+    private String askForShop(String email, String password) {
+        api.post("/auth/register")
+                .json(Bodies.with(Bodies.registration(email), "password", password))
+                .send()
+                .expect(202);
+        return mailbox.nextToken(email.toLowerCase());
+    }
+
     public Session addColleague(Session owner, String role) {
+        return addColleague(owner, role, "Ioana Rusu");
+    }
+
+    public Session addColleague(Session owner, String role, String fullName) {
         String email = Bodies.newEmail();
-        api.post("/users")
+        api.post("/auth/invitations/accept")
+                .json(Bodies.with(Bodies.acceptance(invite(owner, email, role)), "fullName", fullName))
+                .send()
+                .expect(204);
+        return signIn(email, PASSWORD);
+    }
+
+    /** @return the token from the email */
+    public String invite(Session owner, String email, String role) {
+        api.post("/invitations")
                 .as(owner)
-                .json(Bodies.with(Bodies.newColleague(email), "role", role))
+                .json(Bodies.with(Bodies.invitation(email), "role", role))
                 .send()
                 .expect(201);
-        return signIn(email, PASSWORD);
+        return mailbox.nextToken(email);
+    }
+
+    /** @return the token from the email */
+    public String askForNewPassword(String email) {
+        api.post("/auth/password-reset").json(Map.of("email", email)).send().expect(202);
+        return mailbox.nextToken(email);
+    }
+
+    /** @return the token from the email to the new address */
+    public String askForNewEmail(Session caller, String newEmail) {
+        api.post("/users/me/email-change")
+                .as(caller)
+                .json(Bodies.emailChange(newEmail, caller.password()))
+                .send()
+                .expect(202);
+        return mailbox.nextToken(newEmail);
     }
 
     public UUID addVehicle(Session caller) {

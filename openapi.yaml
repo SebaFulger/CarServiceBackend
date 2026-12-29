@@ -15,6 +15,8 @@ info:
     - An update sends back the `version` it was based on, and the answer carries the new one. If someone saved first,
       the answer is 409 `STALE_VERSION`.
     - Lists put equal values in order of `id`, in the same direction as the sort, so pages do not overlap.
+    - A one-time link carries its token after `#`, which browsers never send. The page posts it in a body, so that no
+      token is ever in an address or a log. 404 `LINK_NOT_VALID` covers unknown, used, replaced and expired alike.
     - Every error has the `ApiError` body, and every response has an `X-Request-Id` header. An answer without
       them comes from the proxy: the API did not answer (502, 504), or the request could not be read (400, 414).
     - Every 429 has a `Retry-After` header, in seconds.
@@ -43,8 +45,11 @@ paths:
     post:
       tags: [auth]
       operationId: registerShop
-      summary: Create a shop and its first owner
-      description: Does not sign in. The client signs in with the same email and password right after.
+      summary: Ask for a new shop
+      description: |
+        Always 202, and always the same work, whether or not the email has an account. Nothing is created yet. The
+        email that follows either has a link that creates the shop, valid for 48 hours, or says that the address
+        already has an account. Asking again sends a new link.
       security: []
       requestBody:
         required: true
@@ -52,11 +57,119 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/RegisterRequest" }
       responses:
-        "201":
-          description: Shop and owner created
+        "202": { description: An email is on its way }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/register/confirm:
+    post:
+      tags: [auth]
+      operationId: confirmRegistration
+      summary: Create the shop and its first owner
+      description: |
+        Called from a button on the page behind the link, because mail scanners open links by themselves. Does not sign
+        in. 404 `LINK_NOT_VALID` also if the email has got an account in the meantime.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LinkRequest" }
+      responses:
+        "204": { description: Shop and owner created }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/password-reset:
+    post:
+      tags: [auth]
+      operationId: requestPasswordReset
+      summary: Ask for a link that sets a new password
+      description: |
+        Always 202, and always the same work, whether or not the email has an account. Only an address with an account
+        gets an email. The link is valid for one hour, and only the newest one works.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasswordResetRequest" }
+      responses:
+        "202": { description: "If there is an account, an email is on its way" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/password-reset/confirm:
+    post:
+      tags: [auth]
+      operationId: resetPassword
+      summary: Set a new password with the link from the email
+      description: Ends all sessions of the user, lifts a lock after wrong passwords, and does not sign in.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ResetPasswordRequest" }
+      responses:
+        "204": { description: Password changed }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/email-change/confirm:
+    post:
+      tags: [auth]
+      operationId: confirmEmailChange
+      summary: Confirm a new email address
+      description: |
+        From then on the user signs in with the new address, and the old one gets an email that says so. Sessions stay.
+        404 `LINK_NOT_VALID` also if the address has got an account in the meantime.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LinkRequest" }
+      responses:
+        "204": { description: Email changed }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/invitations/lookup:
+    post:
+      tags: [auth]
+      operationId: lookUpInvitation
+      summary: What the invitation behind a link says
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LinkRequest" }
+      responses:
+        "200":
+          description: Invitation
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Registration" }
+              schema: { $ref: "#/components/schemas/InvitationPreview" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/invitations/accept:
+    post:
+      tags: [auth]
+      operationId: acceptInvitation
+      summary: Join the shop with a name and a password of one's own
+      description: |
+        Does not sign in. 409 `EMAIL_TAKEN` if the address has an account by now. Whoever holds the link owns the
+        address, so this tells nothing to anyone else.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AcceptInvitationRequest" }
+      responses:
+        "204": { description: Account created }
+        "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         default: { $ref: "#/components/responses/Error" }
 
@@ -215,6 +328,43 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CurrentUser" }
         default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [users]
+      operationId: updateCurrentUser
+      summary: Change one's own name
+      description: "Roles: any."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateCurrentUserRequest" }
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CurrentUser" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /users/me/email-change:
+    post:
+      tags: [users]
+      operationId: requestEmailChange
+      summary: Ask for another email address
+      description: |
+        Roles: any. Always 202 once the password is right, whether or not the address has an account. The new address
+        gets a link, valid for one hour. Nothing changes until it is used. A wrong password is a 400 on
+        `currentPassword`, and counts towards the same lock as sign-in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangeEmailRequest" }
+      responses:
+        "202": { description: An email is on its way to the new address }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
 
   /users/me/password:
     put:
@@ -255,24 +405,6 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/UserPage" }
-        default: { $ref: "#/components/responses/Error" }
-    post:
-      tags: [users]
-      operationId: createUser
-      summary: Add a colleague with an initial password
-      description: "Roles: OWNER."
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/CreateUserRequest" }
-      responses:
-        "201":
-          description: User created
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/User" }
-        "409": { $ref: "#/components/responses/Conflict" }
         default: { $ref: "#/components/responses/Error" }
 
   /users/{id}:
@@ -325,6 +457,59 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         default: { $ref: "#/components/responses/Error" }
 
+  /invitations:
+    get:
+      tags: [users]
+      operationId: listInvitations
+      summary: Invitations that nobody has accepted yet
+      description: "Roles: OWNER. Newest first. Expired ones stay in the list until they are withdrawn or sent again."
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: One page of invitations
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvitationPage" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [users]
+      operationId: inviteUser
+      summary: Invite a colleague by email
+      description: |
+        Roles: OWNER. The link is valid for 7 days. Inviting an address again replaces its invitation and sends a new
+        link. 409 `EMAIL_TAKEN` only if the address belongs to someone in this shop. If it has an account elsewhere,
+        the answer is the same as for any other address, and the email explains it to the person. At most 20 a day for
+        each shop, then 429 `RATE_LIMITED`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InviteUserRequest" }
+      responses:
+        "201":
+          description: Invitation saved, and an email is on its way
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Invitation" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /invitations/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      tags: [users]
+      operationId: withdrawInvitation
+      summary: Withdraw an invitation
+      description: "Roles: OWNER. Its link stops working."
+      responses:
+        "204": { description: Invitation withdrawn }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
   /shop:
     get:
       tags: [shop]
@@ -342,7 +527,7 @@ paths:
       tags: [shop]
       operationId: updateShop
       summary: Change shop details
-      description: "Roles: OWNER."
+      description: "Roles: OWNER. 409 `CURRENCY_LOCKED` for another currency once the shop has amounts in the old one."
       requestBody:
         required: true
         content:
@@ -642,14 +827,14 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/ApiError" }
     NotFound:
-      description: "`VEHICLE_NOT_FOUND`, `SERVICE_RECORD_NOT_FOUND` or `USER_NOT_FOUND`"
+      description: "`LINK_NOT_VALID`, or one of the codes that end in `_NOT_FOUND`"
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ApiError" }
     Conflict:
       description: |
         `EMAIL_TAKEN`, `LICENSE_PLATE_TAKEN` and `VIN_TAKEN` name the field in `fieldErrors` with code `TAKEN`.
-        `STALE_VERSION` and `LAST_OWNER` concern the whole resource.
+        `STALE_VERSION`, `LAST_OWNER` and `CURRENCY_LOCKED` concern the whole resource.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ApiError" }
@@ -696,6 +881,8 @@ components:
         - VEHICLE_NOT_FOUND
         - SERVICE_RECORD_NOT_FOUND
         - USER_NOT_FOUND
+        - INVITATION_NOT_FOUND
+        - LINK_NOT_VALID
         - METHOD_NOT_ALLOWED
         - NOT_ACCEPTABLE
         - EMAIL_TAKEN
@@ -703,6 +890,7 @@ components:
         - VIN_TAKEN
         - STALE_VERSION
         - LAST_OWNER
+        - CURRENCY_LOCKED
         - PAYLOAD_TOO_LARGE
         - UNSUPPORTED_MEDIA_TYPE
         - TOO_MANY_ATTEMPTS
@@ -743,6 +931,15 @@ components:
       type: string
       enum: [ASC, DESC]
 
+    Language:
+      type: string
+      enum: [RO, EN]
+
+    Email:
+      type: string
+      format: email
+      maxLength: 254
+
     Password:
       type: string
       minLength: 12
@@ -755,19 +952,50 @@ components:
 
     RegisterRequest:
       type: object
-      required: [shopName, fullName, email, password]
+      required: [shopName, fullName, email, password, language]
       properties:
         shopName: { type: string, minLength: 1, maxLength: 120 }
         fullName: { type: string, minLength: 1, maxLength: 120 }
         email: { type: string, format: email, maxLength: 254 }
         password: { $ref: "#/components/schemas/Password" }
+        language:
+          description: Of the emails, and of the shop to begin with.
+          $ref: "#/components/schemas/Language"
 
-    Registration:
+    LinkRequest:
       type: object
-      required: [shopId, userId]
+      required: [token]
       properties:
-        shopId: { type: string, format: uuid }
-        userId: { type: string, format: uuid }
+        token: { type: string, minLength: 1, maxLength: 200 }
+
+    PasswordResetRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { $ref: "#/components/schemas/Email" }
+
+    ResetPasswordRequest:
+      type: object
+      required: [token, newPassword]
+      properties:
+        token: { type: string, minLength: 1, maxLength: 200 }
+        newPassword: { $ref: "#/components/schemas/Password" }
+
+    InvitationPreview:
+      type: object
+      required: [shopName, email, role]
+      properties:
+        shopName: { type: string }
+        email: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+
+    AcceptInvitationRequest:
+      type: object
+      required: [token, fullName, password]
+      properties:
+        token: { type: string, minLength: 1, maxLength: 200 }
+        fullName: { type: string, minLength: 1, maxLength: 120 }
+        password: { $ref: "#/components/schemas/Password" }
 
     LoginRequest:
       type: object
@@ -802,23 +1030,45 @@ components:
 
     CurrentUser:
       type: object
-      required: [id, fullName, email, role, shop]
+      required: [id, fullName, email, role, shop, version]
       properties:
         id: { type: string, format: uuid }
         fullName: { type: string }
         email: { type: string }
         role: { $ref: "#/components/schemas/Role" }
         shop: { $ref: "#/components/schemas/ShopSummary" }
+        version: { type: integer, format: int32 }
+
+    UpdateCurrentUserRequest:
+      type: object
+      required: [fullName, version]
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 120 }
+        version: { type: integer, format: int32 }
+
+    ChangeEmailRequest:
+      type: object
+      required: [newEmail, currentPassword]
+      properties:
+        newEmail: { $ref: "#/components/schemas/Email" }
+        currentPassword: { type: string, minLength: 1, maxLength: 200 }
 
     ShopSummary:
       type: object
-      required: [id, name, currency, timeZone]
+      required: [id, name, currency, timeZone, language]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         city: { type: string }
-        currency: { type: string, description: ISO 4217 }
+        currency: { $ref: "#/components/schemas/Currency" }
         timeZone: { type: string, description: IANA name }
+        language: { $ref: "#/components/schemas/Language" }
+        labourRate: { type: number, description: "Price of an hour, for new lines of labour." }
+
+    Currency:
+      type: string
+      description: ISO 4217
+      enum: [RON, EUR]
 
     ChangePasswordRequest:
       type: object
@@ -856,14 +1106,34 @@ components:
         totalItems: { type: integer, format: int64 }
         totalPages: { type: integer, format: int32 }
 
-    CreateUserRequest:
+    InviteUserRequest:
       type: object
-      required: [fullName, email, role, password]
+      required: [email, role]
       properties:
-        fullName: { type: string, minLength: 1, maxLength: 120 }
-        email: { type: string, format: email, maxLength: 254 }
+        email: { $ref: "#/components/schemas/Email" }
         role: { $ref: "#/components/schemas/Role" }
-        password: { $ref: "#/components/schemas/Password" }
+
+    Invitation:
+      type: object
+      required: [id, email, role, createdAt, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+
+    InvitationPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Invitation" }
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
 
     UpdateUserRequest:
       type: object
@@ -876,28 +1146,44 @@ components:
 
     Shop:
       type: object
-      required: [id, name, currency, timeZone, updatedAt, version]
+      required: [id, name, currency, timeZone, language, updatedAt, version]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         taxId: { type: string }
         phone: { type: string }
+        email: { type: string }
+        website: { type: string }
         address: { type: string }
         city: { type: string }
-        currency: { type: string, description: ISO 4217. Not editable yet. }
-        timeZone: { type: string, description: IANA name. Not editable yet. }
+        currency: { $ref: "#/components/schemas/Currency" }
+        timeZone: { type: string, description: IANA name. Not editable. }
+        language: { $ref: "#/components/schemas/Language" }
+        labourRate: { type: number }
+        reportFooter: { type: string }
         updatedAt: { type: string, format: date-time }
         version: { type: integer, format: int32 }
 
     UpdateShopRequest:
       type: object
-      required: [name, version]
+      required: [name, currency, language, version]
       properties:
         name: { type: string, minLength: 1, maxLength: 120 }
         taxId: { type: string, maxLength: 20 }
         phone: { $ref: "#/components/schemas/Phone" }
+        email: { $ref: "#/components/schemas/Email" }
+        website:
+          type: string
+          maxLength: 200
+          pattern: "^https?://[^\\s]+$"
         address: { type: string, maxLength: 200 }
         city: { type: string, maxLength: 80 }
+        currency: { $ref: "#/components/schemas/Currency" }
+        language:
+          description: Of emails, and of PDF and CSV files when nothing else is asked for.
+          $ref: "#/components/schemas/Language"
+        labourRate: { type: number, minimum: 0, maximum: 9999999999.99, description: At most two decimals. }
+        reportFooter: { type: string, maxLength: 500, description: "Printed under each PDF, such as warranty terms." }
         version: { type: integer, format: int32 }
 
     VehicleSort:

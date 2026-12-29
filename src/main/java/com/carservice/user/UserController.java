@@ -16,7 +16,6 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -40,6 +39,14 @@ class UserController {
         return users.getCurrent(me);
     }
 
+    @RolesAllowed({"OWNER", "MECHANIC", "READ_ONLY"})
+    @PutMapping("/me")
+    @Refuses(409)
+    CurrentUserResponse updateCurrentUser(
+            @AuthenticationPrincipal SignedInUser me, @Valid @RequestBody UpdateCurrentUserRequest request) {
+        return users.updateCurrent(me, request);
+    }
+
     @RolesAllowed("OWNER")
     @GetMapping
     PageResponse<UserResponse> listUsers(
@@ -48,14 +55,6 @@ class UserController {
             @RequestParam(defaultValue = "FULL_NAME") UserSort sort,
             @RequestParam(defaultValue = "ASC") SortDirection direction) {
         return users.list(Paging.page(page, size, sort, direction));
-    }
-
-    @RolesAllowed("OWNER")
-    @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    @Refuses(409)
-    UserResponse createUser(@Valid @RequestBody CreateUserRequest request) {
-        return users.create(request);
     }
 
     @RolesAllowed("OWNER")

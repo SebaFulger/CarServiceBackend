@@ -16,6 +16,9 @@ interface ServiceRecordRepository extends Repository<ServiceRecord, UUID> {
 
     Optional<ServiceRecord> findById(UUID id);
 
+    /** Whether the shop has any work. */
+    boolean existsBy();
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from ServiceRecord r where r.id = :id")
     Optional<ServiceRecord> findAndLock(UUID id);

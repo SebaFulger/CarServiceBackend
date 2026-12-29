@@ -1,12 +1,12 @@
 package com.carservice.user;
 
-import static com.carservice.support.Bodies.newEmail;
+import static com.carservice.support.Bodies.ownChange;
+import static com.carservice.support.Bodies.with;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carservice.support.ApiClient;
 import com.carservice.support.ApiResponse;
 import com.carservice.support.IntegrationTest;
-import com.carservice.support.LeakedPasswordService;
 import com.carservice.support.Race;
 import com.carservice.support.Session;
 import com.carservice.support.Team;
@@ -32,20 +32,15 @@ class UserIT {
     @Test
     void addsAColleagueWhoCanSignIn() {
         Session owner = shops.registerOwner();
-        String email = newEmail();
+        Session colleague = shops.addColleague(owner, "READ_ONLY");
 
-        JsonNode created = create(owner, "Ioana Rusu", email.toUpperCase(), "READ_ONLY")
-                .expect(201)
-                .json();
+        JsonNode shown = get(owner, colleague.userId().toString()).expect(200).json();
 
-        assertThat(created.propertyNames())
+        assertThat(shown.propertyNames())
                 .containsExactlyInAnyOrder(
                         "id", "fullName", "email", "role", "active", "createdAt", "updatedAt", "version");
-        assertThat(created.get("email").stringValue()).isEqualTo(email);
-        assertThat(created.get("active").booleanValue()).isTrue();
-        assertThat(get(owner, created.get("id").stringValue()).expect(200).json())
-                .isEqualTo(created);
-        Session colleague = shops.signIn(email, TestShops.PASSWORD);
+        assertThat(shown.get("email").stringValue()).isEqualTo(colleague.email());
+        assertThat(shown.get("active").booleanValue()).isTrue();
         assertThat(colleague.shopId()).isEqualTo(owner.shopId());
         JsonNode me = api.get("/users/me").as(colleague).send().expect(200).json();
         assertThat(me.get("fullName").stringValue()).isEqualTo("Ioana Rusu");
@@ -53,35 +48,30 @@ class UserIT {
     }
 
     @Test
-    void refusesAnEmailThatIsTakenInAnotherShop() {
-        Session elsewhere = shops.registerOwner();
+    void changesOnesOwnNameAndNothingElse() {
+        Team team = shops.registerTeam();
+        Map<String, Object> change = with(ownChange(0), "role", "OWNER");
 
-        create(shops.registerOwner(), "Ana Pop", elsewhere.email(), "MECHANIC")
-                .expectError(409, "EMAIL_TAKEN", "email TAKEN");
-    }
-
-    @Test
-    void refusesALeakedInitialPassword() {
-        api.post("/users")
-                .as(shops.registerOwner())
-                .json(Map.of(
-                        "fullName",
-                        "Ana Pop",
-                        "email",
-                        newEmail(),
-                        "role",
-                        "MECHANIC",
-                        "password",
-                        LeakedPasswordService.LEAKED))
+        JsonNode changed = api.put("/users/me")
+                .as(team.mechanic())
+                .json(change)
                 .send()
-                .expectError(400, "VALIDATION_FAILED", "password BREACHED_PASSWORD");
+                .expect(200)
+                .json();
+
+        assertThat(changed)
+                .isEqualTo(api.get("/users/me").as(team.mechanic()).send().json());
+        assertThat(changed.get("fullName").stringValue()).isEqualTo("Ștefan Moldovan-Pop");
+        assertThat(changed.get("role").stringValue()).isEqualTo("MECHANIC");
+        assertThat(changed.get("version").intValue()).isEqualTo(1);
+        api.put("/users/me").as(team.mechanic()).json(change).send().expectError(409, "STALE_VERSION");
     }
 
     @Test
     void listsTheTeamInRomanianOrderAndInPages() {
         Session owner = shops.registerOwner();
         for (String name : List.of("Zamfir Ene", "Țurcanu Mihai", "Tănase Dan", "Îngeraș Ion", "Ivan Radu")) {
-            create(owner, name, newEmail(), "MECHANIC").expect(201);
+            shops.addColleague(owner, "MECHANIC", name);
         }
 
         assertThat(names(owner, "/users"))
@@ -142,8 +132,7 @@ class UserIT {
         get(team.owner(), mechanic.userId().toString()).expectError(404, "USER_NOT_FOUND");
         delete(team.owner(), mechanic).expectError(404, "USER_NOT_FOUND");
         assertThat(names(team.owner(), "/users")).hasSize(2);
-        create(shops.registerOwner(), "Vlad Câmpean", mechanic.email(), "MECHANIC")
-                .expect(201);
+        shops.register(mechanic.email(), TestShops.PASSWORD);
     }
 
     @Test
@@ -213,18 +202,18 @@ class UserIT {
     void namesEveryWrongField() {
         Session owner = shops.registerOwner();
 
-        api.post("/users")
+        api.put("/users/" + owner.userId())
                 .as(owner)
-                .json(Map.of("fullName", "", "email", "x@", "password", "ș".repeat(37)))
+                .json(Map.of("fullName", ""))
                 .send()
                 .expectError(
                         400,
                         "VALIDATION_FAILED",
-                        "email INVALID_FORMAT",
+                        "active REQUIRED",
                         "fullName REQUIRED",
-                        "password TOO_LONG",
-                        "role REQUIRED");
-        create(owner, "Ana Pop", newEmail(), "BOSS").expectError(400, "VALIDATION_FAILED", "role INVALID_VALUE");
+                        "role REQUIRED",
+                        "version REQUIRED");
+        update(owner, owner, "BOSS", true, 0).expectError(400, "VALIDATION_FAILED", "role INVALID_VALUE");
         get(owner, "abc").expectError(400, "VALIDATION_FAILED", "id INVALID_FORMAT");
     }
 
@@ -253,13 +242,6 @@ class UserIT {
                 .json();
 
         assertThat(page.get("size").intValue()).isEqualTo(20);
-    }
-
-    private ApiResponse create(Session caller, String fullName, String email, String role) {
-        return api.post("/users")
-                .as(caller)
-                .json(Map.of("fullName", fullName, "email", email, "role", role, "password", TestShops.PASSWORD))
-                .send();
     }
 
     private ApiResponse get(Session caller, String id) {

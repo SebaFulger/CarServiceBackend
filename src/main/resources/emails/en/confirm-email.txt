@@ -1,0 +1,13 @@
+Confirm your new address for CarService
+
+Hello,
+
+Someone wants to use this email address for their CarService account. If it is you, confirm it here:
+
+{site}/confirm-email#{token}
+
+After that you sign in with this address. The link works for one hour, once.
+
+If it is not you, there is nothing to do.
+
+CarService

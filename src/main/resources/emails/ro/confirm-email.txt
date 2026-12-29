@@ -1,0 +1,13 @@
+Confirmă noua adresă pentru CarService
+
+Bună,
+
+Cineva vrea să folosească această adresă de email pentru contul său CarService. Dacă ești tu, confirmă aici:
+
+{site}/confirm-email#{token}
+
+După confirmare intri în cont cu această adresă. Linkul merge o oră, o singură dată.
+
+Dacă nu ești tu, nu face nimic.
+
+CarService

@@ -1,4 +1,8 @@
 # For integration tests. Everything not set here runs as in production.
+spring:
+  mail:
+    host: localhost
+
 app:
   jwt:
     keys:
@@ -6,9 +10,20 @@ app:
         secret: ${random.value}${random.value}
   session:
     cleanup-cron: "-"
+  site:
+    url: https://carservice.test
+  mail:
+    from: CarService <no-reply@carservice.test>
+    secure: false
+    # Postman sends them when a test wants it.
+    send-cron: "-"
+    cleanup-cron: "-"
+  invitations:
+    per-day: 1000
   rate-limits:
     # All tests share one address. RateLimitIT sets its own limits.
-    registrations-per-hour: 1000000
+    account-requests-per-hour: 1000000
     sign-ins-per-minute: 1000000
     refreshes-per-minute: 1000000
+    links-per-minute: 1000000
     other-per-minute: 1000000

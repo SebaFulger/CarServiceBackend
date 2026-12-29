@@ -8,6 +8,7 @@ import com.carservice.support.ApiClient;
 import com.carservice.support.ApiResponse;
 import com.carservice.support.Bodies;
 import com.carservice.support.IntegrationTest;
+import com.carservice.support.Mailbox;
 import com.carservice.support.RunningJar;
 import com.carservice.support.SentryInbox;
 import com.carservice.support.Session;
@@ -51,6 +52,9 @@ class LogHygieneIT {
     private TestShops shops;
 
     @Autowired
+    private Mailbox mailbox;
+
+    @Autowired
     private JdbcClient jdbc;
 
     @Test
@@ -61,12 +65,14 @@ class LogHygieneIT {
             Session owner = shops.registerOwner();
             refuseSignInsAndRegistrations(owner);
             refuseVehicles(owner);
+            List<String> links = useLinks(owner);
             Session phone = reuseRefreshToken(owner);
             api.get("/vehicles?q=Aurel").as(owner).send().expect(200);
             api.get("/customers/Aurel").as(owner).send().expectError(404, "NOT_FOUND");
 
             assertClean(log, owner);
             assertClean(log, phone);
+            assertThat(log).doesNotContain(links);
             assertThat(log).contains("search_key(?)", "an old refresh token came back");
         } finally {
             sql.setLevel(null);
@@ -172,9 +178,10 @@ class LogHygieneIT {
                 .send()
                 .expectError(401, "INVALID_CREDENTIALS");
         api.post("/auth/register")
-                .json(Map.of("shopName", "x", "fullName", "x", "email", owner.email(), "password", "gresit-de-tot"))
+                .json(Bodies.with(Bodies.registration(owner.email()), "password", "gresit-de-tot"))
                 .send()
-                .expectError(409, "EMAIL_TAKEN", "email TAKEN");
+                .expect(202);
+        assertThat(mailbox.next(owner.email()).subject()).isEqualTo("Ai deja un cont CarService");
         refresh(owner.refreshToken()).expectError(401, "SESSION_ENDED");
     }
 
@@ -189,6 +196,26 @@ class LogHygieneIT {
         refresh(next).expect(200);
         refresh(phone.refreshToken()).expectError(401, "SESSION_ENDED");
         return phone;
+    }
+
+    /** @return what must not be in the log: the tokens, and the addresses they were sent to */
+    private List<String> useLinks(Session owner) {
+        String newEmail = Bodies.newEmail();
+        String invited = Bodies.newEmail();
+        Session colleague = shops.addColleague(owner, "MECHANIC");
+        String change = shops.askForNewEmail(colleague, newEmail);
+        String reset = shops.askForNewPassword(colleague.email());
+        String invitation = shops.invite(owner, invited, "MECHANIC");
+        api.post("/auth/email-change/confirm").json(Bodies.link(change)).send().expect(204);
+        api.post("/auth/password-reset/confirm")
+                .json(Bodies.passwordReset(reset))
+                .send()
+                .expectError(404, "LINK_NOT_VALID");
+        api.post("/auth/invitations/accept")
+                .json(Bodies.acceptance(invitation))
+                .send()
+                .expect(204);
+        return List.of(colleague.email(), newEmail, invited, change, reset, invitation);
     }
 
     private ApiResponse refresh(String token) {

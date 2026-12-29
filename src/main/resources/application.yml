@@ -32,6 +32,23 @@ spring:
       ddl-auto: validate
   lifecycle:
     timeout-per-shutdown-phase: 20s
+  mail:
+    # Where it is comes from the environment. Without an address the application does not start.
+    host: ""
+    properties:
+      mail:
+        # In milliseconds. By default a silent server would be waited for without end.
+        smtp:
+          connectiontimeout: 5000
+          timeout: 10000
+          writetimeout: 10000
+          auth: ${app.mail.secure}
+          starttls:
+            enable: true
+            required: ${app.mail.secure}
+          ssl:
+            # The certificate has to be for the host above, or anyone in between could read the links.
+            checkserveridentity: true
   servlet:
     multipart:
       enabled: false
@@ -113,10 +130,20 @@ app:
     enabled: true
     url: https://api.pwnedpasswords.com
     timeout: 2s
+  mail:
+    # APP_MAIL_FROM and the address of the web app, APP_SITE_URL, come from the environment.
+    # Asks for TLS and a password. Only for a mail server that catches everything on the same machine can it be off.
+    secure: true
+    per-hour-and-address: 3
+    send-cron: "*/2 * * * * *"
+    cleanup-cron: "0 10 * * * *"
+  invitations:
+    per-day: 20
   request:
     max-body-size: 64KB
   rate-limits:
-    registrations-per-hour: 10
+    account-requests-per-hour: 10
     sign-ins-per-minute: 20
     refreshes-per-minute: 60
+    links-per-minute: 60
     other-per-minute: 600

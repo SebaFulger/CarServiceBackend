@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.carservice.common.Language;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.shop.Shop;
@@ -35,7 +36,7 @@ class UserServiceTest {
     private final ShopRepository shops = mock();
     private final List<Object> events = new ArrayList<>();
     private final UserService service =
-            new UserService(users, shops, mock(), mock(), events::add, Clock.fixed(NOW, ZoneOffset.UTC));
+            new UserService(users, shops, mock(), events::add, Clock.fixed(NOW, ZoneOffset.UTC));
 
     private final User colleague = new User("vlad@nord.test", "Vlad Câmpean", "hash", Role.OWNER);
 
@@ -43,7 +44,8 @@ class UserServiceTest {
     void storeColleague() {
         ReflectionTestUtils.setField(colleague, "id", COLLEAGUE);
         ReflectionTestUtils.setField(colleague, "version", 3);
-        when(shops.findAndLock(ME.shopId())).thenReturn(Optional.of(new Shop(ME.shopId(), "Atelier Nord")));
+        when(shops.findAndLock(ME.shopId()))
+                .thenReturn(Optional.of(new Shop(ME.shopId(), "Atelier Nord", Language.RO)));
         when(users.findAndLock(COLLEAGUE)).thenReturn(Optional.of(colleague));
         when(users.countActiveOwners()).thenReturn(1L);
     }

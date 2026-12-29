@@ -1,20 +1,20 @@
 package com.carservice.auth;
 
+import com.carservice.common.Sha256;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
+import com.carservice.common.time.SqlTime;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 /**
  * Stops someone from guessing passwords. Attempts count per email, whether or not it has an account.
  *
- * <p>This is the only native SQL in the application: counting has to be one atomic statement, or parallel guesses
- * would slip past the limit. The table belongs to no shop. Call it outside a transaction, so that a failed sign-in
+ * <p>In native SQL, because counting has to be one atomic statement, or parallel guesses would slip past the limit. The table belongs to no shop. Call it outside a transaction, so that a failed sign-in
  * does not roll its own attempt back.
  */
 @Component
@@ -41,8 +41,8 @@ class LoginThrottle {
                                resets_at = excluded.resets_at
                          WHERE t.resets_at <= :now OR t.attempts < :maxAttempts""")
                 .param("key", key)
-                .param("now", utc(now))
-                .param("resetsAt", utc(now.plus(limits.lockDuration())))
+                .param("now", SqlTime.utc(now))
+                .param("resetsAt", SqlTime.utc(now.plus(limits.lockDuration())))
                 .param("maxAttempts", limits.maxAttempts())
                 .update();
         if (counted == 0) {
@@ -59,7 +59,7 @@ class LoginThrottle {
 
     int deleteExpired() {
         return jdbc.sql("DELETE FROM login_throttles WHERE resets_at <= :now")
-                .param("now", utc(clock.instant()))
+                .param("now", SqlTime.utc(clock.instant()))
                 .update();
     }
 
@@ -70,9 +70,5 @@ class LoginThrottle {
                 .optional()
                 .map(resetsAt -> Duration.between(now, resetsAt.toInstant()))
                 .orElse(Duration.ZERO);
-    }
-
-    private static OffsetDateTime utc(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
     }
 }

@@ -73,6 +73,8 @@ class ArchitectureTest {
             .definedBy("com.carservice.user..")
             .layer("shop")
             .definedBy("com.carservice.shop..")
+            .layer("mail")
+            .definedBy("com.carservice.mail..")
             .layer("audit")
             .definedBy("com.carservice.audit..")
             .layer("tenancy")
@@ -89,10 +91,12 @@ class ArchitectureTest {
             .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle")
             .whereLayer("shop")
             .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle", "user")
+            .whereLayer("mail")
+            .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle", "user", "shop")
             .whereLayer("audit")
             .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle", "user", "shop")
             .whereLayer("tenancy")
-            .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle", "user", "shop", "audit");
+            .mayOnlyBeAccessedByLayers("auth", "servicerecord", "vehicle", "user", "shop", "mail", "audit");
 
     @ArchTest
     static final ArchRule controllersKnowNeitherRepositoriesNorEntities = noClasses()
@@ -142,11 +146,15 @@ class ArchitectureTest {
             .should()
             .beAssignableTo(TenantOwnedEntity.class);
 
-    /** Hibernate does not add the shop to native SQL. */
+    /** Hibernate does not add the shop to native SQL. Each of these is alone with a table that belongs to no shop. */
     @ArchTest
-    static final ArchRule nativeSqlStaysInTheLoginThrottle = noClasses()
+    static final ArchRule nativeSqlStaysWithTheTablesOutsideTheShops = noClasses()
             .that()
             .doNotHaveFullyQualifiedName("com.carservice.auth.LoginThrottle")
+            .and()
+            .doNotHaveFullyQualifiedName("com.carservice.auth.Registrations")
+            .and()
+            .doNotHaveFullyQualifiedName("com.carservice.mail.EmailQueue")
             .should()
             .dependOnClassesThat()
             .resideInAnyPackage("org.springframework.jdbc..", "java.sql..", "javax.sql..")
@@ -164,7 +172,7 @@ class ArchitectureTest {
     @ArchTest
     static final ArchRule theSystemScopeStaysInTwoClasses = noClasses()
             .that()
-            .doNotHaveFullyQualifiedName("com.carservice.auth.SignInService")
+            .doNotHaveFullyQualifiedName("com.carservice.user.Accounts")
             .and()
             .doNotHaveFullyQualifiedName("com.carservice.auth.SessionCleanup")
             .should()

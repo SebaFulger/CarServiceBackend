@@ -32,7 +32,8 @@ class PasswordChangeServiceTest {
     private final LoginThrottle throttle = mock();
     private final Passwords passwords = mock();
     private final SessionService sessions = mock();
-    private final PasswordChangeService service = new PasswordChangeService(users, throttle, passwords, sessions);
+    private final PasswordChangeService service =
+            new PasswordChangeService(new CurrentPassword(users, throttle, passwords), passwords, sessions);
 
     @BeforeEach
     void storeUser() {

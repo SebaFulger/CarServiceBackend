@@ -7,6 +7,7 @@ import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
+import com.carservice.tenancy.ShopToken;
 import com.carservice.tenancy.SignedInUser;
 import com.carservice.user.Credentials;
 import com.carservice.user.CurrentUserResponse;
@@ -38,6 +39,7 @@ class SessionService {
 
     private final UserSessionRepository sessions;
     private final RefreshTokenRepository tokens;
+    private final AccountLinkRepository links;
     private final UserRepository users;
     private final ShopRepository shops;
     private final AccessTokens accessTokens;
@@ -48,6 +50,7 @@ class SessionService {
     SessionService(
             UserSessionRepository sessions,
             RefreshTokenRepository tokens,
+            AccountLinkRepository links,
             UserRepository users,
             ShopRepository shops,
             AccessTokens accessTokens,
@@ -56,6 +59,7 @@ class SessionService {
             Clock clock) {
         this.sessions = sessions;
         this.tokens = tokens;
+        this.links = links;
         this.users = users;
         this.shops = shops;
         this.accessTokens = accessTokens;
@@ -145,7 +149,8 @@ class SessionService {
     }
 
     /**
-     * Stores a new password and ends every session but the one it was changed from.
+     * Stores a new password and ends every session but the one it was changed from. Open links end too: whoever asked
+     * for them knew the old password, or reads the emails.
      *
      * @return false if the checked password is no longer the current one
      */
@@ -156,6 +161,7 @@ class SessionService {
         user.ifPresent(found -> {
             found.changePassword(newHash);
             sessions.revokeOthers(me.userId(), me.sessionId(), clock.instant());
+            links.deleteAll(me.userId());
             auditLog.record(me.userId(), AuditAction.PASSWORD_CHANGED, AuditSubject.USER, me.userId());
         });
         return user.isPresent();
@@ -163,11 +169,12 @@ class SessionService {
 
     @Transactional
     int deleteEnded() {
+        links.deleteExpired(clock.instant());
         return sessions.deleteEnded(clock.instant());
     }
 
     private IssuedSession issue(UserSession session, @Nullable UUID parentId, User user, Shop shop, Instant now) {
-        RefreshTokenValue next = RefreshTokenValue.generate(shop.getId());
+        ShopToken next = ShopToken.generate(shop.getId());
         Instant ifUnused = now.plus(settings.idleTimeout());
         Instant expiresAt = ifUnused.isBefore(session.getExpiresAt()) ? ifUnused : session.getExpiresAt();
         tokens.save(new RefreshToken(session.getId(), parentId, next.hash(), now, expiresAt));

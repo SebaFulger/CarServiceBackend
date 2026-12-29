@@ -8,6 +8,7 @@ import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
 import com.carservice.common.paging.PageResponse;
 import com.carservice.common.time.Days;
+import com.carservice.shop.ShopCurrencyChanging;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
@@ -67,6 +68,8 @@ class ServiceRecordService {
 
     @Transactional
     ServiceRecordResponse create(SignedInUser me, CreateServiceRecordRequest request) {
+        // The first amount fixes the currency, so the currency must not change while it is being saved.
+        shops.findAndLockShared(me.shopId()).orElseThrow();
         requirePossibleDay(me, request.serviceDate());
         requireOwnerToName(me, request.mechanicId(), me.userId());
         vehicles.findAndLockShared(request.vehicleId())
@@ -106,6 +109,13 @@ class ServiceRecordService {
     @EventListener
     void deleteAllOf(VehicleDeleted event) {
         records.deleteAllOfVehicle(event.vehicleId());
+    }
+
+    @EventListener
+    void keepTheCurrencyOfItsAmounts(ShopCurrencyChanging event) {
+        if (records.existsBy()) {
+            throw new ApiException(ErrorCode.CURRENCY_LOCKED);
+        }
     }
 
     private void logChange(

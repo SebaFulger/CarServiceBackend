@@ -22,6 +22,8 @@ import tools.jackson.databind.json.JsonMapper;
 class RateLimitFilterTest {
 
     private static final String REGISTER = "/api/v1/auth/register";
+    private static final String CONFIRM = "/api/v1/auth/register/confirm";
+    private static final String RESET = "/api/v1/auth/password-reset";
     private static final String LOGIN = "/api/v1/auth/login";
     private static final String MOBILE_LOGIN = "/api/v1/auth/mobile/login";
     private static final String REFRESH = "/api/v1/auth/refresh";
@@ -29,7 +31,7 @@ class RateLimitFilterTest {
 
     private final MovableClock clock = new MovableClock();
     private final RateLimitFilter filter =
-            new RateLimitFilter(new RateLimitProperties(2, 3, 4, 5), errorWriter(), clock);
+            new RateLimitFilter(new RateLimitProperties(2, 3, 4, 6, 5), errorWriter(), clock);
 
     @AfterEach
     void signOut() {
@@ -71,6 +73,26 @@ class RateLimitFilterTest {
 
         assertRefused(MOBILE_LOGIN, "10.0.0.1");
         assertAllowed(4, REFRESH, "10.0.0.1");
+    }
+
+    @Test
+    void countsRegistrationsAndPasswordResetsTogether() throws Exception {
+        assertAllowed(1, REGISTER, "10.0.0.1");
+        assertAllowed(1, RESET, "10.0.0.1");
+
+        assertRefused(REGISTER, "10.0.0.1");
+        assertRefused(RESET, "10.0.0.1");
+    }
+
+    @Test
+    void countsEverythingBehindALinkTogether() throws Exception {
+        assertAllowed(3, CONFIRM, "10.0.0.1");
+        assertAllowed(2, "/api/v1/auth/invitations/lookup", "10.0.0.1");
+        assertAllowed(1, "/api/v1/auth/password-reset/confirm", "10.0.0.1");
+
+        assertRefused("/api/v1/auth/invitations/accept", "10.0.0.1");
+        assertRefused("/api/v1/auth/email-change/confirm", "10.0.0.1");
+        assertAllowed(2, REGISTER, "10.0.0.1");
     }
 
     @Test

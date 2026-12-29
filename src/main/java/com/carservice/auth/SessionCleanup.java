@@ -14,16 +14,23 @@ class SessionCleanup {
 
     private final SessionService sessions;
     private final LoginThrottle throttle;
+    private final Registrations registrations;
 
-    SessionCleanup(SessionService sessions, LoginThrottle throttle) {
+    SessionCleanup(SessionService sessions, LoginThrottle throttle, Registrations registrations) {
         this.sessions = sessions;
         this.throttle = throttle;
+        this.registrations = registrations;
     }
 
     @Scheduled(cron = "${app.session.cleanup-cron}")
     void deleteEnded() {
         int endedSessions = TenantScope.inSystem(sessions::deleteEnded);
         int endedLocks = throttle.deleteExpired();
-        log.info("Deleted {} ended sessions and {} expired sign-in counters", endedSessions, endedLocks);
+        int unconfirmed = registrations.deleteExpired();
+        log.info(
+                "Deleted {} ended sessions, {} expired sign-in counters and {} unconfirmed registrations",
+                endedSessions,
+                endedLocks,
+                unconfirmed);
     }
 }

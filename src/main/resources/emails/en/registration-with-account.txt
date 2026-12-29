@@ -1,0 +1,16 @@
+You already have a CarService account
+
+Hello,
+
+Someone asked for a new CarService shop account with this email address, but the address already has an account.
+Nothing has changed.
+
+If it was you, sign in here:
+
+{site}/sign-in
+
+If you do not remember your password, you can ask for a new one on the same page.
+
+If it was not you, there is nothing to do.
+
+CarService

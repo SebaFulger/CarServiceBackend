@@ -1,5 +1,6 @@
 package com.carservice.shop;
 
+import com.carservice.common.Language;
 import com.carservice.common.Versioned;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EntityListeners;
@@ -8,6 +9,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -30,10 +32,21 @@ public class Shop implements Versioned {
     private String name;
     private String taxId;
     private String phone;
+    private String email;
+    private String website;
     private String address;
     private String city;
-    private String currency;
+
+    @Enumerated(EnumType.STRING)
+    private Currency currency;
+
     private ZoneId timeZone;
+
+    @Enumerated(EnumType.STRING)
+    private Language language;
+
+    private BigDecimal labourRate;
+    private String reportFooter;
 
     @Enumerated(EnumType.STRING)
     private ShopStatus status;
@@ -50,11 +63,12 @@ public class Shop implements Versioned {
     protected Shop() {}
 
     /** The id is chosen by the caller, who needs it to open the tenant scope for the first owner. */
-    public Shop(UUID id, String name) {
+    public Shop(UUID id, String name, Language language) {
         this.id = id;
         this.name = name;
-        this.currency = "RON";
+        this.currency = Currency.RON;
         this.timeZone = ZoneId.of("Europe/Bucharest");
+        this.language = language;
         this.status = ShopStatus.ACTIVE;
     }
 
@@ -62,12 +76,19 @@ public class Shop implements Versioned {
         this.name = details.name();
         this.taxId = details.taxId();
         this.phone = details.phone();
+        this.email = details.email();
+        this.website = details.website();
         this.address = details.address();
         this.city = details.city();
+        this.currency = details.currency();
+        this.language = details.language();
+        this.labourRate = details.labourRate();
+        this.reportFooter = details.reportFooter();
     }
 
-    ShopDetails details() {
-        return new ShopDetails(name, taxId, phone, address, city);
+    public ShopDetails details() {
+        return new ShopDetails(
+                name, taxId, phone, email, website, address, city, currency, language, labourRate, reportFooter);
     }
 
     public boolean isActive() {
@@ -87,28 +108,24 @@ public class Shop implements Versioned {
         return name;
     }
 
-    public @Nullable String getTaxId() {
-        return taxId;
-    }
-
-    public @Nullable String getPhone() {
-        return phone;
-    }
-
-    public @Nullable String getAddress() {
-        return address;
-    }
-
     public @Nullable String getCity() {
         return city;
     }
 
-    public String getCurrency() {
+    public Currency getCurrency() {
         return currency;
     }
 
     public ZoneId getTimeZone() {
         return timeZone;
+    }
+
+    public Language getLanguage() {
+        return language;
+    }
+
+    public @Nullable BigDecimal getLabourRate() {
+        return labourRate;
     }
 
     public Instant getUpdatedAt() {

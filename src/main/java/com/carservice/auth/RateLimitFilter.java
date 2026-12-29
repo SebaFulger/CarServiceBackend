@@ -33,9 +33,10 @@ class RateLimitFilter extends OncePerRequestFilter {
     private static final int MAX_COUNTERS = 100_000;
 
     private enum Kind {
-        REGISTRATION,
+        ACCOUNT_REQUEST,
         SIGN_IN,
         REFRESH,
+        LINK,
         OTHER
     }
 
@@ -71,9 +72,14 @@ class RateLimitFilter extends OncePerRequestFilter {
     private static Caller callerOf(HttpServletRequest request) {
         Kind kind = PublicEndpoint.of(request)
                 .map(endpoint -> switch (endpoint) {
-                    case REGISTER -> Kind.REGISTRATION;
+                    case REGISTER, REQUEST_PASSWORD_RESET -> Kind.ACCOUNT_REQUEST;
                     case LOGIN, MOBILE_LOGIN -> Kind.SIGN_IN;
                     case REFRESH, MOBILE_REFRESH -> Kind.REFRESH;
+                    case CONFIRM_REGISTRATION,
+                            RESET_PASSWORD,
+                            CONFIRM_EMAIL_CHANGE,
+                            LOOK_UP_INVITATION,
+                            ACCEPT_INVITATION -> Kind.LINK;
                     case CSRF, LOGOUT, MOBILE_LOGOUT -> Kind.OTHER;
                 })
                 .orElse(Kind.OTHER);
@@ -84,9 +90,10 @@ class RateLimitFilter extends OncePerRequestFilter {
 
     private Bucket newCounter(Caller caller) {
         return switch (caller.kind()) {
-            case REGISTRATION -> counter(limits.registrationsPerHour(), Duration.ofHours(1));
+            case ACCOUNT_REQUEST -> counter(limits.accountRequestsPerHour(), Duration.ofHours(1));
             case SIGN_IN -> counter(limits.signInsPerMinute(), Duration.ofMinutes(1));
             case REFRESH -> counter(limits.refreshesPerMinute(), Duration.ofMinutes(1));
+            case LINK -> counter(limits.linksPerMinute(), Duration.ofMinutes(1));
             case OTHER -> counter(limits.otherPerMinute(), Duration.ofMinutes(1));
         };
     }

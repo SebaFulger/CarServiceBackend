@@ -1,5 +1,6 @@
 package com.carservice.support;
 
+import com.carservice.mail.Postman;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -45,8 +46,23 @@ class TestEnvironment {
     }
 
     @Bean
-    TestShops testShops(ApiClient api) {
-        return new TestShops(api);
+    MailServer mailServer() {
+        return new MailServer();
+    }
+
+    @Bean
+    DynamicPropertyRegistrar mailServerAddress(MailServer server) {
+        return registry -> registry.add("spring.mail.port", server::port);
+    }
+
+    @Bean
+    Mailbox mailbox(MailServer server, Postman postman) {
+        return new Mailbox(server, postman::deliver);
+    }
+
+    @Bean
+    TestShops testShops(ApiClient api, Mailbox mailbox) {
+        return new TestShops(api, mailbox);
     }
 
     @Bean

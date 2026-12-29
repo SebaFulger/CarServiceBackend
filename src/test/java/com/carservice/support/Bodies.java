@@ -27,7 +27,34 @@ public final class Bodies {
                 "email",
                 email,
                 "password",
-                TestShops.PASSWORD));
+                TestShops.PASSWORD,
+                "language",
+                "RO"));
+    }
+
+    /** For everything that only needs the token from an email. */
+    public static Map<String, Object> link(String token) {
+        return new HashMap<>(Map.of("token", token));
+    }
+
+    public static Map<String, Object> passwordReset(String token) {
+        return new HashMap<>(Map.of("token", token, "newPassword", "alta-cheie-dinamometrica"));
+    }
+
+    public static Map<String, Object> emailChange(String newEmail, String password) {
+        return new HashMap<>(Map.of("newEmail", newEmail, "currentPassword", password));
+    }
+
+    public static Map<String, Object> invitation(String email) {
+        return new HashMap<>(Map.of("email", email, "role", "MECHANIC"));
+    }
+
+    public static Map<String, Object> acceptance(String token) {
+        return new HashMap<>(Map.of("token", token, "fullName", "Ioana Rusu", "password", TestShops.PASSWORD));
+    }
+
+    public static Map<String, Object> ownChange(int version) {
+        return new HashMap<>(Map.of("fullName", "Ștefan Moldovan-Pop", "version", version));
     }
 
     public static Map<String, Object> signIn(String email, String password) {
@@ -42,24 +69,25 @@ public final class Bodies {
         return new HashMap<>(Map.of("currentPassword", current, "newPassword", next));
     }
 
-    public static Map<String, Object> newColleague(String email) {
-        return new HashMap<>(
-                Map.of("fullName", "Ioana Rusu", "email", email, "role", "MECHANIC", "password", TestShops.PASSWORD));
-    }
-
     public static Map<String, Object> colleagueChange(int version) {
         return new HashMap<>(
                 Map.of("fullName", "Ioana Rusu-Pop", "role", "MECHANIC", "active", true, "version", version));
     }
 
     public static Map<String, Object> shopChange(int version) {
-        return new HashMap<>(Map.of(
-                "name", "Atelier Nord Plus",
-                "taxId", "RO12345678",
-                "phone", "0700 000 100",
-                "address", "Strada Fabricii 12",
-                "city", "Cluj-Napoca",
-                "version", version));
+        return new HashMap<>(Map.ofEntries(
+                Map.entry("name", "Atelier Nord Plus"),
+                Map.entry("taxId", "RO12345678"),
+                Map.entry("phone", "0700 000 100"),
+                Map.entry("email", "atelier@nord.test"),
+                Map.entry("website", "https://nord.test/service"),
+                Map.entry("address", "Strada Fabricii 12"),
+                Map.entry("city", "Cluj-Napoca"),
+                Map.entry("currency", "RON"),
+                Map.entry("language", "EN"),
+                Map.entry("labourRate", new BigDecimal("180.50")),
+                Map.entry("reportFooter", "Garanție 12 luni"),
+                Map.entry("version", version)));
     }
 
     /** With a plate and a VIN that no other body has. */

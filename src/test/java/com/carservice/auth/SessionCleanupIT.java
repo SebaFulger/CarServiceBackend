@@ -2,6 +2,7 @@ package com.carservice.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.carservice.common.Sha256;
 import com.carservice.support.ApiClient;
 import com.carservice.support.Bodies;
 import com.carservice.support.IntegrationTest;

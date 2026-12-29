@@ -7,6 +7,10 @@ spring:
   flyway:
     # Two demo shops. The sign-in details are in README.md.
     locations: classpath:db/migration,classpath:db/demo
+  mail:
+    # Mailpit, see README.md. Without it the application runs, and emails wait.
+    host: localhost
+    port: 1025
 
 springdoc:
   api-docs:
@@ -20,6 +24,12 @@ app:
       # Random at each start. After a restart, clients refresh once and carry on.
       - id: local
         secret: ${random.value}${random.value}
+  mail:
+    from: CarService <no-reply@carservice.test>
+    secure: false
+  site:
+    # Where npm start serves the web app.
+    url: http://localhost:4200
   session:
     # Safari may drop secure cookies on http://localhost.
     secure-cookies: false

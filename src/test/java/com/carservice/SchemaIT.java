@@ -95,13 +95,14 @@ class SchemaIT {
         });
     }
 
-    /** Every table of the application, except the shops themselves and the counters that belong to no shop. */
+    /** Every table of the application, except the shops themselves and what belongs to no shop. */
     private static List<String> tablesWhere(DataSource database, String condition) {
         return JdbcClient.create(database)
                 .sql("""
                         SELECT relname FROM pg_class t
                         WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace
-                          AND relname NOT IN ('shops', 'login_throttles', 'flyway_schema_history')
+                          AND relname NOT IN ('shops', 'login_throttles', 'registrations', 'outgoing_emails',
+                                              'flyway_schema_history')
                           AND\s""" + condition)
                 .query(String.class)
                 .list();
