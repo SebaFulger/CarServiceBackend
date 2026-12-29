@@ -77,6 +77,25 @@ services:
     mem_limit: 512m
     stop_grace_period: 60s
 
+  # Deletes each backup after 30 days, also one made by hand (ADR 0011).
+  old-backups:
+    <<: *service
+    # Only because the server has it anyway. The tmpfs takes the place of a volume that this image would make.
+    image: postgres:16.16-alpine
+    entrypoint: [/delete-old-backups.sh]
+    network_mode: none
+    volumes:
+      - ./delete-old-backups.sh:/delete-old-backups.sh:ro
+      - ../../backups:/backups
+    read_only: true
+    tmpfs: [/var/lib/postgresql/data]
+    cap_drop: [ALL]
+    # The folder is open only to the user that deploys.
+    cap_add: [DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    stop_grace_period: 1s
+
   prometheus:
     <<: *service
     image: prom/prometheus:v3.17.0

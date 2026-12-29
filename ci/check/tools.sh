@@ -6,6 +6,12 @@ compose() {
   RELEASE=r1-1 docker compose --project-name "$PROJECT" --env-file "$ANSWERS/server/.env" \
     --file compose.yaml --file ci/check/compose.yaml "$@"
 }
+# The stack of a server, next to the one above.
+on_server() {
+  COMPOSE_PROJECT_NAME=$PROJECT-server \
+    COMPOSE_FILE=$ANSWERS/server/releases/r1-1/compose.yaml:$PWD/ci/check/server.yaml "$@"
+}
+server() { RELEASE=r1-1 on_server docker compose --env-file "$ANSWERS/server/.env" "$@"; }
 ok() { echo "ok      $1"; }
 fail() { echo "FAILED  $1" >&2; exit 1; }
 

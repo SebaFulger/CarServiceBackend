@@ -1,0 +1,11 @@
+# What the check changes in deploy/compose.yaml: the image it has just built, and only the part of the stack that needs
+# no domain. The proxy of a server is in compose.yaml next to this file.
+services:
+  web:
+    profiles: [not here]
+  api:
+    image: ${PROJECT}-api
+  prometheus:
+    profiles: [not here]
+  grafana:
+    profiles: [not here]

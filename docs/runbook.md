@@ -10,7 +10,7 @@ tests them together and publishes them. A server is one machine with Docker. Eve
 |---|---|
 | `.env`, `api.env` | Settings and secrets |
 | `releases/<tag>/` | The files of each release: `compose.yaml`, `deploy.sh`, monitoring, and `deploy.log` of its last deploy |
-| `backups/` | The database from before each of the last deploys |
+| `backups/` | The database from before each of the last deploys, for 30 days |
 | `releases.log` | What was deployed when, and whether it worked |
 | `db/` | A script that PostgreSQL runs once, on an empty database |
 
@@ -166,15 +166,17 @@ Every deploy saves the database just before it changes anything, in a file with 
 | `<time>-again-r42-1.dump` | `r42-1` is deployed again right after itself, for example after a failure | The last five |
 | `<time>-restore.dump` | A restore, see below | The last five |
 
-All of them are on the same server, so copy one elsewhere from time to time. To save the database now, in a folder that
-only `deploy` can read:
+**Every file in this folder is deleted after 30 days,** whoever made it, because people who were erased have to be gone
+from backups too (ADR 0011). The container `carservice-old-backups-1` looks once an hour, and its log names what it
+deleted. **So a server without a deploy for 30 days has no backup.** Save the database by hand before that.
+
+All of them are on the same server, so copy one elsewhere from time to time, and delete the copy after 30 days as well:
+nothing here can do that for you. To save the database now, in a folder that only `deploy` can read:
 
 ```bash
 cd /opt/carservice &&
   docker exec carservice-db-1 pg_dump -U postgres -Fc carservice > "backups/$(date -u +%Y%m%dT%H%M%SZ)-by-hand.dump"
 ```
-
-Nothing deletes a file made by hand.
 
 **To restore,** choose the file by its time. Find the deploy that did the damage in the first list, and take the newest
 file from before it in the second. That is the one this deploy has made itself:

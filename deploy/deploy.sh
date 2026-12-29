@@ -91,8 +91,8 @@ record deployed
 trap - EXIT
 echo "$tag is running."
 
-# Clean up, now that the release works. The last five backups of each kind stay, the runbook makes the third one. Of the
-# images, the last two releases stay: an older one is downloaded again if someone needs it.
+# Clean up, now that the release works. The last five backups of each kind stay, for 30 days at most. The runbook makes
+# the third kind. Of the images, the last two releases stay: an older one is downloaded again if someone needs it.
 for kind in before again restore; do
   find "$home/backups" -name "*Z-$kind*.dump" | sort -r | tail -n +6 | while read -r old; do rm -- "$old"; done
 done
