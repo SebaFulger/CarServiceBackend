@@ -158,6 +158,14 @@ cat /opt/carservice/releases.log
 **This also works after a migration.** Migrations only add, and what is no longer used goes one release later. So the
 release before runs on the newer database, and nothing has to be undone there.
 
+The older release does not show what it does not know, and nothing of that is lost: after a second deploy of the newer one
+it is there again. **One exception:** if someone changes the total of a job in the release from before lines of work, its
+lines are replaced by a single one with the new total.
+
+**Do not run the scripts in `src/main/resources/db/rollback` to go back.** They undo a migration on a developer's machine
+and delete what it brought. The one of migration 8, for example, deletes all lines of work, templates, states and
+warranties of every shop. Only the totals stay. If there is ever no other way, save the database first and ask the owner.
+
 **Going back further than one release, or after a migration that damaged data,** may need the backup from before the
 deploy. Restoring it loses everything that was entered since. Ask the owner first.
 
