@@ -125,24 +125,21 @@ jobs:
 
   stack:
     name: Full stack
-    # For a release, the job below does the same and publishes what it has tested.
-    if: github.ref != 'refs/heads/main' || github.event_name == 'schedule'
     needs: [web-commit, api, web, scan]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      images: ${{ steps.images.outputs.sha256 }}
     steps:
       - *checkout-api
       - *checkout-web
       - *set-up-node
-      - &install-browser-tests
-        name: Install the browser tests
-        # Without the scripts of the packages: the job of a release can write to the registry.
+      - name: Install the browser tests
         working-directory: car-service-frontend l
         run: |
           corepack enable npm && npm ci --ignore-scripts
           npx playwright install --with-deps --only-shell chromium webkit
-      - &build-and-check
-        name: Build and check
+      - name: Build and check
         # The images keep these two as labels, and a deploy takes its files from the first one.
         env:
           API_REVISION: ${{ github.sha }}
@@ -154,8 +151,7 @@ jobs:
             exit 1
           fi
           "CarService l/ci/check.sh"
-      - &keep-browser-results
-        name: Keep what the browsers saw
+      - name: Keep what the browsers saw
         # Pages and requests of shops that the check has made up and removed.
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -164,20 +160,33 @@ jobs:
           path: car-service-frontend l/e2e/results
           if-no-files-found: ignore
           retention-days: 7
-      - &scan-api-image
-        name: Scan the image of the API
+      - name: Scan the image of the API
         run: '"CarService l/ci/scan.sh" image carservice-check-api'
-      - &scan-web-image
-        name: Scan the image of the web app
+      - name: Scan the image of the web app
         run: '"CarService l/ci/scan.sh" image carservice-check-web'
+      - name: Hand over the images for a release
+        id: images
+        if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
+        run: |
+          docker image save --output images.tar carservice-check-api carservice-check-web
+          echo "sha256=$(sha256sum images.tar | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+      - name: Keep them for the next job
+        if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: images
+          path: images.tar
+          overwrite: true
+          retention-days: 1
 
+  # The only job that may write to the registry. So it runs nothing of the apps, their packages or their tests: it pushes
+  # the file that the job above has handed over, and only if it is still the same.
   release:
-    name: Full stack and release
+    name: Release
     if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
-    needs: [web-commit, api, web, scan]
+    needs: stack
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    # The only job that may write to the registry.
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: write
@@ -187,13 +196,10 @@ jobs:
       tag: ${{ steps.publish.outputs.tag }}
     steps:
       - *checkout-api
-      - *checkout-web
-      - *set-up-node
-      - *install-browser-tests
-      - *build-and-check
-      - *keep-browser-results
-      - *scan-api-image
-      - *scan-web-image
+      - name: Take the images that were tested
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: images
       - name: Sign in to the registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -202,8 +208,10 @@ jobs:
           password: ${{ github.token }}
       - name: Publish
         id: publish
+        env:
+          SHA256: ${{ needs.stack.outputs.images }}
         run: |
-          "CarService l/ci/publish.sh" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" "$TAG"
+          "CarService l/ci/publish.sh" images.tar "$SHA256" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" "$TAG"
           echo "tag=$TAG" >>"$GITHUB_OUTPUT"
           echo "Release **$TAG** is published." >>"$GITHUB_STEP_SUMMARY"
 
