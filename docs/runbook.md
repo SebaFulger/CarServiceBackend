@@ -182,6 +182,9 @@ file from before it in the second. That is the one this deploy has made itself:
 cd /opt/carservice && cat releases.log && ls backups/
 ```
 
+**If the release did the damage, first go back to the one before it** by running that one's `deploy.sh`. The last line
+below starts whatever release is there, and the bad one would damage the restored data again.
+
 Then stop the API, save what is there now, replace the database, end all sessions and start the API again. If one line
 fails, the ones after it do not run, and the API stays stopped. Running the block again is safe, also with another file.
 Only if the database itself is gone after a failed try, leave out the second line:
@@ -199,8 +202,7 @@ docker stop carservice-api-1 &&
 **A restore brings back colleagues who were removed after the backup, with their old password.** Everyone has to sign in
 again, and each owner has to look at the team and remove them once more. Tell the owners.
 
-If the release did the damage, go back to the one before it: run its `deploy.sh` first, then restore. To see that it
-worked, sign in, and compare these numbers with what the shops expect:
+To see that it worked, sign in, and compare these numbers with what the shops expect:
 
 ```bash
 docker exec carservice-db-1 psql -U postgres carservice -c "SELECT (SELECT count(*) FROM shops) AS shops,
