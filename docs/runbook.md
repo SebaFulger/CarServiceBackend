@@ -164,7 +164,9 @@ lines are replaced by a single one with the new total.
 
 **Do not run the scripts in `src/main/resources/db/rollback` to go back.** They undo a migration on a developer's machine
 and delete what it brought. The one of migration 8, for example, deletes all lines of work, templates, states and
-warranties of every shop. Only the totals stay. If there is ever no other way, save the database first and ask the owner.
+warranties of every shop. Only the totals stay. The one of migration 9 forgets which files there are: they stay in the storage, nothing deletes them
+any more, and the bucket has to be emptied by hand. If there is ever no other way, save the database first and ask the
+owner.
 
 **Going back further than one release, or after a migration that damaged data,** may need the backup from before the
 deploy. Restoring it loses everything that was entered since. Ask the owner first.
@@ -347,13 +349,13 @@ or without `APP_SCANNER`, an upload is refused and everything else works. **Not 
 
 1. Make a bucket with a provider in the EU. **Private, and with versioning off:** old versions would survive an erasure.
 2. Make a key that can read, write and delete objects in this bucket, and nothing else.
-3. Fill in `APP_STORAGE_...` in `api.env`, and `WEB_FILES_ORIGIN` in `.env`: `https://` and the name in the address of a
-   file, without a path. Some providers put the name of the bucket in front. If photos stay empty and the console of the
+3. Fill in all five `APP_STORAGE_...` in `api.env`: the API does not start with only some of them. `WEB_FILES_ORIGIN` in
+   `.env` is `https://` and the name in the address of a file, without a path. Some providers put the name of the bucket in front. If photos stay empty and the console of the
    browser names `img-src`, this is the setting that is wrong.
 4. Decide about viruses. `APP_SCANNER=clamav` needs a clamd that the API can reach, at `APP_SCANNER_HOST`. In our
    test it took 1.1 GB, and 2.2 GB while it loaded new signatures, which it does every day. With a limit of 2 GB it was
-   killed, so give it 3. The rest of the stack may take 3.2, so the server needs 8. Our stack does not have a clamd yet. `APP_SCANNER=none` stores files without a scan. The
-   owner has to agree to that in writing.
+   killed, so give it 3. The rest of the stack may take 3.2, so the server needs 8. Our stack does not have a clamd yet.
+   `APP_SCANNER=none` stores files without a scan. The owner has to agree to that in writing.
 5. Deploy, and attach a photo to a vehicle.
 
 The storage is not backed up here. A deleted file stays in it for 30 days, as long as the oldest backup, so that a restored
