@@ -185,22 +185,26 @@ file from before it in the second. That is the one this deploy has made itself:
 cd /opt/carservice && cat releases.log && ls backups/
 ```
 
-**If the release did the damage, first go back to the one before it** by running that one's `deploy.sh`. The last line
-below starts whatever release is there, and the bad one would damage the restored data again.
+**If the release did the damage, first go back to the one before it** by running that one's `deploy.sh`. The restore
+starts whatever release is there, and the bad one would damage the restored data again.
 
-Then stop the API, save what is there now, replace the database, end all sessions and start the API again. If one line
-fails, the ones after it do not run, and the API stays stopped. Running the block again is safe, also with another file.
-Only if the database itself is gone after a failed try, leave out the second line:
+Then run the script of the release that is there now:
 
 ```bash
-docker stop carservice-api-1 &&
-  docker exec carservice-db-1 pg_dump -U postgres -Fc carservice > "backups/$(date -u +%Y%m%dT%H%M%SZ)-restore.dump" &&
-  docker exec -i carservice-db-1 pg_restore -U postgres -d postgres \
-    --clean --if-exists --create --exit-on-error < backups/<file>.dump &&
-  docker exec carservice-db-1 psql -U postgres carservice \
-    -c "UPDATE user_sessions SET revoked_at = now() WHERE revoked_at IS NULL" &&
-  docker start carservice-api-1
+/opt/carservice/releases/r41-1/restore.sh /opt/carservice/backups/<file>.dump
 ```
+
+It reads the whole file first, and refuses half a one. Then it stops the API, saves what is there now, replaces the
+database, ends all sessions and starts the API again. **If it fails, run it again,** also with another file: until it says
+that the backup is in place, nobody knows what is in the database.
+
+**People and shops that were erased come back with an older backup, but not for long.** The script carries the list of who
+was erased, the table `erasures`, over from the database it replaces. The API erases them again in the next night. To do
+that, it needs a release that knows the table. If the script stops because `erasures` does not exist, deploy a newer
+release and run it again.
+
+**If the database is lost together with its server,** the list is only as new as the newest backup. Ask each owner whom
+they have erased since then, and have them do it again.
 
 **A restore brings back colleagues who were removed after the backup, with their old password.** Everyone has to sign in
 again, and each owner has to look at the team and remove them once more. Tell the owners.
