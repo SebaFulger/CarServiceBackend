@@ -1,0 +1,66 @@
+# A person starts this with the tag of a release that CI has published. An older tag rolls back.
+name: Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release, such as r42-1
+        required: true
+        type: string
+      confirm:
+        description: The same tag again
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Compare the two tags
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if [[ $TAG != "$CONFIRM" ]]; then
+            echo "::error::The two tags are not the same."
+            exit 1
+          fi
+      - name: Check out the API
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: CarService l
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Sign in to the registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Take the files of that release
+        working-directory: CarService l
+        run: |
+          revision=$(ci/release-revision.sh "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" "$TAG")
+          git switch --detach "$revision"
+      - name: Deploy
+        env:
+          SSH_TARGET: ${{ vars.PRODUCTION_HOST }}
+          SSH_KNOWN_HOSTS: ${{ vars.PRODUCTION_KNOWN_HOSTS }}
+          SSH_KEY: ${{ secrets.PRODUCTION_SSH_KEY }}
+        run: '"CarService l/ci/deploy-over-ssh.sh" "$TAG"'

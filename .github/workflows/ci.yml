@@ -1,0 +1,192 @@
+# Tests both apps together. A push to main and a run started by hand on main also publish a release (ADR 0007).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  # New vulnerabilities turn up without a change on our side. This run only tests and scans.
+  schedule:
+    - cron: "17 4 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  # A waiting run is dropped for a newer one, so the weekly run must not wait in the same line as a release.
+  group: ci-${{ github.event_name == 'schedule' && 'weekly' || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  api:
+    name: API
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - &checkout-api
+        name: Check out the API
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: CarService l
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+          cache-dependency-path: CarService l/pom.xml
+      - name: Test
+        working-directory: CarService l
+        run: ./mvnw --batch-mode --no-transfer-progress verify
+
+  web:
+    name: Web app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - &require-key
+        name: Require the key of the web repository
+        env:
+          KEY: ${{ secrets.WEB_REPO_KEY }}
+        run: |
+          if [[ -z $KEY ]]; then
+            echo "::error title=Missing secret::WEB_REPO_KEY is not set, see docs/runbook.md. Dependabot has its own list of secrets."
+            exit 1
+          fi
+      - *checkout-api
+      - &checkout-web
+        name: Check out the web app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/CarServiceFrontend
+          ref: main
+          ssh-key: ${{ secrets.WEB_REPO_KEY }}
+          path: car-service-frontend l
+          fetch-depth: 0
+          persist-credentials: false
+      - &same-branch
+        name: Take the web branch of the same name, if there is one
+        working-directory: car-service-frontend l
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          if git show-ref --verify --quiet "refs/remotes/origin/$BRANCH"; then
+            git switch --detach "origin/$BRANCH"
+          fi
+          git log -1 --format='The web app is at %H'
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: npm
+          cache-dependency-path: car-service-frontend l/package-lock.json
+      - name: Install
+        working-directory: car-service-frontend l
+        run: corepack enable npm && npm ci
+      - name: Check
+        run: '"car-service-frontend l/ci/verify.sh"'
+
+  scan:
+    name: Scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *require-key
+      - *checkout-api
+      - *checkout-web
+      - *same-branch
+      - name: Scan the API
+        run: '"CarService l/ci/scan.sh" source "CarService l"'
+      - name: Scan the web app
+        run: '"CarService l/ci/scan.sh" source "car-service-frontend l"'
+
+  stack:
+    name: Full stack
+    # For a release, the job below does the same and publishes what it has tested.
+    if: github.ref != 'refs/heads/main' || github.event_name == 'schedule'
+    needs: [api, web, scan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *require-key
+      - *checkout-api
+      - *checkout-web
+      - *same-branch
+      - &build-and-check
+        name: Build and check
+        run: |
+          API_REVISION=$(git -C "CarService l" rev-parse HEAD)
+          WEB_REVISION=$(git -C "car-service-frontend l" rev-parse HEAD)
+          export API_REVISION WEB_REVISION
+          "CarService l/ci/check.sh"
+      - &scan-api-image
+        name: Scan the image of the API
+        run: '"CarService l/ci/scan.sh" image carservice-check-api'
+      - &scan-web-image
+        name: Scan the image of the web app
+        run: '"CarService l/ci/scan.sh" image carservice-check-web'
+
+  release:
+    name: Full stack and release
+    if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
+    needs: [api, web, scan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The only job that may write to the registry.
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: r${{ github.run_number }}-${{ github.run_attempt }}
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
+    steps:
+      - *require-key
+      - *checkout-api
+      - *checkout-web
+      - *same-branch
+      - *build-and-check
+      - *scan-api-image
+      - *scan-web-image
+      - name: Sign in to the registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Publish
+        id: publish
+        run: |
+          "CarService l/ci/publish.sh" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" "$TAG"
+          echo "tag=$TAG" >>"$GITHUB_OUTPUT"
+          echo "Release **$TAG** is published." >>"$GITHUB_STEP_SUMMARY"
+
+  staging:
+    name: Staging
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: staging
+      cancel-in-progress: false
+    steps:
+      - *checkout-api
+      - name: Deploy, if there is a staging server
+        env:
+          TAG: ${{ needs.release.outputs.tag }}
+          SSH_TARGET: ${{ vars.STAGING_HOST }}
+          SSH_KNOWN_HOSTS: ${{ vars.STAGING_KNOWN_HOSTS }}
+          SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+        run: |
+          if [[ -z $SSH_TARGET ]]; then
+            echo "::notice title=Not deployed::$TAG is published, but STAGING_HOST is not set, see docs/runbook.md."
+            exit 0
+          fi
+          "CarService l/ci/deploy-over-ssh.sh" "$TAG"
