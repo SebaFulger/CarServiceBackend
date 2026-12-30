@@ -306,13 +306,16 @@ class CustomerErasureIT {
     }
 
     /**
-     * In no known order, and several times, because each meets the erasure at another of its steps. Not five times, or the
-     * limit of the day would answer first.
+     * In no known order, and several times, because each meets the erasure at another of its steps. Every time on a new day,
+     * or the limit would answer first.
      */
     @ParameterizedTest
     @EnumSource
     void getsAlongWithEverythingElse(Meanwhile meanwhile) {
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 6; i++) {
+            jdbc.sql("DELETE FROM erasures WHERE shop_id = ?")
+                    .param(owner.shopId())
+                    .update();
             UUID person = shops.addCustomer(owner, "Ana Pop");
             UUID car = shops.addVehicle(owner, person);
             UUID work = shops.addWork(owner, car);
