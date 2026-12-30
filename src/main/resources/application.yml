@@ -149,6 +149,9 @@ app:
     per-day: 20
   email-changes:
     per-day: 10
+  request-keys:
+    # New ones of a shop. Each takes 300 bytes for 30 days. A phone that comes back from a weekend sends some hundred.
+    per-day: 10000
   request:
     max-body-size: 64KB
     # Only under /uploads/. nginx has the same limits.

@@ -39,6 +39,7 @@ info:
       answers with the status of the first time and with the thing as it is now, or 404 if it is gone. Only success uses up
       a key: after an error the same key may be sent again. The body of a repeat is not looked at, so a changed request
       needs a new key. The same key for another operation, or for changing another job, is a 400 on `Idempotency-Key`.
+      A shop that uses more new keys in a day than any work needs gets 429 `RATE_LIMITED`. A repeat is still answered.
     - For as long as an app in the stores may still send its version, this contract only grows. An app shows a value that
       it does not know as "other", and never fails because of it.
     - Two more origins may read answers from a script: `capacitor://localhost` and `https://localhost`, the apps. They can

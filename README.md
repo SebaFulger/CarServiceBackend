@@ -148,6 +148,7 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.mail.cleanup-cron` | `0 10 * * * *` | When emails sent more than a day ago are deleted from the queue |
 | `app.invitations.per-day` | `20` | Per shop |
 | `app.email-changes.per-day` | `10` | Requests for another email address, per person |
+| `app.request-keys.per-day` | `10000` | New `Idempotency-Key`s, per shop. Then 429 `RATE_LIMITED`, and a phone tries again later. A repeat is always answered |
 | `app.request.max-body-size` | `64KB` | Larger requests are refused |
 | `app.request.max-file-size` | `10MB` | The same for files, under `/uploads/`. nginx has both limits too |
 | `app.clients.minimum` | `1.0.0` | The oldest version of the phone apps that is let in. An older one gets 426 `CLIENT_TOO_OLD`. As a variable: `APP_CLIENTS_MINIMUM` |

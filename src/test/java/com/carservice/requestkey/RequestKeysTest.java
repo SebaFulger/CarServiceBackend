@@ -6,21 +6,24 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ApiFieldError;
+import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
 import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class RequestKeysTest {
@@ -33,7 +36,13 @@ class RequestKeysTest {
 
     private final RequestKeyRepository stored = mock();
     private final Supplier<UUID> work = mock();
-    private final RequestKeys keys = new RequestKeys(stored, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final Clock clock = mock();
+    private final RequestKeys keys = new RequestKeys(stored, new RequestKeyProperties(2), clock);
+
+    @BeforeEach
+    void setTheClock() {
+        when(clock.instant()).thenReturn(NOW);
+    }
 
     /** Whoever comes second has to wait before the work begins, and not after it. */
     @Test
@@ -78,11 +87,38 @@ class RequestKeysTest {
         verifyNoInteractions(stored);
     }
 
+    /** Not of a repeat, which takes no more room. And not for the whole day: half of it frees one of two places. */
+    @Test
+    void refusesMoreNewKeysThanAShopMayUseInADay() {
+        when(stored.insertIfNew(any(), any(), any(), any(), any())).thenReturn(1);
+        useANewKey(ME);
+        useANewKey(ME);
+
+        assertThatExceptionOfType(ApiException.class)
+                .isThrownBy(() -> useANewKey(ME))
+                .satisfies(refusal -> {
+                    assertThat(refusal.code()).isEqualTo(ErrorCode.RATE_LIMITED);
+                    assertThat(refusal.retryAfter()).contains("43200");
+                });
+        verify(work, times(2)).get();
+
+        useANewKey(new SignedInUser(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), Role.MECHANIC));
+        when(clock.instant()).thenReturn(NOW.plus(Duration.ofHours(12)));
+        useANewKey(ME);
+        when(stored.insertIfNew(any(), any(), any(), any(), any())).thenReturn(0);
+        store(KeyedOperation.CREATE_VEHICLE);
+        assertThat(keys.once(ME, KEY, KeyedOperation.CREATE_VEHICLE, work)).isEqualTo(MADE);
+    }
+
     @Test
     void forgetsKeysAfterThirtyDays() {
         keys.deleteOld();
 
         verify(stored).deleteOlderThan(Instant.parse("2026-11-30T12:00:00Z"));
+    }
+
+    private void useANewKey(SignedInUser caller) {
+        keys.once(caller, UUID.randomUUID(), KeyedOperation.CREATE_VEHICLE, work);
     }
 
     private void store(KeyedOperation operation) {

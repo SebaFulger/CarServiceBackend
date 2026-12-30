@@ -10,6 +10,6 @@ public final class WithoutKeys {
     private WithoutKeys() {}
 
     public static RequestKeys requestKeys() {
-        return new RequestKeys(mock(), Clock.systemUTC());
+        return new RequestKeys(mock(), new RequestKeyProperties(1), Clock.systemUTC());
     }
 }
