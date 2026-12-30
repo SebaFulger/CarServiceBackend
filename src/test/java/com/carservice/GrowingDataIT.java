@@ -41,6 +41,7 @@ class GrowingDataIT {
             PUT /users/me/password               | sessions end in one statement
             POST /users/me/deletion              | sessions, links and invitations go in one statement each
             PUT /users/me/push-device            | a fixed few rows
+            DELETE /users/me/push-device         | a fixed few rows
             GET /users                           | a page
             GET /users/{id}                      | a fixed few rows
             PUT /users/{id}                      | sessions end in one statement, and a shop sends 20 invitations a day

@@ -72,6 +72,12 @@ class PushDevices {
                 .list();
     }
 
+    void forgetPhoneOf(UUID sessionId) {
+        jdbc.sql("DELETE FROM push_devices WHERE session_id = :sessionId")
+                .param("sessionId", sessionId)
+                .update();
+    }
+
     /** Unless the session has got another address in the meantime. */
     void forget(PushDevice gone) {
         jdbc.sql("DELETE FROM push_devices WHERE session_id = :sessionId AND token = :token")

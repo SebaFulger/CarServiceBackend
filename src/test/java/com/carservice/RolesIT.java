@@ -91,6 +91,7 @@ class RolesIT {
             PUT /users/me/password        | 204 204 204 401
             POST /users/me/deletion       | 204 204 204 401
             PUT /users/me/push-device     | 204 204 204 401
+            DELETE /users/me/push-device  | 204 204 204 401
             GET /users                    | 200 403 403 401
             GET /users/{id}               | 200 403 403 401
             PUT /users/{id}               | 200 403 403 401
@@ -296,6 +297,7 @@ class RolesIT {
             case "PUT /users/me/push-device" ->
                 api.put("/users/me/push-device")
                         .json(pushDevice("IOS", UUID.randomUUID().toString()));
+            case "DELETE /users/me/push-device" -> api.delete("/users/me/push-device");
             case "GET /users/{id}" -> api.get("/users/" + team.mechanic().userId());
             case "PUT /users/{id}" ->
                 api.put("/users/" + newColleague().userId()).json(colleagueChange(0));

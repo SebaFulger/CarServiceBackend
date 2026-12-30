@@ -574,6 +574,7 @@ class TenantIsolationIT {
                         "PUT /users/me/push-device",
                         204,
                         me -> api.put("/users/me/push-device").json(pushDevice("IOS", newEmail()))),
+                new Own("DELETE /users/me/push-device", 204, me -> api.delete("/users/me/push-device")),
                 new Own("GET /users", 200, me -> api.get("/users")),
                 new Own("PUT /users/me", 200, me -> api.put("/users/me").json(ownChange(0))),
                 new Own(

@@ -516,6 +516,16 @@ paths:
       responses:
         "204": { description: Registered }
         default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [users]
+      operationId: forgetPushDevice
+      summary: Send no more notifications to this phone
+      description: |
+        Roles: any. Ends what `registerPushDevice` said for the session of the request, and only for that one. Succeeds
+        also when there was nothing. The session goes on, and can register again.
+      responses:
+        "204": { description: Nothing is sent to this session any more }
+        default: { $ref: "#/components/responses/Error" }
 
   /users:
     get:

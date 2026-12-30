@@ -282,6 +282,36 @@ class PushIT {
         assertMessagesAfterOneMoreJob(0);
     }
 
+    /** Of two phones of one person only the one that asks. It stays signed in, and may want notifications again. */
+    @Test
+    void forgetsAPhoneThatWantsNoMoreNotifications() {
+        Session tablet = shops.signInOnMobile(mechanic.email(), mechanic.password());
+        String tabletAddress = newAddress();
+        register(tablet, "IOS", tabletAddress);
+
+        forget(phone).expect(204);
+
+        assertThat(rowsOf(address)).isZero();
+        assertThat(rowsOf(tabletAddress)).isOne();
+        assertMessagesAfterOneMoreJob(0);
+        await().untilAsserted(() -> assertThat(server.messagesTo(tabletAddress)).hasSize(1));
+        forget(phone).expect(204);
+
+        register(phone, "ANDROID", address);
+
+        assertMessagesAfterOneMoreJob(1);
+    }
+
+    @Test
+    void refusesToForgetAPhoneForASessionThatHasEnded() {
+        api.post("/auth/mobile/logout")
+                .json(refresh(phone.refreshToken()))
+                .send()
+                .expect(204);
+
+        forget(phone).expectError(401, "UNAUTHENTICATED");
+    }
+
     /**
      * The session is deleted and not only ended, so there is nothing any more that the phone could belong to. If its
      * address is still with an older session of the same person, both requests want that row too.
@@ -385,6 +415,10 @@ class PushIT {
         }
         await().untilAsserted(() -> assertThat(server.messagesTo(witness)).hasSize(4));
         await().untilAsserted(() -> assertThat(server.messagesTo(address)).hasSize(all));
+    }
+
+    private ApiResponse forget(Session session) {
+        return api.delete("/users/me/push-device").as(session).send();
     }
 
     private void register(Session session, String platform, String deviceToken) {
