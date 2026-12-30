@@ -24,7 +24,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * <p>Only files may be larger. One waits on disk, and a controller gets it as the request attribute {@code sentFile}.
  */
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE + 2)
+@Order(Ordered.HIGHEST_PRECEDENCE + 4)
 class BodyLimitFilter extends OncePerRequestFilter {
 
     private static final String UPLOADS = "/api/v1/uploads/";

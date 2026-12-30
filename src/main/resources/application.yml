@@ -62,6 +62,9 @@ spring:
       add-mappings: false
 
 server:
+  tomcat:
+    # An upload that is refused is still read to its end. Otherwise the connection breaks before the client has the answer.
+    max-swallow-size: ${app.request.max-file-size}
   # Behind nginx this has to be native (ADR 0006). Without a proxy in front, anyone could forge X-Forwarded-For.
   forward-headers-strategy: none
   shutdown: graceful
@@ -150,6 +153,9 @@ app:
     max-body-size: 64KB
     # Only under /uploads/. nginx has the same limits.
     max-file-size: 10MB
+  clients:
+    # The oldest version of the phone apps that is let in. Raising it stops everyone who has not updated (ADR 0020).
+    minimum: 1.0.0
   storage:
     # Where it is comes from the environment. Without an address uploads are off, and the rest works.
     timeout: 10s

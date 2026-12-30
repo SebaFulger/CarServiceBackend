@@ -1,0 +1,88 @@
+package com.carservice.common.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.carservice.support.ApiClient;
+import com.carservice.support.ApiResponse;
+import com.carservice.support.Bodies;
+import com.carservice.support.IntegrationTest;
+import com.carservice.support.RegisteredEndpoints;
+import com.carservice.support.Session;
+import com.carservice.support.TestShops;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+
+/** What an app is told that is too old (ADR 0020). The oldest that may come in is 1.0.0. */
+@IntegrationTest
+class ClientVersionIT {
+
+    @Autowired
+    private ApiClient api;
+
+    @Autowired
+    private TestShops shops;
+
+    @Autowired
+    private RegisteredEndpoints endpoints;
+
+    /** Nobody is signed in here, so a session that is looked at first would be a 401. */
+    @ParameterizedTest
+    @ValueSource(strings = {"ios/0.9.0", "android/0.99.99", "ios/1.0", "x", "1.0.0", "web/1.0.0", "iOS/1.0.0", ""})
+    void refusesAnAppThatIsTooOldOrDoesNotSayWhatItIsOnEveryEndpoint(String version) {
+        for (String endpoint : endpoints.names()) {
+            String[] parts =
+                    endpoint.replace("{id}", UUID.randomUUID().toString()).split(" ");
+            ApiResponse answer = api.call(parts[0], parts[1])
+                    .header("X-Client-Version", version)
+                    .send();
+
+            if (endpoint.equals("POST /auth/mobile/logout")) {
+                answer.expectError(400, "MALFORMED_REQUEST");
+            } else {
+                answer.expectError(426, "CLIENT_TOO_OLD");
+            }
+        }
+    }
+
+    @Test
+    void signsOutWhateverTheVersion() {
+        Session owner = shops.registerOwner();
+        Session phone = shops.signInOnMobile(owner.email(), owner.password());
+
+        api.post("/auth/mobile/logout")
+                .header("X-Client-Version", "ios/0.1.0")
+                .json(Bodies.refresh(phone.refreshToken()))
+                .send()
+                .expect(204);
+
+        api.get("/shop").as(phone).send().expectError(401, "UNAUTHENTICATED");
+    }
+
+    /** Nobody reads the file, and still the app has to get the answer instead of a broken connection. */
+    @Test
+    void refusesALargeUploadInAWayThatTheAppCanRead() {
+        for (int i = 0; i < 10; i++) {
+            api.post("/uploads/attachments?fileName=fata.jpg&vehicleId=" + UUID.randomUUID())
+                    .header("X-Client-Version", "android/0.9.0")
+                    .file("image/jpeg", new byte[10 * 1024 * 1024])
+                    .send()
+                    .expectError(426, "CLIENT_TOO_OLD");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ios/1.0.0", "android/1.0.0", "ios/1.4.0", "android/10.0.0"})
+    void letsNewerAppsIn(String version) {
+        Session owner = shops.registerOwner();
+
+        assertThat(api.get("/shop")
+                        .as(owner)
+                        .header("X-Client-Version", version)
+                        .send()
+                        .status())
+                .isEqualTo(200);
+    }
+}

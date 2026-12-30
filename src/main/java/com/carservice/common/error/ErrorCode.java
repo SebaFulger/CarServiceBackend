@@ -41,6 +41,7 @@ public enum ErrorCode {
     EXPORT_TOO_LARGE(HttpStatus.BAD_REQUEST, "The file would have too many rows, ask for a shorter time."),
     PAYLOAD_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "The request body is too large."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "The endpoint does not take a body of this type."),
+    CLIENT_TOO_OLD(HttpStatus.UPGRADE_REQUIRED, "This version of the app is too old, or cannot be read."),
     TOO_MANY_ATTEMPTS(HttpStatus.TOO_MANY_REQUESTS, "Too many wrong passwords, try again later."),
     RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many requests, try again later."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong on the server."),
