@@ -163,24 +163,34 @@ class CustomerErasureGuardIT {
         erase(owner, owner.password(), seventh).expectError(429, "RATE_LIMITED");
     }
 
-    /** By two owners, because six passwords of one person at once are already one too many for the lock. */
+    /**
+     * By two owners, because six passwords of one person at once are already one too many for the lock. In several rounds,
+     * because the six do not always come close enough to each other to show that they no longer take turns.
+     */
     @Test
     void erasesFiveOfSixAtTheSameMoment() {
         Session partner = shops.addColleague(owner, "OWNER");
-        List<Supplier<ApiResponse>> calls = Stream.of(owner, partner, owner, partner, owner, partner)
-                .map(caller -> {
-                    UUID person = shops.addCustomer(owner, "Dan Rus");
-                    return (Supplier<ApiResponse>) () -> erase(caller, caller.password(), person);
-                })
-                .toList();
+        for (int round = 0; round < 10; round++) {
+            List<Supplier<ApiResponse>> calls = Stream.of(owner, partner, owner, partner, owner, partner)
+                    .map(caller -> {
+                        UUID person = shops.addCustomer(owner, "Dan Rus");
+                        return (Supplier<ApiResponse>) () -> erase(caller, caller.password(), person);
+                    })
+                    .toList();
 
-        List<ApiResponse> answers = Race.between(calls);
+            List<ApiResponse> answers = Race.between(calls);
 
-        assertThat(answers).extracting(ApiResponse::status).containsExactlyInAnyOrder(204, 204, 204, 204, 204, 429);
-        answers.stream()
-                .filter(answer -> answer.status() == 429)
-                .forEach(answer -> answer.expectError(429, "RATE_LIMITED"));
-        assertThat(erasedIn(owner)).isEqualTo(5);
+            assertThat(answers).extracting(ApiResponse::status).containsExactlyInAnyOrder(204, 204, 204, 204, 204, 429);
+            answers.stream()
+                    .filter(answer -> answer.status() == 429)
+                    .forEach(answer -> answer.expectError(429, "RATE_LIMITED"));
+            assertThat(erasedIn(owner)).isEqualTo(5);
+            startANewDay();
+        }
+    }
+
+    private void startANewDay() {
+        jdbc.sql("DELETE FROM erasures WHERE shop_id = ?").param(owner.shopId()).update();
     }
 
     @Test
