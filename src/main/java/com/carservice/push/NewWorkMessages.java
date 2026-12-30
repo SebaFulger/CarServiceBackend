@@ -89,10 +89,7 @@ class NewWorkMessages {
         }
     }
 
-    /**
-     * Sessions are asked again. The trigger that forgets a phone does not see one that is registering at that moment, and
-     * a session that has only expired is deleted at night.
-     */
+    /** Sessions are asked again: one that has only expired keeps its phone until it is deleted at night. */
     private List<PushDevice> phonesOf(UUID userId) {
         List<PushDevice> phones = devices.findOf(userId);
         Set<UUID> open =

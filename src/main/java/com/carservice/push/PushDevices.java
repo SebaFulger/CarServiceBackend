@@ -1,5 +1,7 @@
 package com.carservice.push;
 
+import com.carservice.common.error.ApiException;
+import com.carservice.common.error.ErrorCode;
 import com.carservice.common.time.SqlTime;
 import com.carservice.tenancy.SignedInUser;
 import java.time.Clock;
@@ -20,19 +22,25 @@ class PushDevices {
     private static final int MOST_PHONES = 10;
 
     private final JdbcClient jdbc;
+    private final OpenSessionRepository sessions;
     private final Clock clock;
 
-    PushDevices(JdbcClient jdbc, Clock clock) {
+    PushDevices(JdbcClient jdbc, OpenSessionRepository sessions, Clock clock) {
         this.jdbc = jdbc;
+        this.sessions = sessions;
         this.clock = clock;
     }
 
     /**
-     * The phone that has this address now belongs to this session and to no other. The lock is for two people who sign in
-     * on it at the same moment: without it the second insert would meet the row of the first.
+     * The phone that has this address now belongs to this session and to no other. The lock on the address is for two
+     * people who sign in on it at the same moment: without it the second insert would meet the row of the first.
+     *
+     * <p>The session is locked before any phone, in the order of whatever deletes sessions, or the two could wait for each
+     * other. If it has ended since the request came in, the answer is what the next request would get.
      */
     @Transactional
     void register(SignedInUser me, PushDeviceRequest device) {
+        sessions.findAndLockShared(me.sessionId()).orElseThrow(() -> new ApiException(ErrorCode.UNAUTHENTICATED));
         jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(:token, 0))")
                 .param("token", device.token())
                 .query()

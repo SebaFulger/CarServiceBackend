@@ -1,5 +1,6 @@
 package com.carservice.push;
 
+import static com.carservice.support.Bodies.accountDeletion;
 import static com.carservice.support.Bodies.closure;
 import static com.carservice.support.Bodies.colleagueChange;
 import static com.carservice.support.Bodies.newWork;
@@ -17,6 +18,7 @@ import com.carservice.support.ApiResponse;
 import com.carservice.support.IntegrationTest;
 import com.carservice.support.PushServer;
 import com.carservice.support.Race;
+import com.carservice.support.RowQueue;
 import com.carservice.support.Session;
 import com.carservice.support.TestClock;
 import com.carservice.support.TestShops;
@@ -42,6 +44,9 @@ class PushIT {
 
     @Autowired
     private TestShops shops;
+
+    @Autowired
+    private RowQueue queue;
 
     @Autowired
     private PushServer server;
@@ -234,7 +239,7 @@ class PushIT {
         assertMessagesAfterOneMoreJob(1);
     }
 
-    /** The trigger has not seen this one: it was registering while its session ended. */
+    /** The query looks at the session itself and does not rely on the trigger. */
     @Test
     void sendsNothingToASessionThatIsOver() {
         jdbc.sql("ALTER TABLE user_sessions DISABLE TRIGGER tr_user_sessions_forget_push_device")
@@ -275,6 +280,60 @@ class PushIT {
                         .list())
                 .containsExactly(second.userId());
         assertMessagesAfterOneMoreJob(0);
+    }
+
+    /**
+     * The session is deleted and not only ended, so there is nothing any more that the phone could belong to. If its
+     * address is still with an older session of the same person, both requests want that row too.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void refusesAPhoneWhoseAccountIsDeletedAtTheSameMoment(boolean registeredBefore) {
+        Session newPhone = shops.signInOnMobile(mechanic.email(), mechanic.password());
+        UUID session = jdbc.sql("""
+                        SELECT id FROM user_sessions s WHERE user_id = ? AND client = 'MOBILE'
+                           AND NOT EXISTS (SELECT FROM push_devices WHERE session_id = s.id)""").param(mechanic.userId()).query(UUID.class).single();
+
+        List<ApiResponse> answers = queue.at(
+                "user_sessions",
+                session,
+                List.of(
+                        () -> api.post("/users/me/deletion")
+                                .as(mechanic)
+                                .json(accountDeletion(mechanic.password()))
+                                .send(),
+                        () -> api.put("/users/me/push-device")
+                                .as(newPhone)
+                                .json(pushDevice("ANDROID", registeredBefore ? address : newAddress()))
+                                .send()));
+
+        answers.getFirst().expect(204);
+        answers.getLast().expectError(401, "UNAUTHENTICATED");
+    }
+
+    @Test
+    void refusesAPhoneThatSignsOutAtTheSameMoment() {
+        String lateAddress = newAddress();
+        UUID session = jdbc.sql("SELECT session_id FROM push_devices WHERE token = ?")
+                .param(address)
+                .query(UUID.class)
+                .single();
+
+        List<ApiResponse> answers = queue.at(
+                "user_sessions",
+                session,
+                List.of(
+                        () -> api.post("/auth/mobile/logout")
+                                .json(refresh(phone.refreshToken()))
+                                .send(),
+                        () -> api.put("/users/me/push-device")
+                                .as(phone)
+                                .json(pushDevice("ANDROID", lateAddress))
+                                .send()));
+
+        answers.getFirst().expect(204);
+        answers.getLast().expectError(401, "UNAUTHENTICATED");
+        assertThat(rowsOf(address) + rowsOf(lateAddress)).isZero();
     }
 
     @Test
