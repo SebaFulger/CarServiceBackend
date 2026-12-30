@@ -202,18 +202,7 @@ class ValidationIT {
                 case "minimum" -> wrong.put(new BigDecimal(limit).subtract(BigDecimal.ONE), "OUT_OF_RANGE");
                 case "maximum" -> wrong.put(new BigDecimal(limit).add(BigDecimal.ONE), "OUT_OF_RANGE");
                 case "enum" -> Stream.of("NOBODY", "owner").forEach(value -> wrong.put(value, "INVALID_VALUE"));
-                case "pattern" ->
-                    (field.name().toLowerCase().contains("email")
-                                    ? Stream.of(
-                                            "ana",
-                                            "ana@",
-                                            "ana@localhost",
-                                            "fără@exemplu.ro",
-                                            "ana@mașină.ro",
-                                            "ana pop@shop.test",
-                                            "ana@shop.test, dan@shop.test")
-                                    : Stream.of("sună-mă", "1234", "0".repeat(31)))
-                            .forEach(value -> wrong.put(value, "INVALID_FORMAT"));
+                case "pattern" -> malformedText(field.name()).forEach(value -> wrong.put(value, "INVALID_FORMAT"));
                 case "format" -> malformed(limit).forEach(value -> wrong.put(value, "INVALID_FORMAT"));
                 default -> {}
             }
@@ -243,6 +232,22 @@ class ValidationIT {
                         : Map.of();
             default -> Map.of();
         };
+    }
+
+    private static List<String> malformedText(String name) {
+        if (name.toLowerCase().contains("email")) {
+            return List.of(
+                    "ana",
+                    "ana@",
+                    "ana@localhost",
+                    "fără@exemplu.ro",
+                    "ana@mașină.ro",
+                    "ana pop@shop.test",
+                    "ana@shop.test, dan@shop.test");
+        }
+        return name.equals("token")
+                ? List.of("telefon-ș", "two words", "漢".repeat(1024))
+                : List.of("sună-mă", "1234", "0".repeat(31));
     }
 
     private static List<String> malformed(String format) {

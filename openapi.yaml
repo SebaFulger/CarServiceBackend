@@ -3124,7 +3124,12 @@ components:
       required: [platform, token]
       properties:
         platform: { $ref: "#/components/schemas/PushPlatform" }
-        token: { type: string, minLength: 1, maxLength: 1024, description: From APNs on iOS and from FCM on Android. }
+        token:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          pattern: "^[\\x21-\\x7E]+$"
+          description: From APNs on iOS and from FCM on Android. Printable ASCII without spaces.
 
     PushPlatform:
       type: string
