@@ -152,7 +152,7 @@ class ServiceRecordService {
     void delete(SignedInUser me, UUID id) {
         records.findVehicleId(id).flatMap(vehicles::findAndLock).orElseThrow(ServiceRecordService::notFound);
         ServiceRecord record = records.findAndLock(id).orElseThrow(ServiceRecordService::notFound);
-        events.publishEvent(new ServiceRecordDeleted(id));
+        events.publishEvent(new ServiceRecordDeleted(me.shopId(), id));
         auditLog.recordChange(
                 me.userId(), AuditAction.DELETED, AuditSubject.SERVICE_RECORD, id, record.details(linesOf(id)), null);
         records.delete(record);

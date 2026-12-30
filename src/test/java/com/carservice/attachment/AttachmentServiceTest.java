@@ -8,7 +8,6 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -161,32 +160,22 @@ class AttachmentServiceTest {
         var order = inOrder(vehicles, attachments);
         order.verify(vehicles).findAndLock(CAR);
         order.verify(attachments).findAndLock(FILE);
-        order.verify(attachments).deleteAll(List.of(file));
+        order.verify(attachments).delete(file);
         verify(files).deleteLater(List.of(DISCARDED));
         verify(auditLog)
                 .recordChange(
                         OWNER.userId(), AuditAction.DELETED, AuditSubject.ATTACHMENT, FILE, details(WORK, 10), null);
     }
 
+    /** There can be any number of them, so none is loaded. */
     @Test
     void deletesTheFilesOfADeletedVehicleOrJob() {
-        Attachment file = attachment(OWNER);
-        when(attachments.findAndLockAllOfVehicle(CAR)).thenReturn(List.of(file));
-        when(attachments.findAndLockAllOfRecord(WORK)).thenReturn(List.of(file));
+        service.deleteAllOf(new VehicleDeleted(SHOP, CAR));
+        service.deleteAllOf(new ServiceRecordDeleted(SHOP, WORK));
 
-        service.deleteAllOf(new VehicleDeleted(CAR));
-        verify(files).deleteLater(List.of(DISCARDED));
-        service.deleteAllOf(new ServiceRecordDeleted(WORK));
-
-        verify(attachments, times(2)).deleteAll(List.of(file));
-    }
-
-    @Test
-    void doesNothingForAVehicleWithoutFiles() {
-        service.deleteAllOf(new VehicleDeleted(CAR));
-
-        verifyNoInteractions(files);
-        verify(attachments, never()).deleteAll(any());
+        verify(files).deleteAllOfVehicleLater(SHOP, CAR);
+        verify(files).deleteAllOfRecordLater(SHOP, WORK);
+        verifyNoInteractions(attachments);
     }
 
     /** Hiding the files would look as if they were lost. */

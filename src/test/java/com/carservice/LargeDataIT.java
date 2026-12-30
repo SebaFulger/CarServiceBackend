@@ -64,6 +64,22 @@ class LargeDataIT {
         assertThat(count("audit_log WHERE subject_type = 'SHARE_LINK'")).isZero();
     }
 
+    @Test
+    void deletesAVehicleWithManyFiles() {
+        insert("""
+                INSERT INTO attachments (id, shop_id, vehicle_id, kind, file_name, content_type, size_bytes, uploaded_by,
+                                         created_at)
+                SELECT gen_random_uuid(), :shop, :car, 'OTHER', 'a.jpg', 'image/jpeg', 200, :user, now()
+                  FROM generate_series(1, :many) AS n""");
+
+        jar.api().delete("/vehicles/" + car).as(owner).send().expect(204);
+
+        assertThat(count("attachments")).isZero();
+        assertThat(count("stored_object_deletions WHERE vehicle_id = '" + car
+                        + "' AND size_bytes = 200 AND due_at > now() + interval '29 days'"))
+                .isEqualTo(MANY);
+    }
+
     /** @param statement for the car of the shop, with :shop, :car, :user and :many */
     private void insert(String statement) {
         jar.jdbc()

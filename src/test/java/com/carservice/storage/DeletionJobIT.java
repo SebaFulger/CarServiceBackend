@@ -108,6 +108,34 @@ class DeletionJobIT {
         assertThat(SharedStorage.objectsOf(shop)).isEmpty();
     }
 
+    /** The one statement on a table of shops, so nobody else adds the shop to it. */
+    @Test
+    void deletesTheFilesOfAVehicleOnlyInItsOwnShop() {
+        Session owner = shops.registerOwner();
+        UUID car = shops.addVehicle(owner);
+        UUID othersCar = shops.addVehicle(owner);
+        UUID file = shops.addFile(owner, car);
+        shops.addFile(owner, othersCar);
+
+        transaction().executeWithoutResult(status -> files.deleteAllOfVehicleLater(shop, car));
+        assertThat(attachmentsOf(owner)).isEqualTo(2);
+
+        transaction().executeWithoutResult(status -> files.deleteAllOfVehicleLater(owner.shopId(), car));
+        assertThat(attachmentsOf(owner)).isOne();
+        clock.advance(Duration.ofDays(30).plusSeconds(1));
+        job.deleteDue();
+        assertThat(SharedStorage.objectsOf(owner.shopId()))
+                .hasSize(1)
+                .doesNotContain(FileStorage.keyOf(owner.shopId(), file));
+    }
+
+    private long attachmentsOf(Session owner) {
+        return jdbc.sql("SELECT count(*) FROM attachments WHERE shop_id = ?")
+                .param(owner.shopId())
+                .query(Long.class)
+                .single();
+    }
+
     /** From here on the object can disappear at any moment, so no row may name it. */
     @Test
     void doesNotKeepAFileThatTheJobHasTaken() {

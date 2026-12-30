@@ -130,6 +130,18 @@ public class FileStorage {
         deletions.schedule(files, settings.deletedAfter());
     }
 
+    /** The same for all files of a vehicle, and their rows with them. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void deleteAllOfVehicleLater(UUID shopId, UUID vehicleId) {
+        deletions.replaceAttachmentsOfVehicle(shopId, vehicleId, settings.deletedAfter());
+    }
+
+    /** The same for all files of a job, and their rows with them. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void deleteAllOfRecordLater(UUID shopId, UUID serviceRecordId) {
+        deletions.replaceAttachmentsOfRecord(shopId, serviceRecordId, settings.deletedAfter());
+    }
+
     /**
      * For what the API itself opens and can do without. Not inside a transaction, for the same reason as {@link #store}.
      *

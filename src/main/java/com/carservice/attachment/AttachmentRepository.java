@@ -1,7 +1,6 @@
 package com.carservice.attachment;
 
 import jakarta.persistence.LockModeType;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -36,17 +35,9 @@ interface AttachmentRepository extends Repository<Attachment, UUID> {
     @Query("select coalesce(sum(a.sizeBytes), 0) from Attachment a")
     long sumSizeBytes();
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select a from Attachment a where a.vehicleId = :vehicleId order by a.id")
-    List<Attachment> findAndLockAllOfVehicle(UUID vehicleId);
-
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select a from Attachment a where a.serviceRecordId = :serviceRecordId order by a.id")
-    List<Attachment> findAndLockAllOfRecord(UUID serviceRecordId);
-
     @Modifying
-    @Query("delete from Attachment a where a in :attachments")
-    void deleteAll(List<Attachment> attachments);
+    @Query("delete from Attachment a where a = :attachment")
+    void delete(Attachment attachment);
 
     String ITEM = """
             select new com.carservice.attachment.AttachmentItem(

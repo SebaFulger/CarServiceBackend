@@ -15,6 +15,9 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * The objects that have to go, and when. Belongs to no shop, because the shop may be gone by then. An erasure makes what
  * waits due at once, inside the database.
+ *
+ * <p>Also deletes the rows of files when their vehicle or job goes. That is a table of shops, so the shop is in the
+ * condition. Any number of rows becomes deletions in one statement, so none is lost in between and none is loaded.
  */
 @Component
 class ScheduledDeletions {
@@ -56,6 +59,29 @@ class ScheduledDeletions {
                 .param("due", SqlTime.utc(due))
                 .update();
         return due;
+    }
+
+    void replaceAttachmentsOfVehicle(UUID shopId, UUID vehicleId, Duration after) {
+        replaceAttachments("vehicle_id", shopId, vehicleId, after);
+    }
+
+    void replaceAttachmentsOfRecord(UUID shopId, UUID serviceRecordId, Duration after) {
+        replaceAttachments("service_record_id", shopId, serviceRecordId, after);
+    }
+
+    /** With the keys of {@link FileStorage#keyOf}. */
+    private void replaceAttachments(String column, UUID shopId, UUID id, Duration after) {
+        jdbc.sql("""
+                        WITH gone AS (
+                            DELETE FROM attachments WHERE shop_id = :shopId AND %s = :id
+                            RETURNING id, shop_id, vehicle_id, size_bytes)
+                        INSERT INTO stored_object_deletions (object_key, due_at, shop_id, vehicle_id, size_bytes)
+                        SELECT shop_id || '/' || id, :due, shop_id, vehicle_id, size_bytes FROM gone
+                        ON CONFLICT (object_key) DO NOTHING""".formatted(column))
+                .param("shopId", shopId)
+                .param("id", id)
+                .param("due", SqlTime.utc(clock.instant().plus(after)))
+                .update();
     }
 
     /** How much of a shop is still there although it is deleted, in bytes. */

@@ -134,7 +134,7 @@ class VehicleService {
     @Transactional
     void delete(SignedInUser me, UUID id) {
         Vehicle vehicle = vehicles.findAndLock(id).orElseThrow(VehicleService::notFound);
-        events.publishEvent(new VehicleDeleted(id));
+        events.publishEvent(new VehicleDeleted(me.shopId(), id));
         vehicles.delete(vehicle);
         logChange(me, AuditAction.DELETED, id, vehicle.details(), null);
     }

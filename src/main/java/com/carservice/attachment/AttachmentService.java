@@ -107,26 +107,20 @@ class AttachmentService {
         }
         auditLog.recordChange(
                 me.userId(), AuditAction.DELETED, AuditSubject.ATTACHMENT, id, attachment.details(), null);
-        deleteAll(List.of(attachment));
+        files.deleteLater(List.of(attachment.discarded()));
+        attachments.delete(attachment);
     }
 
     /** Part of the transaction that deletes the vehicle, which it has already locked. */
     @EventListener
     void deleteAllOf(VehicleDeleted event) {
-        deleteAll(attachments.findAndLockAllOfVehicle(event.vehicleId()));
+        files.deleteAllOfVehicleLater(event.shopId(), event.vehicleId());
     }
 
     /** Part of the transaction that deletes the work, which it has already locked. */
     @EventListener
     void deleteAllOf(ServiceRecordDeleted event) {
-        deleteAll(attachments.findAndLockAllOfRecord(event.serviceRecordId()));
-    }
-
-    private void deleteAll(List<Attachment> gone) {
-        if (!gone.isEmpty()) {
-            files.deleteLater(gone.stream().map(Attachment::discarded).toList());
-            attachments.deleteAll(gone);
-        }
+        files.deleteAllOfRecordLater(event.shopId(), event.serviceRecordId());
     }
 
     private void requireRoom(int sizeBytes) {

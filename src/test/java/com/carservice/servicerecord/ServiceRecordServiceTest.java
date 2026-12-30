@@ -298,7 +298,7 @@ class ServiceRecordServiceTest {
 
     @Test
     void deletesTheRecordsOfADeletedVehicle() {
-        service.deleteAllOf(new VehicleDeleted(VEHICLE));
+        service.deleteAllOf(new VehicleDeleted(OWNER.shopId(), VEHICLE));
 
         verify(records).deleteAllOfVehicle(VEHICLE);
     }
@@ -310,7 +310,7 @@ class ServiceRecordServiceTest {
 
         service.delete(OWNER, RECORD);
 
-        verify(events).publishEvent(new ServiceRecordDeleted(RECORD));
+        verify(events).publishEvent(new ServiceRecordDeleted(OWNER.shopId(), RECORD));
         // In the order of an erasure, or the two could wait for each other.
         var order = inOrder(vehicles, records);
         order.verify(vehicles).findAndLock(VEHICLE);

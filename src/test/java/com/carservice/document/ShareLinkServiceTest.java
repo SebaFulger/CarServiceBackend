@@ -137,8 +137,8 @@ class ShareLinkServiceTest {
 
     @Test
     void deletesLinksWithWhatTheyShow() {
-        service.deleteAllOf(new VehicleDeleted(CAR));
-        service.deleteAllOf(new ServiceRecordDeleted(WORK));
+        service.deleteAllOf(new VehicleDeleted(ME.shopId(), CAR));
+        service.deleteAllOf(new ServiceRecordDeleted(ME.shopId(), WORK));
 
         verify(links).deleteAllOfVehicle(CAR);
         verify(links).deleteAllOfRecord(WORK);

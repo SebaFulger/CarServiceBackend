@@ -260,7 +260,7 @@ class VehicleServiceTest {
 
         var order = inOrder(vehicles, events);
         order.verify(vehicles).findAndLock(ID);
-        order.verify(events).publishEvent(new VehicleDeleted(ID));
+        order.verify(events).publishEvent(new VehicleDeleted(ME.shopId(), ID));
         order.verify(vehicles).delete(any());
     }
 
