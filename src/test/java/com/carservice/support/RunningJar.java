@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.util.TestSocketUtils;
@@ -17,8 +18,8 @@ import org.springframework.test.util.TestSocketUtils;
 /** The jar that ships, in a process and with a database of its own, configured only by variables as in the image. */
 public final class RunningJar implements AutoCloseable {
 
-    private final int port = TestSocketUtils.findAvailableTcpPort();
-    private final int managementPort = TestSocketUtils.findAvailableTcpPort();
+    private final int port = findPort();
+    private final int managementPort = findPort();
     private final ApiClient api = new ApiClient(() -> port, () -> managementPort);
     private final MailServer mailServer = new MailServer();
     private final DriverManagerDataSource database;
@@ -68,6 +69,17 @@ public final class RunningJar implements AutoCloseable {
             close();
             throw new IllegalStateException(Files.readString(output), e);
         }
+    }
+
+    /**
+     * Below those that the system hands out by itself, on macOS and on Linux. One of these can be taken by any connection
+     * in the seconds until the jar listens.
+     */
+    private static int findPort() {
+        return IntStream.generate(TestSocketUtils::findAvailableTcpPort)
+                .filter(found -> found >= 20_000 && found < 32_768)
+                .findFirst()
+                .orElseThrow();
     }
 
     /** Built by Maven right before the integration tests. */
