@@ -1,6 +1,7 @@
 package com.carservice;
 
 import static com.carservice.support.Bodies.acceptance;
+import static com.carservice.support.Bodies.accountDeletion;
 import static com.carservice.support.Bodies.closure;
 import static com.carservice.support.Bodies.colleagueChange;
 import static com.carservice.support.Bodies.customerChange;
@@ -88,6 +89,7 @@ class RolesIT {
             PUT /users/me                 | 200 200 200 401
             POST /users/me/email-change   | 202 202 202 401
             PUT /users/me/password        | 204 204 204 401
+            POST /users/me/deletion       | 204 204 204 401
             PUT /users/me/push-device     | 204 204 204 401
             GET /users                    | 200 403 403 401
             GET /users/{id}               | 200 403 403 401
@@ -244,6 +246,10 @@ class RolesIT {
             // Closing the shop of the others would end this test.
             caller = shops.registerOwner();
         }
+        if (cell.endpoint().equals("POST /users/me/deletion") && !anonymous) {
+            // For the same reason.
+            caller = shops.addColleague(team.owner(), cell.caller());
+        }
         Call request = switch (cell.endpoint()) {
             case "POST /auth/register" -> api.post("/auth/register").json(registration(newEmail()));
             case "POST /auth/register/lookup" -> api.post(pathOf(cell)).json(link(shops.askForShop(newEmail())));
@@ -286,6 +292,7 @@ class RolesIT {
                     "GET /audit-log" -> api.get(pathOf(cell));
             case "PUT /users/me/password" ->
                 api.put("/users/me/password").json(passwordChange(caller.password(), caller.password()));
+            case "POST /users/me/deletion" -> api.post("/users/me/deletion").json(accountDeletion(caller.password()));
             case "PUT /users/me/push-device" ->
                 api.put("/users/me/push-device")
                         .json(pushDevice("IOS", UUID.randomUUID().toString()));

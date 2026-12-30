@@ -1,6 +1,7 @@
 package com.carservice.erasure;
 
 import com.carservice.erasure.Erasures.ReturnedCustomer;
+import com.carservice.erasure.Erasures.ReturnedUser;
 import com.carservice.tenancy.TenantScope;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -21,10 +22,12 @@ class ErasureJob {
 
     private final Erasures erasures;
     private final CustomerErasingService customers;
+    private final AccountErasingService accounts;
 
-    ErasureJob(Erasures erasures, CustomerErasingService customers) {
+    ErasureJob(Erasures erasures, CustomerErasingService customers, AccountErasingService accounts) {
         this.erasures = erasures;
         this.customers = customers;
+        this.accounts = accounts;
     }
 
     @Scheduled(cron = "${app.erasure.cron}")
@@ -38,6 +41,12 @@ class ErasureJob {
                     customer.id(),
                     () -> TenantScope.inShop(
                             customer.shopId(), () -> customers.eraseAgain(customer.shopId(), customer.id())));
+        }
+        for (ReturnedUser user : erasures.findReturnedUsers()) {
+            attempt(
+                    "account",
+                    user.id(),
+                    () -> TenantScope.inShop(user.shopId(), () -> accounts.eraseAgain(user.shopId(), user.id())));
         }
     }
 

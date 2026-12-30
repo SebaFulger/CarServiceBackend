@@ -48,7 +48,7 @@ class ShopClosingServiceTest {
     private final AuditLog auditLog = mock();
     private final List<Object> events = new ArrayList<>();
     private final ShopClosingService service = new ShopClosingService(
-            new ProvenOwner(shops, users),
+            new ProvenCaller(shops, users),
             shops,
             owners,
             emails,

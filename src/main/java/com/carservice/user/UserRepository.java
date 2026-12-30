@@ -24,6 +24,10 @@ public interface UserRepository extends Repository<User, UUID> {
     @Query("select u from User u where u.id = :id and u.deletedAt is null")
     Optional<User> find(UUID id);
 
+    /** Also someone who has left. */
+    @Query("select u from User u where u.id = :id")
+    Optional<User> findIncludingFormer(UUID id);
+
     /** Holds off anything that would end the user's sessions until this transaction is over. */
     @Lock(LockModeType.PESSIMISTIC_READ)
     @Query("select u from User u where u.id = :id and u.deletedAt is null")
@@ -34,13 +38,14 @@ public interface UserRepository extends Repository<User, UUID> {
     Optional<User> findAndLock(UUID id);
 
     /**
-     * Of the deactivated owners too.
+     * Of the deactivated owners too, but not of those who have deleted their account: they have no address any more.
      *
      * @param others whatever their role is by now, and even if they have left
      */
     @Query("""
             select distinct u.email from User u
-            where u.role = com.carservice.tenancy.Role.OWNER and u.deletedAt is null or u.id in :others
+            where (u.role = com.carservice.tenancy.Role.OWNER and u.deletedAt is null or u.id in :others)
+              and u.email not like '%@deleted.invalid'
             order by u.email""")
     List<String> findEmailsOfOwnersAnd(Collection<UUID> others);
 

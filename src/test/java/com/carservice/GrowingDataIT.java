@@ -39,6 +39,7 @@ class GrowingDataIT {
             PUT /users/me                        | a fixed few rows
             POST /users/me/email-change          | a fixed few rows
             PUT /users/me/password               | sessions end in one statement
+            POST /users/me/deletion              | sessions, links and invitations go in one statement each
             PUT /users/me/push-device            | a fixed few rows
             GET /users                           | a page
             GET /users/{id}                      | a fixed few rows

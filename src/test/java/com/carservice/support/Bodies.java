@@ -80,6 +80,10 @@ public final class Bodies {
         return new HashMap<>(Map.of("refreshToken", refreshToken));
     }
 
+    public static Map<String, Object> accountDeletion(String password) {
+        return Map.of("currentPassword", password);
+    }
+
     /** @param platform IOS or ANDROID */
     public static Map<String, Object> pushDevice(String platform, String token) {
         return Map.of("platform", platform, "token", token);

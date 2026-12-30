@@ -36,7 +36,7 @@ class CustomerErasingServiceTest {
             new SignedInUser(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), Role.OWNER);
     private static final UUID CUSTOMER = UUID.randomUUID();
 
-    private final ProvenOwner provenOwner = mock();
+    private final ProvenCaller provenCaller = mock();
     private final CustomerRepository customers = mock();
     private final CustomerErasureRepository counts = mock();
     private final Erasures erasures = mock();
@@ -45,11 +45,11 @@ class CustomerErasingServiceTest {
     private final EmailQueue emails = mock();
     private final AuditLog auditLog = mock();
     private final CustomerErasingService service =
-            new CustomerErasingService(provenOwner, customers, counts, erasures, limit, owners, emails, auditLog);
+            new CustomerErasingService(provenCaller, customers, counts, erasures, limit, owners, emails, auditLog);
 
     @BeforeEach
     void proveTheOwner() {
-        when(provenOwner.lockShop(ME, "hash")).thenReturn(Optional.of(mock(Shop.class)));
+        when(provenCaller.lockAsOwner(ME, "hash")).thenReturn(Optional.of(mock(Shop.class)));
         when(limit.preview(any(), any())).thenReturn(Optional.empty());
         when(owners.findEmails()).thenReturn(List.of("ana@nord.test", "dan@nord.test"));
     }
@@ -74,8 +74,8 @@ class CustomerErasingServiceTest {
 
         assertThat(service.erase(ME, "hash", CUSTOMER)).isTrue();
 
-        var order = inOrder(provenOwner, customers, limit, erasures);
-        order.verify(provenOwner).lockShop(ME, "hash");
+        var order = inOrder(provenCaller, customers, limit, erasures);
+        order.verify(provenCaller).lockAsOwner(ME, "hash");
         order.verify(customers).findAndLock(CUSTOMER);
         order.verify(limit).require(ME.shopId(), CUSTOMER);
         order.verify(erasures).eraseCustomer(ME.shopId(), CUSTOMER);
@@ -86,7 +86,7 @@ class CustomerErasingServiceTest {
 
     @Test
     void changesNothingIfThePasswordIsNoLongerTheOneThatWasChecked() {
-        when(provenOwner.lockShop(ME, "older")).thenReturn(Optional.empty());
+        when(provenCaller.lockAsOwner(ME, "older")).thenReturn(Optional.empty());
 
         assertThat(service.erase(ME, "older", CUSTOMER)).isFalse();
 

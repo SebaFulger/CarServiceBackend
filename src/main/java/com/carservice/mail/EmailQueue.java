@@ -144,6 +144,18 @@ public class EmailQueue {
     }
 
     /**
+     * For someone who has deleted their account. Nothing that waits is for them any more, and no row may name them, nor a
+     * new address that they had asked for.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void forgetPerson(UUID userId, String address) {
+        jdbc.sql("DELETE FROM outgoing_emails WHERE recipient = :address OR reference = :userId")
+                .param("address", address)
+                .param("userId", userId)
+                .update();
+    }
+
+    /**
      * Takes what is due, and in the same statement makes it due again later: after 5 minutes, then after twice as long
      * each time. So no other instance of the API takes it now, and it is tried again whatever happens to this one.
      */

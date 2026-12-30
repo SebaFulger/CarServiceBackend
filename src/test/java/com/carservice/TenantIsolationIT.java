@@ -1,6 +1,7 @@
 package com.carservice;
 
 import static com.carservice.support.Bodies.acceptance;
+import static com.carservice.support.Bodies.accountDeletion;
 import static com.carservice.support.Bodies.closure;
 import static com.carservice.support.Bodies.colleagueChange;
 import static com.carservice.support.Bodies.customerChange;
@@ -563,6 +564,11 @@ class TenantIsolationIT {
                         204,
                         me -> api.put("/users/me/password")
                                 .json(passwordChange(me.owner().password(), "alta-cheie-dinamometrica"))),
+                new Own("POST /users/me/deletion", 204, me -> {
+                    shops.addColleague(me.owner(), "OWNER");
+                    return api.post("/users/me/deletion")
+                            .json(accountDeletion(me.owner().password()));
+                }),
                 // The address of a phone names nobody. PushIT moves one from shop to shop.
                 new Own(
                         "PUT /users/me/push-device",

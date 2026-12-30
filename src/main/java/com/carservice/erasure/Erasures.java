@@ -21,6 +21,9 @@ class Erasures {
     /** An erased customer who is in the database again. */
     record ReturnedCustomer(UUID shopId, UUID id) {}
 
+    /** Someone who has deleted their account and is in the database again. */
+    record ReturnedUser(UUID shopId, UUID id) {}
+
     record ErasedCustomer(UUID id, Instant erasedAt) {}
 
     private final JdbcClient jdbc;
@@ -73,6 +76,25 @@ class Erasures {
                 .param("now", SqlTime.utc(clock.instant()))
                 .query(UUID.class)
                 .list();
+    }
+
+    /** The row stays, and all that it says is this name. Does nothing if the shop has no such user. */
+    void eraseUser(UUID shopId, UUID userId, String name) {
+        jdbc.sql("SELECT erase_user(:shopId, :userId, :name, :now)")
+                .param("shopId", shopId)
+                .param("userId", userId)
+                .param("name", name)
+                .param("now", SqlTime.utc(clock.instant()))
+                .query()
+                .listOfRows();
+    }
+
+    /** By the address that erase_user() gives them. */
+    List<ReturnedUser> findReturnedUsers() {
+        return jdbc.sql("""
+                        SELECT u.shop_id, u.id FROM erasures e
+                          JOIN users u ON u.shop_id = e.shop_id AND u.id = e.subject
+                         WHERE e.kind = 'USER' AND u.email <> u.id || '@deleted.invalid'""").query(ReturnedUser.class).list();
     }
 
     List<ReturnedCustomer> findReturnedCustomers() {

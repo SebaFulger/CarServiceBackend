@@ -560,6 +560,10 @@ class ValidationIT {
         valid.put(
                 "PUT /users/me/push-device",
                 new Request("/users/me/push-device", Bodies.pushDevice("ANDROID", "phone-" + UUID.randomUUID()), 204));
+        // Everything about it is right, and still the only owner has to close the shop.
+        valid.put(
+                "POST /users/me/deletion",
+                new Request("/users/me/deletion", Bodies.accountDeletion("alta-cheie-dinamometrica"), 409));
         String elsewhere = "/admin/shops/" + shops.registerOwner().shopId();
         valid.put(
                 "POST /admin/sessions",

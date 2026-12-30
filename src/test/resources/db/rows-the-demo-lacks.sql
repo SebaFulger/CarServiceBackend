@@ -24,7 +24,7 @@ SELECT id, shop_id, vehicle_id, id, 'share-' || id, mechanic_id, now(), now() FR
 INSERT INTO stored_object_deletions (object_key, due_at, shop_id, size_bytes)
 SELECT id || '/' || gen_random_uuid(), now(), id, 1000 FROM shops;
 INSERT INTO erasures (subject, kind, shop_id, erased_at)
-SELECT gen_random_uuid(), 'CUSTOMER', id, now() FROM shops;
+SELECT gen_random_uuid(), kind, id, now() FROM shops CROSS JOIN (VALUES ('CUSTOMER'), ('USER')) AS kinds (kind);
 
 INSERT INTO platform_admins (id, email, password_hash, created_at)
 VALUES (gen_random_uuid(), 'admin@platform.test', 'hash', now());

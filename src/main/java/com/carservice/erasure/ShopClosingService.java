@@ -20,7 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ShopClosingService {
 
-    private final ProvenOwner provenOwner;
+    private final ProvenCaller provenCaller;
     private final ShopRepository shops;
     private final OwnersToTell owners;
     private final EmailQueue emails;
@@ -29,14 +29,14 @@ public class ShopClosingService {
     private final Clock clock;
 
     ShopClosingService(
-            ProvenOwner provenOwner,
+            ProvenCaller provenCaller,
             ShopRepository shops,
             OwnersToTell owners,
             EmailQueue emails,
             AuditLog auditLog,
             ApplicationEventPublisher events,
             Clock clock) {
-        this.provenOwner = provenOwner;
+        this.provenCaller = provenCaller;
         this.shops = shops;
         this.owners = owners;
         this.emails = emails;
@@ -51,7 +51,7 @@ public class ShopClosingService {
      */
     @Transactional
     public Optional<Instant> close(SignedInUser me, String provenHash) {
-        return provenOwner.lockShop(me, provenHash).flatMap(shop -> close(me, shop));
+        return provenCaller.lockAsOwner(me, provenHash).flatMap(shop -> close(me, shop));
     }
 
     private Optional<Instant> close(SignedInUser me, Shop shop) {

@@ -473,6 +473,28 @@ paths:
         "429": { $ref: "#/components/responses/TooManyRequests" }
         default: { $ref: "#/components/responses/Error" }
 
+  /users/me/deletion:
+    post:
+      tags: [users]
+      operationId: deleteOwnAccount
+      summary: Delete the signed-in user's account for good
+      description: |
+        Roles: any. At once: all sessions end, and email, name and password are erased. Work, files and the audit log stay
+        with the shop, and say "deleted account" in the language of the shop where the name was. The address can be used for
+        a new account. A wrong password is a 400 on `currentPassword`, and counts towards the same lock as sign-in.
+
+        409 `LAST_OWNER` for the only active owner: such a shop is closed with `closeShop`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeleteOwnAccountRequest" }
+      responses:
+        "204": { description: Account erased }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
   /users/me/push-device:
     put:
       tags: [users]
@@ -3066,6 +3088,12 @@ components:
       properties:
         reason: { type: string, minLength: 3, maxLength: 500 }
         version: { type: integer, format: int32 }
+
+    DeleteOwnAccountRequest:
+      type: object
+      required: [currentPassword]
+      properties:
+        currentPassword: { type: string, minLength: 1, maxLength: 200 }
 
     PushDeviceRequest:
       type: object

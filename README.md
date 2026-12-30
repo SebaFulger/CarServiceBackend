@@ -227,7 +227,7 @@ nothing is left behind (ADR 0008).
 
 ## Documents
 
-PDFs are drawn for each request and never stored (ADR 0013). Their words are in `src/main/resources/texts/documents.*.json`, the font next
+PDFs are drawn for each request and never stored (ADR 0013). Their words are in `src/main/resources/texts`, the font next
 to its licence in `src/main/resources/fonts`. A letter that the font does not have becomes `?`. The logo is opened by the
 API and only its pixels go into the document, so nothing hidden in the file reaches a customer.
 

@@ -21,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class CustomerErasingService {
 
-    private final ProvenOwner provenOwner;
+    private final ProvenCaller provenCaller;
     private final CustomerRepository customers;
     private final CustomerErasureRepository counts;
     private final Erasures erasures;
@@ -31,7 +31,7 @@ public class CustomerErasingService {
     private final AuditLog auditLog;
 
     CustomerErasingService(
-            ProvenOwner provenOwner,
+            ProvenCaller provenCaller,
             CustomerRepository customers,
             CustomerErasureRepository counts,
             Erasures erasures,
@@ -39,7 +39,7 @@ public class CustomerErasingService {
             OwnersToTell owners,
             EmailQueue emails,
             AuditLog auditLog) {
-        this.provenOwner = provenOwner;
+        this.provenCaller = provenCaller;
         this.customers = customers;
         this.counts = counts;
         this.erasures = erasures;
@@ -66,7 +66,7 @@ public class CustomerErasingService {
     @Transactional
     public boolean erase(SignedInUser me, String provenHash, UUID id) {
         // Erasures of a shop wait for each other here, or several at once would each be the last one of the day.
-        if (provenOwner.lockShop(me, provenHash).isEmpty()) {
+        if (provenCaller.lockAsOwner(me, provenHash).isEmpty()) {
             return false;
         }
         // And whoever gives this customer a vehicle waits here, so it is counted or stays where it was.

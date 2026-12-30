@@ -6,6 +6,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.carservice.erasure.Erasures.ReturnedCustomer;
+import com.carservice.erasure.Erasures.ReturnedUser;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -18,7 +19,8 @@ class ErasureJobTest {
 
     private final Erasures erasures = mock();
     private final CustomerErasingService customers = mock();
-    private final ErasureJob job = new ErasureJob(erasures, customers);
+    private final AccountErasingService accounts = mock();
+    private final ErasureJob job = new ErasureJob(erasures, customers, accounts);
 
     @Test
     void goesOnWithTheRestWhenOneCannotBeErased(CapturedOutput output) {
@@ -31,10 +33,15 @@ class ErasureJobTest {
         when(erasures.purgeShop(broken)).thenThrow(new IllegalStateException("The connection is gone"));
         when(erasures.purgeShop(next)).thenReturn(true);
         when(customers.eraseAgain(next, brokenCustomer.id())).thenThrow(new IllegalStateException());
+        var brokenUser = new ReturnedUser(next, UUID.randomUUID());
+        var nextUser = new ReturnedUser(next, UUID.randomUUID());
+        when(erasures.findReturnedUsers()).thenReturn(List.of(brokenUser, nextUser));
+        when(accounts.eraseAgain(next, brokenUser.id())).thenThrow(new IllegalStateException());
 
         job.eraseDue();
 
         verify(customers).eraseAgain(next, nextCustomer.id());
+        verify(accounts).eraseAgain(next, nextUser.id());
         assertThat(output)
                 .contains("Could not erase shop " + broken, "Erased shop " + next)
                 .contains("Could not erase customer " + brokenCustomer.id())
