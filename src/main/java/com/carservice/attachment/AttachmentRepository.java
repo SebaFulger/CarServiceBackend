@@ -24,7 +24,7 @@ interface AttachmentRepository extends Repository<Attachment, UUID> {
     Optional<Attachment> findAndLock(UUID id);
 
     @Query(ITEM + "where a.id = :id")
-    AttachmentItem getItem(UUID id);
+    Optional<AttachmentItem> findItem(UUID id);
 
     /** Newest first. The vehicle has to be there: an early release deleted it and left its files. */
     @Query(

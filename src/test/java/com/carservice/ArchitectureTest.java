@@ -93,6 +93,8 @@ class ArchitectureTest {
             .definedBy("com.carservice.storage..")
             .layer("audit")
             .definedBy("com.carservice.audit..")
+            .layer("requestkey")
+            .definedBy("com.carservice.requestkey..")
             .layer("tenancy")
             .definedBy("com.carservice.tenancy..")
             .layer("common")
@@ -164,6 +166,18 @@ class ArchitectureTest {
                     "customer",
                     "user",
                     "shop")
+            .whereLayer("requestkey")
+            .mayOnlyBeAccessedByLayers(
+                    "auth",
+                    "document",
+                    "erasure",
+                    "attachment",
+                    "servicerecord",
+                    "jobtemplate",
+                    "vehicle",
+                    "customer",
+                    "user",
+                    "shop")
             .whereLayer("tenancy")
             .mayOnlyBeAccessedByLayers(
                     "auth",
@@ -177,7 +191,8 @@ class ArchitectureTest {
                     "user",
                     "shop",
                     "mail",
-                    "audit");
+                    "audit",
+                    "requestkey");
 
     /** A platform admin never sees shop data, so nothing of the platform area can even reach it (ADR 0009). */
     @ArchTest

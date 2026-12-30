@@ -14,6 +14,7 @@ import com.carservice.audit.AuditLog;
 import com.carservice.audit.AuditSubject;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
+import com.carservice.requestkey.WithoutKeys;
 import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
 import java.time.Clock;
@@ -40,7 +41,8 @@ class CustomerServiceTest {
 
     private final CustomerRepository customers = mock();
     private final AuditLog auditLog = mock();
-    private final CustomerService service = new CustomerService(customers, auditLog, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final CustomerService service =
+            new CustomerService(customers, WithoutKeys.requestKeys(), auditLog, Clock.fixed(NOW, ZoneOffset.UTC));
     private final Customer ana = new Customer(details("Ana Pop", true, false), FIRST_VISIT);
 
     @BeforeEach
@@ -52,6 +54,7 @@ class CustomerServiceTest {
         when(customers.saveAndFlush(any())).thenAnswer(call -> {
             Customer saved = call.getArgument(0);
             identify(saved, saved.getId() == null ? UUID.randomUUID() : saved.getId());
+            when(customers.findById(saved.getId())).thenReturn(Optional.of(saved));
             return saved;
         });
     }
@@ -77,7 +80,7 @@ class CustomerServiceTest {
     void takesAConsentThatIsNotMentionedAsNo() {
         var onlyAName = new CreateCustomerRequest("Dan Rus", null, null, null, null, null, null, null, null);
 
-        CustomerResponse created = service.create(ME, onlyAName);
+        CustomerResponse created = service.create(ME, null, onlyAName);
 
         assertThat(created.smsConsentAt()).isNull();
         assertThat(created.emailConsentAt()).isNull();

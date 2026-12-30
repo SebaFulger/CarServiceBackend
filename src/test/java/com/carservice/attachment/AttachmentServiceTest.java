@@ -17,6 +17,7 @@ import com.carservice.audit.AuditLog;
 import com.carservice.audit.AuditSubject;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
+import com.carservice.requestkey.WithoutKeys;
 import com.carservice.servicerecord.ServiceRecord;
 import com.carservice.servicerecord.ServiceRecordDeleted;
 import com.carservice.servicerecord.ServiceRecordRepository;
@@ -71,6 +72,7 @@ class AttachmentServiceTest {
             shops,
             files,
             new AttachmentProperties(DataSize.ofBytes(LIMIT)),
+            WithoutKeys.requestKeys(),
             auditLog,
             Clock.fixed(NOW, ZoneOffset.UTC));
 
@@ -81,13 +83,13 @@ class AttachmentServiceTest {
         when(vehicles.findAndLock(CAR)).thenReturn(Optional.of(mock(Vehicle.class)));
         storeWork(WORK, CAR);
         storeWork(WORK_ON_ANOTHER_CAR, UUID.randomUUID());
-        when(attachments.getItem(FILE)).thenReturn(item());
+        when(attachments.findItem(FILE)).thenReturn(Optional.of(item()));
         when(files.addressOf(SHOP + "/" + FILE)).thenReturn(Optional.of("https://files.example/x"));
     }
 
     @Test
     void savesTheRowAndKeepsTheFileUnderTheLocksOfWhoeverCouldDeleteThem() {
-        AttachmentResponse added = service.add(MECHANIC, details(WORK, 10), STORED);
+        AttachmentResponse added = service.add(MECHANIC, null, details(WORK, 10), STORED);
 
         assertThat(added.url()).isEqualTo("https://files.example/x");
         var order = inOrder(shops, vehicles, records, attachments, files);
@@ -106,7 +108,7 @@ class AttachmentServiceTest {
     void logsNothingAboutAFileThatIsBeingDeleted() {
         doThrow(new ApiException(ErrorCode.UPLOADS_UNAVAILABLE)).when(files).keep(STORED);
 
-        assertRefused(ErrorCode.UPLOADS_UNAVAILABLE, () -> service.add(OWNER, details(null, 10), STORED));
+        assertRefused(ErrorCode.UPLOADS_UNAVAILABLE, () -> service.add(OWNER, null, details(null, 10), STORED));
 
         verifyNoInteractions(auditLog);
     }
@@ -117,11 +119,12 @@ class AttachmentServiceTest {
         UUID unknown = UUID.randomUUID();
         for (UUID work : new UUID[] {unknown, WORK_ON_ANOTHER_CAR}) {
             assertRefused(ErrorCode.SERVICE_RECORD_NOT_FOUND, () -> service.requirePlaceFor(wanted(CAR, work), 10));
-            assertRefused(ErrorCode.SERVICE_RECORD_NOT_FOUND, () -> service.add(OWNER, details(work, 10), STORED));
+            assertRefused(
+                    ErrorCode.SERVICE_RECORD_NOT_FOUND, () -> service.add(OWNER, null, details(work, 10), STORED));
         }
         assertRefused(ErrorCode.VEHICLE_NOT_FOUND, () -> service.requirePlaceFor(wanted(unknown, null), 10));
         when(vehicles.findAndLock(CAR)).thenReturn(Optional.empty());
-        assertRefused(ErrorCode.VEHICLE_NOT_FOUND, () -> service.add(OWNER, details(null, 10), STORED));
+        assertRefused(ErrorCode.VEHICLE_NOT_FOUND, () -> service.add(OWNER, null, details(null, 10), STORED));
 
         verify(attachments, never()).saveAndFlush(any());
         service.requirePlaceFor(wanted(CAR, WORK), 10);
@@ -133,9 +136,9 @@ class AttachmentServiceTest {
         when(attachments.sumSizeBytes()).thenReturn(LIMIT - 10L);
 
         service.requirePlaceFor(wanted(CAR, null), 10);
-        service.add(OWNER, details(null, 10), STORED);
+        service.add(OWNER, null, details(null, 10), STORED);
         assertRefused(ErrorCode.STORAGE_FULL, () -> service.requirePlaceFor(wanted(CAR, null), 11));
-        assertRefused(ErrorCode.STORAGE_FULL, () -> service.add(OWNER, details(null, 11), STORED));
+        assertRefused(ErrorCode.STORAGE_FULL, () -> service.add(OWNER, null, details(null, 11), STORED));
     }
 
     @Test

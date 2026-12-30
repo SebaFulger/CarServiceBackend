@@ -8,6 +8,8 @@ import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
 import com.carservice.common.paging.PageResponse;
 import com.carservice.common.time.Days;
+import com.carservice.requestkey.KeyedOperation;
+import com.carservice.requestkey.RequestKeys;
 import com.carservice.shop.ShopCurrencyChanging;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.Role;
@@ -47,6 +49,7 @@ class ServiceRecordService {
     private final VehicleRepository vehicles;
     private final UserRepository users;
     private final ShopRepository shops;
+    private final RequestKeys requestKeys;
     private final AuditLog auditLog;
     private final ApplicationEventPublisher events;
     private final Clock clock;
@@ -59,6 +62,7 @@ class ServiceRecordService {
             VehicleRepository vehicles,
             UserRepository users,
             ShopRepository shops,
+            RequestKeys requestKeys,
             AuditLog auditLog,
             ApplicationEventPublisher events,
             Clock clock) {
@@ -69,6 +73,7 @@ class ServiceRecordService {
         this.vehicles = vehicles;
         this.users = users;
         this.shops = shops;
+        this.requestKeys = requestKeys;
         this.auditLog = auditLog;
         this.events = events;
         this.clock = clock;
@@ -88,7 +93,12 @@ class ServiceRecordService {
     }
 
     @Transactional
-    ServiceRecordResponse create(SignedInUser me, CreateServiceRecordRequest request) {
+    ServiceRecordResponse create(SignedInUser me, @Nullable UUID requestKey, CreateServiceRecordRequest request) {
+        return getLocked(
+                requestKeys.once(me, requestKey, KeyedOperation.CREATE_SERVICE_RECORD, () -> add(me, request)));
+    }
+
+    private UUID add(SignedInUser me, CreateServiceRecordRequest request) {
         // The first amount fixes the currency, so the currency must not change while it is being saved.
         shops.findAndLockShared(me.shopId()).orElseThrow();
         WorkDetails details = request.details();
@@ -105,18 +115,23 @@ class ServiceRecordService {
                 records.saveAndFlush(new ServiceRecord(vehicle.getId(), vehicle.getCustomerId(), details));
         addLines(record.getId(), details.lines());
         logSave(me, AuditAction.CREATED, record.getId(), null, details, overrideReason);
-        return get(record.getId());
+        return record.getId();
+    }
+
+    @Transactional
+    ServiceRecordResponse update(
+            SignedInUser me, UUID id, @Nullable UUID requestKey, UpdateServiceRecordRequest request) {
+        requestKeys.once(me, requestKey, KeyedOperation.UPDATE_SERVICE_RECORD, id, () -> change(me, id, request));
+        return getLocked(id);
     }
 
     /** Locks the vehicle before it reads the record, as whoever deletes the vehicle or gives it away does. */
-    @Transactional
-    ServiceRecordResponse update(SignedInUser me, UUID id, UpdateServiceRecordRequest request) {
+    private void change(SignedInUser me, UUID id, UpdateServiceRecordRequest request) {
         WorkDetails after = request.details();
         requirePossibleDay(me, after.serviceDate());
         requirePossibleTotal(after);
         requireOwnerToOverride(me, request.mileageOverrideReason());
-        Vehicle vehicle =
-                records.findVehicleId(id).flatMap(vehicles::findAndLock).orElseThrow(ServiceRecordService::notFound);
+        Vehicle vehicle = lockVehicleOf(id);
         ServiceRecord record = records.findById(id).orElseThrow(ServiceRecordService::notFound);
         record.requireVersion(request.version());
         WorkDetails before = record.details(linesOf(id));
@@ -141,7 +156,19 @@ class ServiceRecordService {
             }
             logSave(me, AuditAction.UPDATED, id, before, after, overrideReason);
         }
+    }
+
+    /**
+     * Within a transaction that writes. Whoever changes a job holds the lock on its vehicle, so total and lines belong
+     * together here too, also in the answer to a repeated request, which has locked nothing yet.
+     */
+    private ServiceRecordResponse getLocked(UUID id) {
+        lockVehicleOf(id);
         return get(id);
+    }
+
+    private Vehicle lockVehicleOf(UUID id) {
+        return records.findVehicleId(id).flatMap(vehicles::findAndLock).orElseThrow(ServiceRecordService::notFound);
     }
 
     /**
@@ -150,7 +177,7 @@ class ServiceRecordService {
      */
     @Transactional
     void delete(SignedInUser me, UUID id) {
-        records.findVehicleId(id).flatMap(vehicles::findAndLock).orElseThrow(ServiceRecordService::notFound);
+        lockVehicleOf(id);
         ServiceRecord record = records.findAndLock(id).orElseThrow(ServiceRecordService::notFound);
         events.publishEvent(new ServiceRecordDeleted(me.shopId(), id));
         auditLog.recordChange(

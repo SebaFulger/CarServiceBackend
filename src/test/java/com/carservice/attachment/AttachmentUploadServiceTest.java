@@ -1,5 +1,6 @@
 package com.carservice.attachment;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -22,6 +23,7 @@ import com.carservice.support.TestFiles;
 import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -43,7 +45,7 @@ class AttachmentUploadServiceTest {
         SentFile photo = SentFiles.of("image/jpeg", TestFiles.jpeg());
         when(files.store(ME.shopId(), photo, FileType.JPEG)).thenReturn(STORED);
 
-        service.upload(ME, WANTED, photo);
+        service.upload(ME, null, WANTED, photo);
 
         var order = inOrder(files, attachments);
         order.verify(files).requireOpen();
@@ -52,6 +54,7 @@ class AttachmentUploadServiceTest {
         order.verify(attachments)
                 .add(
                         ME,
+                        null,
                         new AttachmentDetails(CAR, null, AttachmentKind.AFTER, "gata.pdf", "image/jpeg", photo.size()),
                         STORED);
     }
@@ -65,7 +68,21 @@ class AttachmentUploadServiceTest {
         assertRefused(ErrorCode.VEHICLE_NOT_FOUND, SentFiles.of("image/jpeg", TestFiles.jpeg()));
 
         verify(files, never()).store(any(), any(), any());
-        verify(attachments, never()).add(any(), any(), any());
+        verify(attachments, never()).add(any(), any(), any(), any());
+    }
+
+    /** Nor does anyone ask whether its place is still there, or whether there is room for it. */
+    @Test
+    void storesNothingAgainForAKeyThatHasStoredAFile() {
+        UUID key = UUID.randomUUID();
+        AttachmentResponse stored = mock();
+        when(attachments.findStored(key)).thenReturn(Optional.of(stored));
+
+        assertThat(service.upload(ME, key, WANTED, SentFiles.of("image/jpeg", TestFiles.jpeg())))
+                .isSameAs(stored);
+
+        verify(files, never()).store(any(), any(), any());
+        verify(attachments, never()).requirePlaceFor(any(), anyInt());
     }
 
     @Test
@@ -79,7 +96,7 @@ class AttachmentUploadServiceTest {
 
     private void assertRefused(ErrorCode code, SentFile file) {
         assertThatExceptionOfType(ApiException.class)
-                .isThrownBy(() -> service.upload(ME, WANTED, file))
+                .isThrownBy(() -> service.upload(ME, null, WANTED, file))
                 .extracting(ApiException::code)
                 .isEqualTo(code);
     }

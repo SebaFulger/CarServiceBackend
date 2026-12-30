@@ -125,9 +125,9 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.jwt.access-token-lifetime` | `15m` | How long an access token is valid |
 | `app.session.idle-timeout` | `14d` | Ends a session that is not used |
 | `app.session.max-age` | `90d` | Ends every session |
-| `app.session.refresh-retry-window` | `30s` | How long a refresh can be repeated after a lost response |
+| `app.session.refresh-retry-window` | `30s` | How long a browser can repeat a refresh after a lost response. A phone can until the new token is used |
 | `app.session.secure-cookies` | `true` | Cookies only over HTTPS. Off in `local` |
-| `app.session.cleanup-cron` | `0 30 3 * * *` | When ended sessions are deleted |
+| `app.session.cleanup-cron` | `0 30 3 * * *` | When ended sessions are deleted, and keys of requests that are older than 30 days |
 | `app.login-throttle.max-attempts` | `5` | Wrong passwords before an email is locked |
 | `app.login-throttle.lock-duration` | `15m` | How long the lock lasts |
 | `app.breached-passwords.enabled` | `true` | Refuses passwords from known leaks. Sends five characters of a hash to `app.breached-passwords.url` |
@@ -140,6 +140,7 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.email-changes.per-day` | `10` | Requests for another email address, per person |
 | `app.request.max-body-size` | `64KB` | Larger requests are refused |
 | `app.request.max-file-size` | `10MB` | The same for files, under `/uploads/`. nginx has both limits too |
+| `app.clients.minimum` | `1.0.0` | The oldest version of the phone apps that is let in. An older one gets 426 `CLIENT_TOO_OLD`. As a variable: `APP_CLIENTS_MINIMUM` |
 | `app.attachments.per-shop` | `5GB` | All files of a shop together, without deleted ones |
 | `app.logo.max-size`, `app.logo.max-pixels` | `1MB`, `2000` | The logo that a shop sends, and each side of it. Stored is a PNG of at most 625 by 250 pixels that is drawn from it |
 | `app.logo.open-timeout` | `3s` | A logo that cannot be opened in this time is refused |
@@ -180,6 +181,16 @@ behind the proxy would share one limit.
 
 **Never set it without such a proxy.** The header is believed from any private address, and connections through Docker
 have one. Anyone could then send a new address with each request, and no limit would stop them.
+
+## Phone apps
+
+The pages of the apps have an origin of their own, `capacitor://localhost` or `https://localhost`. `AppOriginFilter` lets
+them read answers, never with a cookie, and runs before everything that can refuse a request: without its headers an app
+sees "no connection" instead of a 413. Then `ClientVersionFilter` refuses an app that is too old (ADR 0020), and only then
+the body and the session are looked at.
+
+A request that a phone may send twice has an `Idempotency-Key`. `RequestKeys` writes it down first, in the transaction of
+the work. A second request with it waits there, and is answered with the thing as it is now (ADR 0017).
 
 ## Emails
 

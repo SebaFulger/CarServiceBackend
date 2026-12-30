@@ -24,6 +24,7 @@ import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
 import com.carservice.customer.Customer;
 import com.carservice.customer.CustomerRepository;
+import com.carservice.requestkey.WithoutKeys;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.Role;
@@ -84,15 +85,18 @@ class VehicleServiceTest {
 
     @Test
     void acceptsAYearUpToTheNextOne() {
-        assertThat(serviceAt(BEFORE_MIDNIGHT).create(ME, ofYear(2027)).year()).isEqualTo(2027);
-        assertThat(serviceAt(BEFORE_MIDNIGHT).create(ME, ofYear(null)).year()).isNull();
+        assertThat(serviceAt(BEFORE_MIDNIGHT).create(ME, null, ofYear(2027)).year())
+                .isEqualTo(2027);
+        assertThat(serviceAt(BEFORE_MIDNIGHT).create(ME, null, ofYear(null)).year())
+                .isNull();
     }
 
     @Test
     void judgesTheYearByTheCalendarOfTheShop() {
-        assertYearRefused(() -> serviceAt(BEFORE_MIDNIGHT).create(ME, ofYear(2028)));
+        assertYearRefused(() -> serviceAt(BEFORE_MIDNIGHT).create(ME, null, ofYear(2028)));
 
-        assertThat(serviceAt(AFTER_MIDNIGHT).create(ME, ofYear(2028)).year()).isEqualTo(2028);
+        assertThat(serviceAt(AFTER_MIDNIGHT).create(ME, null, ofYear(2028)).year())
+                .isEqualTo(2028);
     }
 
     @Test
@@ -112,10 +116,10 @@ class VehicleServiceTest {
         UUID other = UUID.randomUUID();
 
         assertRefused(
-                ErrorCode.CUSTOMER_NOT_FOUND, () -> serviceAt(BEFORE_MIDNIGHT).create(ME, ownedBy(other)));
+                ErrorCode.CUSTOMER_NOT_FOUND, () -> serviceAt(BEFORE_MIDNIGHT).create(ME, null, ownedBy(other)));
         verify(vehicles, never()).saveAndFlush(any());
 
-        serviceAt(BEFORE_MIDNIGHT).create(ME, ownedBy(CUSTOMER));
+        serviceAt(BEFORE_MIDNIGHT).create(ME, null, ownedBy(CUSTOMER));
         verify(vehicles).saveAndFlush(argThat(saved -> CUSTOMER.equals(saved.getCustomerId())));
     }
 
@@ -290,7 +294,14 @@ class VehicleServiceTest {
 
     private VehicleService serviceAt(Instant now) {
         return new VehicleService(
-                vehicles, queries, customers, shops, auditLog, events, Clock.fixed(now, ZoneOffset.UTC));
+                vehicles,
+                queries,
+                customers,
+                shops,
+                WithoutKeys.requestKeys(),
+                auditLog,
+                events,
+                Clock.fixed(now, ZoneOffset.UTC));
     }
 
     private static CreateVehicleRequest ofYear(Integer year) {

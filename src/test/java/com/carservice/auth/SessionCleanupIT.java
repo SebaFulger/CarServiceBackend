@@ -143,6 +143,38 @@ class SessionCleanupIT {
                 .isEqualTo(1);
     }
 
+    /** For as long as a phone may still repeat them. */
+    @Test
+    void forgetsTheKeysOfRequestsAfterThirtyDaysInEveryShop() {
+        Session one = shops.registerOwner();
+        Session other = shops.registerOwner();
+        createCustomerWithAKey(one);
+        createCustomerWithAKey(other);
+        clock.advance(Duration.ofDays(29));
+        createCustomerWithAKey(shops.signIn(one.email(), one.password()));
+
+        cleanup.deleteEnded();
+        assertThat(keysOf(one.shopId())).isEqualTo(2);
+
+        clock.advance(Duration.ofDays(1).plusMinutes(1));
+        cleanup.deleteEnded();
+        assertThat(keysOf(one.shopId())).isEqualTo(1);
+        assertThat(keysOf(other.shopId())).isZero();
+    }
+
+    private void createCustomerWithAKey(Session owner) {
+        api.post("/customers")
+                .as(owner)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .json(Bodies.newCustomer())
+                .send()
+                .expect(201);
+    }
+
+    private long keysOf(UUID shop) {
+        return count("SELECT count(*) FROM request_keys WHERE shop_id = ?", shop);
+    }
+
     private long linksOf(UUID shop) {
         return count("SELECT count(*) FROM account_links WHERE shop_id = ?", shop);
     }

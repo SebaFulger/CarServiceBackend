@@ -8,6 +8,8 @@ import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
 import com.carservice.common.paging.PageResponse;
 import com.carservice.customer.CustomerRepository;
+import com.carservice.requestkey.KeyedOperation;
+import com.carservice.requestkey.RequestKeys;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
@@ -27,6 +29,7 @@ class VehicleService {
     private final VehicleQueries queries;
     private final CustomerRepository customers;
     private final ShopRepository shops;
+    private final RequestKeys requestKeys;
     private final AuditLog auditLog;
     private final ApplicationEventPublisher events;
     private final Clock clock;
@@ -36,6 +39,7 @@ class VehicleService {
             VehicleQueries queries,
             CustomerRepository customers,
             ShopRepository shops,
+            RequestKeys requestKeys,
             AuditLog auditLog,
             ApplicationEventPublisher events,
             Clock clock) {
@@ -43,6 +47,7 @@ class VehicleService {
         this.queries = queries;
         this.customers = customers;
         this.shops = shops;
+        this.requestKeys = requestKeys;
         this.auditLog = auditLog;
         this.events = events;
         this.clock = clock;
@@ -68,12 +73,16 @@ class VehicleService {
     }
 
     @Transactional
-    VehicleResponse create(SignedInUser me, CreateVehicleRequest request) {
+    VehicleResponse create(SignedInUser me, @Nullable UUID requestKey, CreateVehicleRequest request) {
+        return get(requestKeys.once(me, requestKey, KeyedOperation.CREATE_VEHICLE, () -> add(me, request)));
+    }
+
+    private UUID add(SignedInUser me, CreateVehicleRequest request) {
         requirePossibleYear(me, request.year());
         requireCustomer(request.customerId());
         Vehicle vehicle = vehicles.saveAndFlush(new Vehicle(request.details()));
         logChange(me, AuditAction.CREATED, vehicle.getId(), null, vehicle.details());
-        return get(vehicle.getId());
+        return vehicle.getId();
     }
 
     @Transactional

@@ -4,6 +4,7 @@ import com.carservice.common.openapi.Refuses;
 import com.carservice.common.paging.PageResponse;
 import com.carservice.common.paging.Paging;
 import com.carservice.common.paging.SortDirection;
+import com.carservice.requestkey.RequestKeys;
 import com.carservice.tenancy.SignedInUser;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.validation.Valid;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -52,8 +54,10 @@ class VehicleController {
     @ResponseStatus(HttpStatus.CREATED)
     @Refuses({404, 409})
     VehicleResponse createVehicle(
-            @AuthenticationPrincipal SignedInUser me, @Valid @RequestBody CreateVehicleRequest request) {
-        return vehicles.create(me, request);
+            @AuthenticationPrincipal SignedInUser me,
+            @RequestHeader(name = RequestKeys.HEADER, required = false) UUID idempotencyKey,
+            @Valid @RequestBody CreateVehicleRequest request) {
+        return vehicles.create(me, idempotencyKey, request);
     }
 
     /** A POST only because of the VIN, which must not be in an address. */

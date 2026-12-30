@@ -2,6 +2,7 @@ package com.carservice.auth;
 
 import com.carservice.common.security.LoginThrottle;
 import com.carservice.document.ShareLinkService;
+import com.carservice.requestkey.RequestKeys;
 import com.carservice.tenancy.TenantScope;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,13 +19,19 @@ class SessionCleanup {
     private final LoginThrottle throttle;
     private final Registrations registrations;
     private final ShareLinkService shareLinks;
+    private final RequestKeys requestKeys;
 
     SessionCleanup(
-            SessionService sessions, LoginThrottle throttle, Registrations registrations, ShareLinkService shareLinks) {
+            SessionService sessions,
+            LoginThrottle throttle,
+            Registrations registrations,
+            ShareLinkService shareLinks,
+            RequestKeys requestKeys) {
         this.sessions = sessions;
         this.throttle = throttle;
         this.registrations = registrations;
         this.shareLinks = shareLinks;
+        this.requestKeys = requestKeys;
     }
 
     @Scheduled(cron = "${app.session.cleanup-cron}")
@@ -33,11 +40,14 @@ class SessionCleanup {
         int endedLocks = throttle.deleteExpired();
         int unconfirmed = registrations.deleteExpired();
         int expiredShares = TenantScope.inSystem(shareLinks::deleteExpired);
+        int oldKeys = TenantScope.inSystem(requestKeys::deleteOld);
         log.info(
-                "Deleted {} ended sessions, {} expired sign-in counters, {} unconfirmed registrations and {} expired share links",
+                "Deleted {} ended sessions, {} expired sign-in counters, {} unconfirmed registrations, {} expired share"
+                        + " links and {} old keys of requests",
                 endedSessions,
                 endedLocks,
                 unconfirmed,
-                expiredShares);
+                expiredShares,
+                oldKeys);
     }
 }

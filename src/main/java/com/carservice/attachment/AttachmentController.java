@@ -4,6 +4,7 @@ import com.carservice.common.openapi.Refuses;
 import com.carservice.common.paging.PageResponse;
 import com.carservice.common.paging.Paging;
 import com.carservice.common.web.SentFile;
+import com.carservice.requestkey.RequestKeys;
 import com.carservice.tenancy.SignedInUser;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.validation.constraints.Max;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -49,8 +51,10 @@ class AttachmentController {
             @RequestParam(required = false) UUID serviceRecordId,
             @RequestParam(defaultValue = "OTHER") AttachmentKind kind,
             @RequestParam @Size(min = 1, max = 200) String fileName,
+            @RequestHeader(name = RequestKeys.HEADER, required = false) UUID idempotencyKey,
             @RequestAttribute SentFile sentFile) {
-        return uploads.upload(me, new NewAttachment(vehicleId, serviceRecordId, kind, fileName), sentFile);
+        return uploads.upload(
+                me, idempotencyKey, new NewAttachment(vehicleId, serviceRecordId, kind, fileName), sentFile);
     }
 
     @RolesAllowed({"OWNER", "MECHANIC", "READ_ONLY"})

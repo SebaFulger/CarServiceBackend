@@ -34,3 +34,6 @@ SELECT 'admin', id, now(), now() FROM platform_admins;
 UPDATE shops SET logo_key = id || '/logo';
 UPDATE shops SET status = 'SUSPENDED', closed_at = now() WHERE name <> (SELECT min(name) FROM shops);
 UPDATE vehicles SET deleted_at = now() WHERE license_plate = 'CJ12STF';
+
+INSERT INTO request_keys (id, shop_id, key, operation, result, created_at)
+SELECT gen_random_uuid(), shop_id, id, 'CREATE_CUSTOMER', id, now() FROM customers;

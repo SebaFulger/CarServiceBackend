@@ -21,6 +21,7 @@ import com.carservice.common.error.ApiFieldError;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
 import com.carservice.jobtemplate.WorkLineKind;
+import com.carservice.requestkey.WithoutKeys;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopCurrencyChanging;
 import com.carservice.shop.ShopRepository;
@@ -90,6 +91,7 @@ class ServiceRecordServiceTest {
             vehicles,
             users,
             shops,
+            WithoutKeys.requestKeys(),
             auditLog,
             events,
             Clock.fixed(NOW, ZoneOffset.UTC));
@@ -121,15 +123,16 @@ class ServiceRecordServiceTest {
 
     @Test
     void acceptsWorkDoneTodayInTheShop() {
-        assertThat(service.create(MECHANIC, work(MECHANIC.userId(), TODAY))).isNotNull();
+        assertThat(service.create(MECHANIC, null, work(MECHANIC.userId(), TODAY)))
+                .isNotNull();
         assertInvalid(
                 "serviceDate",
                 FieldErrorCode.IN_FUTURE,
-                () -> service.create(MECHANIC, work(MECHANIC.userId(), TODAY.plusDays(1))));
+                () -> service.create(MECHANIC, null, work(MECHANIC.userId(), TODAY.plusDays(1))));
         assertInvalid(
                 "serviceDate",
                 FieldErrorCode.IN_FUTURE,
-                () -> service.update(OWNER, RECORD, correction(FORMER_COLLEAGUE, TODAY.plusDays(1), 2)));
+                () -> service.update(OWNER, RECORD, null, correction(FORMER_COLLEAGUE, TODAY.plusDays(1), 2)));
     }
 
     @Test
@@ -137,25 +140,27 @@ class ServiceRecordServiceTest {
         LocalDate first = LocalDate.parse("1950-01-01");
         LocalDate dayBefore = LocalDate.parse("1949-12-31");
 
-        assertThat(service.create(OWNER, work(COLLEAGUE, first))).isNotNull();
-        assertInvalid(
-                "serviceDate", FieldErrorCode.OUT_OF_RANGE, () -> service.create(OWNER, work(COLLEAGUE, dayBefore)));
+        assertThat(service.create(OWNER, null, work(COLLEAGUE, first))).isNotNull();
         assertInvalid(
                 "serviceDate",
                 FieldErrorCode.OUT_OF_RANGE,
-                () -> service.update(OWNER, RECORD, correction(FORMER_COLLEAGUE, dayBefore, 2)));
+                () -> service.create(OWNER, null, work(COLLEAGUE, dayBefore)));
+        assertInvalid(
+                "serviceDate",
+                FieldErrorCode.OUT_OF_RANGE,
+                () -> service.update(OWNER, RECORD, null, correction(FORMER_COLLEAGUE, dayBefore, 2)));
     }
 
     @Test
     void letsAnOwnerNameAnyoneInTheShop() {
-        assertThat(service.create(OWNER, work(COLLEAGUE, TODAY))).isNotNull();
-        assertRefused(ErrorCode.USER_NOT_FOUND, () -> service.create(OWNER, work(FORMER_COLLEAGUE, TODAY)));
+        assertThat(service.create(OWNER, null, work(COLLEAGUE, TODAY))).isNotNull();
+        assertRefused(ErrorCode.USER_NOT_FOUND, () -> service.create(OWNER, null, work(FORMER_COLLEAGUE, TODAY)));
     }
 
     @Test
     void letsAMechanicNameOnlyThemselves() {
-        assertRefused(ErrorCode.FORBIDDEN, () -> service.create(MECHANIC, work(COLLEAGUE, TODAY)));
-        assertRefused(ErrorCode.FORBIDDEN, () -> service.create(MECHANIC, work(UUID.randomUUID(), TODAY)));
+        assertRefused(ErrorCode.FORBIDDEN, () -> service.create(MECHANIC, null, work(COLLEAGUE, TODAY)));
+        assertRefused(ErrorCode.FORBIDDEN, () -> service.create(MECHANIC, null, work(UUID.randomUUID(), TODAY)));
         verify(records, never()).saveAndFlush(any());
     }
 
@@ -164,12 +169,12 @@ class ServiceRecordServiceTest {
         when(shops.findAndLockShared(SHOP)).thenReturn(Optional.of(new Shop(SHOP, "Atelier Nord", Language.RO)));
         when(vehicles.findAndLock(VEHICLE)).thenReturn(Optional.empty());
 
-        assertRefused(ErrorCode.VEHICLE_NOT_FOUND, () -> service.create(OWNER, work(COLLEAGUE, TODAY)));
+        assertRefused(ErrorCode.VEHICLE_NOT_FOUND, () -> service.create(OWNER, null, work(COLLEAGUE, TODAY)));
     }
 
     @Test
     void remembersWhoOwnsTheVehicleNow() {
-        service.create(OWNER, work(COLLEAGUE, TODAY));
+        service.create(OWNER, null, work(COLLEAGUE, TODAY));
 
         var saved = ArgumentCaptor.forClass(ServiceRecord.class);
         verify(records).saveAndFlush(saved.capture());
@@ -180,10 +185,10 @@ class ServiceRecordServiceTest {
     void savesNothingWithAMileageThatDoesNotFit() {
         when(mileageRule.apply(any(), any(), any(), any())).thenThrow(ApiException.mileageConflict());
 
-        assertRefused(ErrorCode.MILEAGE_CONFLICT, () -> service.create(OWNER, work(COLLEAGUE, TODAY)));
+        assertRefused(ErrorCode.MILEAGE_CONFLICT, () -> service.create(OWNER, null, work(COLLEAGUE, TODAY)));
         assertRefused(
                 ErrorCode.MILEAGE_CONFLICT,
-                () -> service.update(OWNER, RECORD, correction(COLLEAGUE, TODAY.minusDays(1), 2)));
+                () -> service.update(OWNER, RECORD, null, correction(COLLEAGUE, TODAY.minusDays(1), 2)));
 
         verify(records, never()).saveAndFlush(any());
         verifyNoInteractions(auditLog);
@@ -192,10 +197,10 @@ class ServiceRecordServiceTest {
     /** What an owner has once insisted on can be edited by a mechanic, as long as mileage and day stay. */
     @Test
     void asksAboutTheMileageOnlyWhenItOrTheDayChanges() {
-        service.update(OWNER, RECORD, correction(COLLEAGUE, TODAY, 2));
+        service.update(OWNER, RECORD, null, correction(COLLEAGUE, TODAY, 2));
         verifyNoInteractions(mileageRule);
 
-        service.update(OWNER, RECORD, correction(COLLEAGUE, TODAY.minusDays(1), 2));
+        service.update(OWNER, RECORD, null, correction(COLLEAGUE, TODAY.minusDays(1), 2));
         verify(mileageRule).apply(eq(vehicle), eq(RECORD), any(), isNull());
     }
 
@@ -203,7 +208,7 @@ class ServiceRecordServiceTest {
     void logsTheReasonOfAnOverrideInsteadOfTheOrdinaryEntry() {
         when(mileageRule.apply(any(), any(), any(), eq(REASON))).thenReturn(REASON);
 
-        service.create(OWNER, workWithReason(OWNER.userId()));
+        service.create(OWNER, null, workWithReason(OWNER.userId()));
 
         verify(auditLog)
                 .recordMileageOverride(
@@ -219,7 +224,7 @@ class ServiceRecordServiceTest {
 
     @Test
     void logsNoReasonThatWasNotNeeded() {
-        service.create(OWNER, workWithReason(OWNER.userId()));
+        service.create(OWNER, null, workWithReason(OWNER.userId()));
 
         verify(auditLog)
                 .recordChange(
@@ -233,12 +238,13 @@ class ServiceRecordServiceTest {
 
     @Test
     void takesAReasonOnlyFromAnOwner() {
-        assertRefused(ErrorCode.FORBIDDEN, () -> service.create(MECHANIC, workWithReason(MECHANIC.userId())));
+        assertRefused(ErrorCode.FORBIDDEN, () -> service.create(MECHANIC, null, workWithReason(MECHANIC.userId())));
         assertRefused(
                 ErrorCode.FORBIDDEN,
                 () -> service.update(
                         MECHANIC,
                         RECORD,
+                        null,
                         new UpdateServiceRecordRequest(
                                 FORMER_COLLEAGUE, TODAY, 5, "x", ServiceRecordStatus.DONE, null, null, REASON, 2)));
         verifyNoInteractions(mileageRule);
@@ -246,7 +252,7 @@ class ServiceRecordServiceTest {
 
     @Test
     void locksTheVehicleBeforeItReadsTheRecord() {
-        service.update(OWNER, RECORD, correction(COLLEAGUE, TODAY, 2));
+        service.update(OWNER, RECORD, null, correction(COLLEAGUE, TODAY, 2));
 
         var order = inOrder(vehicles, records);
         order.verify(vehicles).findAndLock(VEHICLE);
@@ -255,23 +261,26 @@ class ServiceRecordServiceTest {
 
     @Test
     void letsAMechanicCorrectAnyRecordButNotWhoDidTheWork() {
-        assertThat(service.update(MECHANIC, RECORD, correction(FORMER_COLLEAGUE, TODAY, 2)))
+        assertThat(service.update(MECHANIC, RECORD, null, correction(FORMER_COLLEAGUE, TODAY, 2)))
                 .isNotNull();
         assertRefused(
-                ErrorCode.FORBIDDEN, () -> service.update(MECHANIC, RECORD, correction(MECHANIC.userId(), TODAY, 2)));
+                ErrorCode.FORBIDDEN,
+                () -> service.update(MECHANIC, RECORD, null, correction(MECHANIC.userId(), TODAY, 2)));
     }
 
     @Test
     void refusesToPutAFormerColleagueOnARecord() {
-        service.update(OWNER, RECORD, correction(COLLEAGUE, TODAY, 2));
+        service.update(OWNER, RECORD, null, correction(COLLEAGUE, TODAY, 2));
 
         assertRefused(
-                ErrorCode.USER_NOT_FOUND, () -> service.update(OWNER, RECORD, correction(FORMER_COLLEAGUE, TODAY, 2)));
+                ErrorCode.USER_NOT_FOUND,
+                () -> service.update(OWNER, RECORD, null, correction(FORMER_COLLEAGUE, TODAY, 2)));
     }
 
     @Test
     void reportsAnOldVersionBeforeWhoDidTheWork() {
-        assertRefused(ErrorCode.STALE_VERSION, () -> service.update(MECHANIC, RECORD, correction(COLLEAGUE, TODAY, 1)));
+        assertRefused(
+                ErrorCode.STALE_VERSION, () -> service.update(MECHANIC, RECORD, null, correction(COLLEAGUE, TODAY, 1)));
     }
 
     @Test
@@ -281,7 +290,7 @@ class ServiceRecordServiceTest {
         assertRefused(ErrorCode.SERVICE_RECORD_NOT_FOUND, () -> service.get(other));
         assertRefused(
                 ErrorCode.SERVICE_RECORD_NOT_FOUND,
-                () -> service.update(OWNER, other, correction(COLLEAGUE, TODAY, 2)));
+                () -> service.update(OWNER, other, null, correction(COLLEAGUE, TODAY, 2)));
         assertRefused(ErrorCode.SERVICE_RECORD_NOT_FOUND, () -> service.delete(OWNER, other));
     }
 
@@ -371,39 +380,42 @@ class ServiceRecordServiceTest {
         var almost = new WorkLineRequest(WorkLineKind.PART, "x", new BigDecimal("1"), new BigDecimal("9999999999.99"));
         var oneBan = new WorkLineRequest(WorkLineKind.PART, "x", new BigDecimal("1"), new BigDecimal("0.01"));
 
-        assertThat(service.create(OWNER, work(COLLEAGUE, ServiceRecordStatus.DONE, almost)))
+        assertThat(service.create(OWNER, null, work(COLLEAGUE, ServiceRecordStatus.DONE, almost)))
                 .isNotNull();
         assertInvalid(
                 "lines",
                 FieldErrorCode.OUT_OF_RANGE,
-                () -> service.create(OWNER, work(COLLEAGUE, ServiceRecordStatus.DONE, almost, oneBan)));
+                () -> service.create(OWNER, null, work(COLLEAGUE, ServiceRecordStatus.DONE, almost, oneBan)));
         assertInvalid(
                 "lines",
                 FieldErrorCode.OUT_OF_RANGE,
-                () -> service.update(OWNER, RECORD, change(ServiceRecordStatus.DONE, almost, oneBan)));
+                () -> service.update(OWNER, RECORD, null, change(ServiceRecordStatus.DONE, almost, oneBan)));
     }
 
     @Test
     void letsOnlyAnOwnerSetOrTouchAnInvoice() {
         assertRefused(
                 ErrorCode.FORBIDDEN,
-                () -> service.create(MECHANIC, work(MECHANIC.userId(), ServiceRecordStatus.INVOICED)));
+                () -> service.create(MECHANIC, null, work(MECHANIC.userId(), ServiceRecordStatus.INVOICED)));
         assertRefused(
-                ErrorCode.FORBIDDEN, () -> service.update(MECHANIC, RECORD, change(ServiceRecordStatus.INVOICED)));
+                ErrorCode.FORBIDDEN,
+                () -> service.update(MECHANIC, RECORD, null, change(ServiceRecordStatus.INVOICED)));
         verify(records, never()).saveAndFlush(any());
 
-        service.update(OWNER, RECORD, change(ServiceRecordStatus.INVOICED));
+        service.update(OWNER, RECORD, null, change(ServiceRecordStatus.INVOICED));
 
-        assertRefused(ErrorCode.FORBIDDEN, () -> service.update(MECHANIC, RECORD, change(ServiceRecordStatus.DONE)));
         assertRefused(
-                ErrorCode.FORBIDDEN, () -> service.update(MECHANIC, RECORD, change(ServiceRecordStatus.INVOICED)));
-        assertThat(service.update(OWNER, RECORD, change(ServiceRecordStatus.DONE)))
+                ErrorCode.FORBIDDEN, () -> service.update(MECHANIC, RECORD, null, change(ServiceRecordStatus.DONE)));
+        assertRefused(
+                ErrorCode.FORBIDDEN,
+                () -> service.update(MECHANIC, RECORD, null, change(ServiceRecordStatus.INVOICED)));
+        assertThat(service.update(OWNER, RECORD, null, change(ServiceRecordStatus.DONE)))
                 .isNotNull();
     }
 
     @Test
     void replacesTheLinesAfterTheRecordItself() {
-        service.update(OWNER, RECORD, change(ServiceRecordStatus.DONE, request(OIL)));
+        service.update(OWNER, RECORD, null, change(ServiceRecordStatus.DONE, request(OIL)));
 
         var order = inOrder(records, lines);
         order.verify(records).saveAndFlush(any());
@@ -423,10 +435,10 @@ class ServiceRecordServiceTest {
 
     @Test
     void writesNothingIfNothingHasChangedAndLeavesTheLinesIfTheyHaveNot() {
-        service.update(OWNER, RECORD, change(ServiceRecordStatus.DONE, request(LABOUR), request(OIL)));
+        service.update(OWNER, RECORD, null, change(ServiceRecordStatus.DONE, request(LABOUR), request(OIL)));
         verify(records, never()).saveAndFlush(any());
 
-        service.update(OWNER, RECORD, change(ServiceRecordStatus.DRAFT, request(LABOUR), request(OIL)));
+        service.update(OWNER, RECORD, null, change(ServiceRecordStatus.DRAFT, request(LABOUR), request(OIL)));
         verify(records).saveAndFlush(any());
         verify(lines, never()).deleteAllOf(any());
     }

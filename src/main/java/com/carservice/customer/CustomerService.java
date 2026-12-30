@@ -7,6 +7,8 @@ import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.paging.PageResponse;
 import com.carservice.common.search.TextSearch;
+import com.carservice.requestkey.KeyedOperation;
+import com.carservice.requestkey.RequestKeys;
 import com.carservice.tenancy.SignedInUser;
 import java.time.Clock;
 import java.util.List;
@@ -24,11 +26,13 @@ import org.springframework.transaction.annotation.Transactional;
 class CustomerService {
 
     private final CustomerRepository customers;
+    private final RequestKeys requestKeys;
     private final AuditLog auditLog;
     private final Clock clock;
 
-    CustomerService(CustomerRepository customers, AuditLog auditLog, Clock clock) {
+    CustomerService(CustomerRepository customers, RequestKeys requestKeys, AuditLog auditLog, Clock clock) {
         this.customers = customers;
+        this.requestKeys = requestKeys;
         this.auditLog = auditLog;
         this.clock = clock;
     }
@@ -50,11 +54,15 @@ class CustomerService {
     }
 
     @Transactional
-    CustomerResponse create(SignedInUser me, CreateCustomerRequest request) {
+    CustomerResponse create(SignedInUser me, @Nullable UUID requestKey, CreateCustomerRequest request) {
+        return get(requestKeys.once(me, requestKey, KeyedOperation.CREATE_CUSTOMER, () -> add(me, request)));
+    }
+
+    private UUID add(SignedInUser me, CreateCustomerRequest request) {
         Customer customer = customers.saveAndFlush(new Customer(request.details(), clock.instant()));
         auditLog.recordChange(
                 me.userId(), AuditAction.CREATED, AuditSubject.CUSTOMER, customer.getId(), null, customer.details());
-        return CustomerResponse.from(customer, 0);
+        return customer.getId();
     }
 
     @Transactional

@@ -5,6 +5,9 @@ import com.carservice.storage.FileStorage;
 import com.carservice.storage.FileType;
 import com.carservice.storage.StoredFile;
 import com.carservice.tenancy.SignedInUser;
+import java.util.Optional;
+import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
 /**
@@ -22,8 +25,14 @@ class AttachmentUploadService {
         this.attachments = attachments;
     }
 
-    AttachmentResponse upload(SignedInUser me, NewAttachment wanted, SentFile file) {
+    AttachmentResponse upload(SignedInUser me, @Nullable UUID requestKey, NewAttachment wanted, SentFile file) {
         files.requireOpen();
+        return Optional.ofNullable(requestKey)
+                .flatMap(attachments::findStored)
+                .orElseGet(() -> store(me, requestKey, wanted, file));
+    }
+
+    private AttachmentResponse store(SignedInUser me, @Nullable UUID requestKey, NewAttachment wanted, SentFile file) {
         attachments.requirePlaceFor(wanted, file.size());
         FileType type = FileType.of(file);
         StoredFile stored = files.store(me.shopId(), file, type);
@@ -34,6 +43,6 @@ class AttachmentUploadService {
                 wanted.fileName(),
                 type.contentType(),
                 file.size());
-        return attachments.add(me, details, stored);
+        return attachments.add(me, requestKey, details, stored);
     }
 }

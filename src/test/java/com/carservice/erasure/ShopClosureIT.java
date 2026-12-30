@@ -5,6 +5,7 @@ import static com.carservice.support.Bodies.closure;
 import static com.carservice.support.Bodies.colleagueChange;
 import static com.carservice.support.Bodies.invitation;
 import static com.carservice.support.Bodies.link;
+import static com.carservice.support.Bodies.newCustomer;
 import static com.carservice.support.Bodies.newEmail;
 import static com.carservice.support.Bodies.passwordReset;
 import static com.carservice.support.Bodies.refresh;
@@ -297,7 +298,13 @@ class ShopClosureIT {
         shops.share(owner, car);
         shops.askForNewPassword(owner.email());
         api.post("/invitations").as(owner).json(invitation(newEmail())).send().expect(201);
-        UUID erased = shops.addCustomer(owner, "Dan Rus");
+        UUID erased = api.post("/customers")
+                .as(owner)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .json(newCustomer())
+                .send()
+                .expect(201)
+                .id();
         assertThat(tablesWith(owner.shopId())).isEqualTo(tablesOfShops());
         shops.eraseCustomer(owner, erased);
         mailbox.next(owner.email());

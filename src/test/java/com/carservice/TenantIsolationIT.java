@@ -86,6 +86,14 @@ class TenantIsolationIT {
             "POST /auth/login", "the shop follows from the account whose password is proven",
             "POST /auth/mobile/login", "the shop follows from the account whose password is proven");
 
+    /** Any key may be new in this shop, also one that the other has used. RequestKeyIT looks at what it does here. */
+    private static final Map<String, String> IDS_THAT_NAME_NOTHING = Map.of(
+            "POST /customers", "idempotencyKey",
+            "POST /vehicles", "idempotencyKey",
+            "POST /service-records", "idempotencyKey",
+            "PUT /service-records/{id}", "idempotencyKey",
+            "POST /uploads/attachments", "idempotencyKey");
+
     /** What a request can borrow from a shop. */
     private record Belongings(
             UUID shop,
@@ -652,6 +660,8 @@ class TenantIsolationIT {
                 ids.add(borrowing.id());
             }
         }
+
+        IDS_THAT_NAME_NOTHING.forEach((endpoint, id) -> covered.get(endpoint).add(id));
 
         SortedMap<String, SortedSet<String>> ofShops = endpoints.ids();
         // Nobody of a shop gets into the platform area. AdminIT and RolesIT try each endpoint.

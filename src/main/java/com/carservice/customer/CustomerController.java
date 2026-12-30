@@ -4,6 +4,7 @@ import com.carservice.common.openapi.Refuses;
 import com.carservice.common.paging.PageResponse;
 import com.carservice.common.paging.Paging;
 import com.carservice.common.paging.SortDirection;
+import com.carservice.requestkey.RequestKeys;
 import com.carservice.tenancy.SignedInUser;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.validation.Valid;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -50,8 +52,10 @@ class CustomerController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     CustomerResponse createCustomer(
-            @AuthenticationPrincipal SignedInUser me, @Valid @RequestBody CreateCustomerRequest request) {
-        return customers.create(me, request);
+            @AuthenticationPrincipal SignedInUser me,
+            @RequestHeader(name = RequestKeys.HEADER, required = false) UUID idempotencyKey,
+            @Valid @RequestBody CreateCustomerRequest request) {
+        return customers.create(me, idempotencyKey, request);
     }
 
     @RolesAllowed({"OWNER", "MECHANIC", "READ_ONLY"})

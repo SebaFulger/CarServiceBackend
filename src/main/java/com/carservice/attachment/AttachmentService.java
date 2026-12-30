@@ -6,6 +6,8 @@ import com.carservice.audit.AuditSubject;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.paging.PageResponse;
+import com.carservice.requestkey.KeyedOperation;
+import com.carservice.requestkey.RequestKeys;
 import com.carservice.servicerecord.ServiceRecordDeleted;
 import com.carservice.servicerecord.ServiceRecordRepository;
 import com.carservice.shop.ShopRepository;
@@ -17,6 +19,7 @@ import com.carservice.vehicle.VehicleDeleted;
 import com.carservice.vehicle.VehicleRepository;
 import java.time.Clock;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.event.EventListener;
@@ -33,6 +36,7 @@ class AttachmentService {
     private final ShopRepository shops;
     private final FileStorage files;
     private final AttachmentProperties settings;
+    private final RequestKeys requestKeys;
     private final AuditLog auditLog;
     private final Clock clock;
 
@@ -43,6 +47,7 @@ class AttachmentService {
             ShopRepository shops,
             FileStorage files,
             AttachmentProperties settings,
+            RequestKeys requestKeys,
             AuditLog auditLog,
             Clock clock) {
         this.attachments = attachments;
@@ -51,6 +56,7 @@ class AttachmentService {
         this.shops = shops;
         this.files = files;
         this.settings = settings;
+        this.requestKeys = requestKeys;
         this.auditLog = auditLog;
         this.clock = clock;
     }
@@ -78,7 +84,11 @@ class AttachmentService {
      * as whoever deletes them does, so that no file outlives them.
      */
     @Transactional
-    AttachmentResponse add(SignedInUser me, AttachmentDetails details, StoredFile file) {
+    AttachmentResponse add(SignedInUser me, @Nullable UUID requestKey, AttachmentDetails details, StoredFile file) {
+        return get(requestKeys.once(me, requestKey, KeyedOperation.UPLOAD_ATTACHMENT, () -> add(me, details, file)));
+    }
+
+    private UUID add(SignedInUser me, AttachmentDetails details, StoredFile file) {
         shops.findAndLock(me.shopId()).orElseThrow();
         vehicles.findAndLock(details.vehicleId()).orElseThrow(() -> new ApiException(ErrorCode.VEHICLE_NOT_FOUND));
         if (details.serviceRecordId() != null) {
@@ -90,7 +100,20 @@ class AttachmentService {
         attachments.saveAndFlush(new Attachment(file.id(), details, me.userId(), clock.instant()));
         files.keep(file);
         auditLog.recordChange(me.userId(), AuditAction.CREATED, AuditSubject.ATTACHMENT, file.id(), null, details);
-        return withAddress(attachments.getItem(file.id()));
+        return file.id();
+    }
+
+    /** What a request with this key has already stored. Nobody has to look for viruses in it again. */
+    @Transactional(readOnly = true)
+    Optional<AttachmentResponse> findStored(UUID requestKey) {
+        return requestKeys.find(requestKey, KeyedOperation.UPLOAD_ATTACHMENT).map(this::get);
+    }
+
+    private AttachmentResponse get(UUID id) {
+        return attachments
+                .findItem(id)
+                .map(this::withAddress)
+                .orElseThrow(() -> new ApiException(ErrorCode.ATTACHMENT_NOT_FOUND));
     }
 
     /** Locks the vehicle first, as an erasure does, or each could wait for the other. */

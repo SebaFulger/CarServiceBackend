@@ -32,6 +32,17 @@ info:
     - Every 429 has a `Retry-After` header, in seconds.
     - Bodies are JSON only. Any other content type is a 415.
     - Operations without `bearerAuth` ignore the `Authorization` header.
+    - A phone app sends `X-Client-Version`, such as `ios/1.4.0` or `android/1.4.0`. If that version is too old, or the
+      header cannot be read, every operation except `mobileLogout` answers 426 `CLIENT_TOO_OLD` before it looks at anything
+      else. Browsers do not send the header and are never refused.
+    - Operations that take an `Idempotency-Key` do their work once for each key and shop, for at least 30 days. A repeat
+      answers with the status of the first time and with the thing as it is now, or 404 if it is gone. Only success uses up
+      a key: after an error the same key may be sent again. The body of a repeat is not looked at, so a changed request
+      needs a new key. The same key for another operation is a 400 on `Idempotency-Key`.
+    - For as long as an app in the stores may still send its version, this contract only grows. An app shows a value that
+      it does not know as "other", and never fails because of it.
+    - Two more origins may read answers from a script: `capacitor://localhost` and `https://localhost`, the apps. They can
+      read the headers `Date`, `ETag`, `Retry-After` and `X-Request-Id`. No cookie ever goes there.
 servers:
   - url: /api/v1
 security:
@@ -355,7 +366,10 @@ paths:
       tags: [auth]
       operationId: mobileRefresh
       summary: Exchange a mobile refresh token
-      description: Accepts only tokens issued by the mobile sign-in.
+      description: |
+        Accepts only tokens issued by the mobile sign-in.
+        The token that was exchanged last can be sent again for as long as the new one has never been used, however long
+        that takes: the answer may have been lost in a cellar. Any older one ends the session.
       security: []
       requestBody:
         required: true
@@ -688,6 +702,8 @@ paths:
       operationId: createCustomer
       summary: Add a customer
       description: "Roles: OWNER, MECHANIC. Two customers may have the same name and phone."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -877,6 +893,8 @@ paths:
       description: |
         Roles: OWNER, MECHANIC. 404 `CUSTOMER_NOT_FOUND` if the customer does not exist in the shop. An archived customer
         may get a vehicle, and stays archived.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -1083,6 +1101,8 @@ paths:
         the nearest later day that has work, and has to lie between the two. If the later one has less, the odometer was
         replaced in between, and it may belong to either. So after a new odometer nobody needs a reason again. An owner can save it anyway with `mileageOverrideReason`, which goes into the audit log. Anyone
         else who sends a reason gets 403.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -1144,6 +1164,8 @@ paths:
         The lines are replaced as a whole. Any status may follow any other, but only an owner may set `INVOICED` or
         change a record that has it; a mechanic gets 403. The mileage is checked as for a new record, but only if the
         mileage or the day changes. That also holds for correcting a mileage that was typed too high: it takes an owner.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -1280,6 +1302,7 @@ paths:
           in: query
           required: true
           schema: { type: string, minLength: 1, maxLength: 200 }
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -1750,6 +1773,11 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: Made by the client for each thing it wants done, and sent again with every repeat of the same request.
+      schema: { type: string, format: uuid }
     Page:
       name: page
       in: query
@@ -1860,6 +1888,7 @@ components:
         - EXPORT_TOO_LARGE
         - PAYLOAD_TOO_LARGE
         - UNSUPPORTED_MEDIA_TYPE
+        - CLIENT_TOO_OLD
         - TOO_MANY_ATTEMPTS
         - RATE_LIMITED
         - INTERNAL_ERROR
