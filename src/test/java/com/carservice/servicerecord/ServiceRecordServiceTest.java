@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -441,6 +442,33 @@ class ServiceRecordServiceTest {
         service.update(OWNER, RECORD, null, change(ServiceRecordStatus.DRAFT, request(LABOUR), request(OIL)));
         verify(records).saveAndFlush(any());
         verify(lines, never()).deleteAllOf(any());
+    }
+
+    @Test
+    void announcesOpenWorkThatSomebodyElseHasGivenAway() {
+        service.create(OWNER, null, work(COLLEAGUE, ServiceRecordStatus.DRAFT));
+        verify(events).publishEvent(new WorkAssigned(SHOP, RECORD, COLLEAGUE));
+
+        service.update(OWNER, RECORD, null, given(COLLEAGUE, ServiceRecordStatus.IN_PROGRESS, 2));
+        verify(events, times(2)).publishEvent(new WorkAssigned(SHOP, RECORD, COLLEAGUE));
+    }
+
+    /** One's own work, work that is finished, and work that they had already. */
+    @Test
+    void announcesNothingThatIsNoNews() {
+        service.create(MECHANIC, null, work(MECHANIC.userId(), ServiceRecordStatus.DRAFT));
+        service.create(OWNER, null, work(OWNER.userId(), ServiceRecordStatus.IN_PROGRESS));
+        service.create(OWNER, null, work(COLLEAGUE, ServiceRecordStatus.DONE));
+        service.create(OWNER, null, work(COLLEAGUE, ServiceRecordStatus.INVOICED));
+        service.update(OWNER, RECORD, null, change(ServiceRecordStatus.DRAFT));
+        service.update(OWNER, RECORD, null, given(COLLEAGUE, ServiceRecordStatus.DONE, 2));
+
+        verifyNoInteractions(events);
+    }
+
+    private static UpdateServiceRecordRequest given(UUID mechanic, ServiceRecordStatus status, int version) {
+        return new UpdateServiceRecordRequest(
+                mechanic, TODAY, 125_000, "Schimb ulei", status, null, null, null, version);
     }
 
     private static CreateServiceRecordRequest workWithReason(UUID mechanic) {

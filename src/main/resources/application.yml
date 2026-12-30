@@ -199,6 +199,13 @@ app:
     copies-per-shop: 5
     longest-copy: 2m
     turn-timeout: 5s
+  push:
+    # The keys come from the environment. Without those of a platform nothing is sent to it, and the rest works.
+    timeout: 10s
+    apns:
+      host: https://api.push.apple.com
+    fcm:
+      host: https://fcm.googleapis.com
   rate-limits:
     account-requests-per-hour: 10
     sign-ins-per-minute: 20

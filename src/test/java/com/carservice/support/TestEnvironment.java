@@ -55,6 +55,16 @@ class TestEnvironment {
     }
 
     @Bean
+    PushServer pushServer() {
+        return new PushServer();
+    }
+
+    @Bean
+    DynamicPropertyRegistrar pushServerAddress(PushServer server) {
+        return registry -> server.settings().forEach((name, value) -> registry.add("app.push." + name, () -> value));
+    }
+
+    @Bean
     ApiClient apiClient(Environment environment) {
         return new ApiClient(
                 () -> environment.getRequiredProperty("local.server.port", Integer.class),

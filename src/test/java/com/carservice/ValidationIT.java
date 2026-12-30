@@ -557,6 +557,9 @@ class ValidationIT {
                         "/users/me/password",
                         Bodies.passwordChange(caller.password(), "alta-cheie-dinamometrica"),
                         204));
+        valid.put(
+                "PUT /users/me/push-device",
+                new Request("/users/me/push-device", Bodies.pushDevice("ANDROID", "phone-" + UUID.randomUUID()), 204));
         String elsewhere = "/admin/shops/" + shops.registerOwner().shopId();
         valid.put(
                 "POST /admin/sessions",

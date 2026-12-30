@@ -20,6 +20,7 @@ import static com.carservice.support.Bodies.ownChange;
 import static com.carservice.support.Bodies.ownerChange;
 import static com.carservice.support.Bodies.passwordChange;
 import static com.carservice.support.Bodies.passwordReset;
+import static com.carservice.support.Bodies.pushDevice;
 import static com.carservice.support.Bodies.refresh;
 import static com.carservice.support.Bodies.shopChange;
 import static com.carservice.support.Bodies.signIn;
@@ -562,6 +563,11 @@ class TenantIsolationIT {
                         204,
                         me -> api.put("/users/me/password")
                                 .json(passwordChange(me.owner().password(), "alta-cheie-dinamometrica"))),
+                // The address of a phone names nobody. PushIT moves one from shop to shop.
+                new Own(
+                        "PUT /users/me/push-device",
+                        204,
+                        me -> api.put("/users/me/push-device").json(pushDevice("IOS", newEmail()))),
                 new Own("GET /users", 200, me -> api.get("/users")),
                 new Own("PUT /users/me", 200, me -> api.put("/users/me").json(ownChange(0))),
                 new Own(

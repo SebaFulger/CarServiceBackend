@@ -69,6 +69,8 @@ class ArchitectureTest {
             .consideringOnlyDependenciesInLayers()
             .layer("auth")
             .definedBy("com.carservice.auth..")
+            .layer("push")
+            .definedBy("com.carservice.push..")
             .layer("document")
             .definedBy("com.carservice.document..")
             .layer("offline")
@@ -103,27 +105,38 @@ class ArchitectureTest {
             .definedBy("com.carservice.common..")
             .whereLayer("auth")
             .mayNotBeAccessedByAnyLayer()
-            .whereLayer("document")
+            .whereLayer("push")
             .mayOnlyBeAccessedByLayers("auth")
+            .whereLayer("document")
+            .mayOnlyBeAccessedByLayers("auth", "push")
             .whereLayer("offline")
             .mayNotBeAccessedByAnyLayer()
             .whereLayer("erasure")
-            .mayOnlyBeAccessedByLayers("auth", "document")
+            .mayOnlyBeAccessedByLayers("auth", "push", "document")
             .whereLayer("attachment")
-            .mayOnlyBeAccessedByLayers("auth", "document", "offline", "erasure")
+            .mayOnlyBeAccessedByLayers("auth", "push", "document", "offline", "erasure")
             .whereLayer("servicerecord")
-            .mayOnlyBeAccessedByLayers("auth", "document", "offline", "erasure", "attachment")
+            .mayOnlyBeAccessedByLayers("auth", "push", "document", "offline", "erasure", "attachment")
             .whereLayer("jobtemplate")
-            .mayOnlyBeAccessedByLayers("auth", "document", "offline", "erasure", "attachment", "servicerecord")
+            .mayOnlyBeAccessedByLayers("auth", "push", "document", "offline", "erasure", "attachment", "servicerecord")
             .whereLayer("vehicle")
             .mayOnlyBeAccessedByLayers(
-                    "auth", "document", "offline", "erasure", "attachment", "servicerecord", "jobtemplate")
+                    "auth", "push", "document", "offline", "erasure", "attachment", "servicerecord", "jobtemplate")
             .whereLayer("customer")
             .mayOnlyBeAccessedByLayers(
-                    "auth", "document", "offline", "erasure", "attachment", "servicerecord", "jobtemplate", "vehicle")
+                    "auth",
+                    "push",
+                    "document",
+                    "offline",
+                    "erasure",
+                    "attachment",
+                    "servicerecord",
+                    "jobtemplate",
+                    "vehicle")
             .whereLayer("user")
             .mayOnlyBeAccessedByLayers(
                     "auth",
+                    "push",
                     "document",
                     "offline",
                     "erasure",
@@ -135,6 +148,7 @@ class ArchitectureTest {
             .whereLayer("shop")
             .mayOnlyBeAccessedByLayers(
                     "auth",
+                    "push",
                     "document",
                     "offline",
                     "erasure",
@@ -147,6 +161,7 @@ class ArchitectureTest {
             .whereLayer("mail")
             .mayOnlyBeAccessedByLayers(
                     "auth",
+                    "push",
                     "document",
                     "offline",
                     "erasure",
@@ -160,6 +175,7 @@ class ArchitectureTest {
             .whereLayer("storage")
             .mayOnlyBeAccessedByLayers(
                     "auth",
+                    "push",
                     "document",
                     "offline",
                     "erasure",
@@ -173,6 +189,7 @@ class ArchitectureTest {
             .whereLayer("audit")
             .mayOnlyBeAccessedByLayers(
                     "auth",
+                    "push",
                     "document",
                     "offline",
                     "erasure",
@@ -186,6 +203,7 @@ class ArchitectureTest {
             .whereLayer("requestkey")
             .mayOnlyBeAccessedByLayers(
                     "auth",
+                    "push",
                     "document",
                     "offline",
                     "erasure",
@@ -199,6 +217,7 @@ class ArchitectureTest {
             .whereLayer("tenancy")
             .mayOnlyBeAccessedByLayers(
                     "auth",
+                    "push",
                     "document",
                     "offline",
                     "erasure",
@@ -322,6 +341,8 @@ class ArchitectureTest {
             .doNotHaveFullyQualifiedName("com.carservice.erasure.Erasures")
             .and()
             .doNotHaveFullyQualifiedName("com.carservice.mail.EmailQueue")
+            .and()
+            .doNotHaveFullyQualifiedName("com.carservice.push.PushDevices")
             .and()
             .doNotHaveFullyQualifiedName("com.carservice.storage.ScheduledDeletions")
             .should()

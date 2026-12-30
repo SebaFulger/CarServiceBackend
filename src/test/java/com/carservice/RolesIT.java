@@ -20,6 +20,7 @@ import static com.carservice.support.Bodies.ownChange;
 import static com.carservice.support.Bodies.ownerChange;
 import static com.carservice.support.Bodies.passwordChange;
 import static com.carservice.support.Bodies.passwordReset;
+import static com.carservice.support.Bodies.pushDevice;
 import static com.carservice.support.Bodies.refresh;
 import static com.carservice.support.Bodies.registration;
 import static com.carservice.support.Bodies.shopChange;
@@ -87,6 +88,7 @@ class RolesIT {
             PUT /users/me                 | 200 200 200 401
             POST /users/me/email-change   | 202 202 202 401
             PUT /users/me/password        | 204 204 204 401
+            PUT /users/me/push-device     | 204 204 204 401
             GET /users                    | 200 403 403 401
             GET /users/{id}               | 200 403 403 401
             PUT /users/{id}               | 200 403 403 401
@@ -284,6 +286,9 @@ class RolesIT {
                     "GET /audit-log" -> api.get(pathOf(cell));
             case "PUT /users/me/password" ->
                 api.put("/users/me/password").json(passwordChange(caller.password(), caller.password()));
+            case "PUT /users/me/push-device" ->
+                api.put("/users/me/push-device")
+                        .json(pushDevice("IOS", UUID.randomUUID().toString()));
             case "GET /users/{id}" -> api.get("/users/" + team.mechanic().userId());
             case "PUT /users/{id}" ->
                 api.put("/users/" + newColleague().userId()).json(colleagueChange(0));

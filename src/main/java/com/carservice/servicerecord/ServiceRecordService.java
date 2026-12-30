@@ -115,6 +115,7 @@ class ServiceRecordService {
                 records.saveAndFlush(new ServiceRecord(vehicle.getId(), vehicle.getCustomerId(), details));
         addLines(record.getId(), details.lines());
         logSave(me, AuditAction.CREATED, record.getId(), null, details, overrideReason);
+        announceNewWork(me, record.getId(), details);
         return record.getId();
     }
 
@@ -155,6 +156,9 @@ class ServiceRecordService {
                 addLines(id, after.lines());
             }
             logSave(me, AuditAction.UPDATED, id, before, after, overrideReason);
+            if (!after.mechanicId().equals(before.mechanicId())) {
+                announceNewWork(me, id, after);
+            }
         }
     }
 
@@ -220,6 +224,14 @@ class ServiceRecordService {
         return lines.findByServiceRecordIdOrderByPosition(id).stream()
                 .map(WorkLine::details)
                 .toList();
+    }
+
+    /** Nobody has to be told what they have done themselves, or about paper that is typed up in the evening. */
+    private void announceNewWork(SignedInUser me, UUID id, WorkDetails work) {
+        boolean open = work.status() == ServiceRecordStatus.DRAFT || work.status() == ServiceRecordStatus.IN_PROGRESS;
+        if (open && !work.mechanicId().equals(me.userId())) {
+            events.publishEvent(new WorkAssigned(me.shopId(), id, work.mechanicId()));
+        }
     }
 
     /** One entry for each change: an override has its own, with the reason. */

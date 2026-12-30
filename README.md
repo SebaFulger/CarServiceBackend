@@ -113,6 +113,15 @@ Two more decide about files. Without them the API starts, and refuses uploads wi
 | `APP_STORAGE_PUBLIC_ENDPOINT` | The address of the storage for browsers, if it is not the one above |
 | `APP_SCANNER`, `APP_SCANNER_HOST` | `clamav` and the host of a clamd, or `none`, which stores files without looking for viruses |
 
+And these send messages to phones. Without those of a platform nothing is sent to it, and everything else works:
+
+| Variable | What it is |
+|---|---|
+| `APP_PUSH_APNS_KEY` | The content of the `.p8` file from Apple in one line, with or without the lines around the key |
+| `APP_PUSH_APNS_KEY_ID`, `APP_PUSH_APNS_TEAM_ID` | The two names from Apple that go with it |
+| `APP_PUSH_APNS_TOPIC` | The name of the app, such as `ro.carservice.app` |
+| `APP_PUSH_FCM_CREDENTIALS` | The service account of the Firebase project, as JSON in one line |
+
 To replace the key, move the old one to `APP_JWT_KEYS_1_ID` and `APP_JWT_KEYS_1_SECRET`, and put the new one in its
 place, under a new name. If both have the same name, the API does not start. The first key signs and all of them verify,
 so nobody is signed out. After 15 minutes the old one can go.
@@ -153,6 +162,8 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.documents.max-logo-size` | `1MB` | A larger file in the storage is not opened |
 | `app.offline.copies-at-once`, `app.offline.copies-per-shop` | `40`, `5` | Copies for phones that are read and sent at the same time, for all shops together and for one of them. A phone that has the newest one already is not counted |
 | `app.offline.longest-copy`, `app.offline.turn-timeout` | `2m`, `5s` | After the first, a phone that is still reading is cut off. After the second, one that waits for its turn gets 429 `RATE_LIMITED` |
+| `app.push.timeout` | `10s` | How long to wait for Apple or Google. A message is sent once and may get lost |
+| `app.push.apns.host`, `app.push.fcm.host` | the ones of Apple and Google | Another address, such as `https://api.sandbox.push.apple.com` for a build from Xcode |
 | `app.storage.timeout`, `app.scanner-timeout` | `10s` each | Then an upload is refused. Together, and with five more for a logo, less than the 30 seconds that nginx waits |
 | `app.scanner-port` | `3310` | Of clamd |
 | `app.storage.address-lifetime` | `5m` | How long the address of a file works |
@@ -216,7 +227,7 @@ nothing is left behind (ADR 0008).
 
 ## Documents
 
-PDFs are drawn for each request and never stored (ADR 0013). Their words are in `src/main/resources/texts`, the font next
+PDFs are drawn for each request and never stored (ADR 0013). Their words are in `src/main/resources/texts/documents.*.json`, the font next
 to its licence in `src/main/resources/fonts`. A letter that the font does not have becomes `?`. The logo is opened by the
 API and only its pixels go into the document, so nothing hidden in the file reaches a customer.
 
@@ -227,6 +238,15 @@ stopped, for whatever reason, gets the answer of one that never existed.
 A CSV file is read 500 rows at a time and sent at once, so it needs little memory whatever its size. Between two parts
 there is no transaction and no database connection. `X-Accel-Buffering: no` tells nginx not to collect it. If something
 fails in the middle, the connection is closed without the usual end, so that nobody takes half a file for all of it.
+
+## Messages to phones
+
+One event: somebody gives open work to someone else. After the transaction, and in a thread of its own, `NewWorkMessages`
+asks which phones of theirs belong to a session that is still open, and hands each a sentence of ours and a path. A phone
+lies where customers can read it, so `PushMessage` has no field for a name, a plate or a text (ADR 0019).
+
+`push_devices` belongs to sessions. A trigger deletes the row when its session ends, so nothing has to be taken back. The
+sentences are in `src/main/resources/texts`, next to those of the documents.
 
 ## The copy on a phone
 

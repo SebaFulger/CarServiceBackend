@@ -37,3 +37,5 @@ UPDATE vehicles SET deleted_at = now() WHERE license_plate = 'CJ12STF';
 
 INSERT INTO request_keys (id, shop_id, key, operation, result, created_at)
 SELECT gen_random_uuid(), shop_id, id, 'CREATE_CUSTOMER', id, now() FROM customers;
+INSERT INTO push_devices (session_id, user_id, platform, token, updated_at)
+SELECT id, user_id, 'IOS', 'phone-' || id, now() FROM user_sessions;

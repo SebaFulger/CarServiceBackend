@@ -473,6 +473,25 @@ paths:
         "429": { $ref: "#/components/responses/TooManyRequests" }
         default: { $ref: "#/components/responses/Error" }
 
+  /users/me/push-device:
+    put:
+      tags: [users]
+      operationId: registerPushDevice
+      summary: Send notifications to this phone
+      description: |
+        Roles: any. Belongs to the session of the request and ends with it, however that happens, so there is nothing to
+        take back when signing out. Replaces what this session said before, and takes the address away from any other
+        session that has it. Call it after every start of the app: the operating system may change the address. Succeeds
+        also when the server has no push service, and nothing is sent then.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PushDeviceRequest" }
+      responses:
+        "204": { description: Registered }
+        default: { $ref: "#/components/responses/Error" }
+
   /users:
     get:
       tags: [users]
@@ -3047,6 +3066,17 @@ components:
       properties:
         reason: { type: string, minLength: 3, maxLength: 500 }
         version: { type: integer, format: int32 }
+
+    PushDeviceRequest:
+      type: object
+      required: [platform, token]
+      properties:
+        platform: { $ref: "#/components/schemas/PushPlatform" }
+        token: { type: string, minLength: 1, maxLength: 1024, description: From APNs on iOS and from FCM on Android. }
+
+    PushPlatform:
+      type: string
+      enum: [IOS, ANDROID]
 
     OfflineCopy:
       type: object
