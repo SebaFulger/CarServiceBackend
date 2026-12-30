@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Puts a backup in the place of the database: restore.sh <file>. It saves what is there now, ends all sessions, and
-# keeps the list of who was erased, and of files that the backup does not know. After a failure run it again, also with
-# another file. See docs/runbook.md.
+# keeps what has to outlive it: who was erased, which shops are closed or suspended, and which files there are. After a
+# failure run it again, also with another file. See docs/runbook.md.
 set -euo pipefail
 
 if [[ $# -ne 1 || ! -f $1 ]]; then
@@ -47,47 +47,68 @@ sql --dbname carservice <<'SQL'
 SELECT 'DELETE FROM platform_admin_sessions' WHERE to_regclass('platform_admin_sessions') IS NOT NULL \gexec
 SQL
 
-# This also adds what the schema of an older backup does not have, such as the table for the next step.
-echo "Starting the API"
-compose start --wait --wait-timeout 180 api
-
-# erased_in <dump>: the rows of the table erasures.
-erased_in() {
-  in_database pg_restore --data-only --table erasures --file - <"$1" \
-    | awk '/^\\\.$/ { row = 0 } row; /^COPY public\.erasures / { row = 1 }'
-}
-# files_in <dump>: the keys of files, also of those that wait for their deletion. A backup of an older release may have
-# other columns, or none of them.
-files_in() {
-  in_database pg_restore --data-only --table attachments --table shops --table stored_object_deletions --file - <"$1" \
-    | awk -F '\t' '
-        /^\\\.$/ { table = "" }
-        table == "attachments" { print $at["shop_id"] "/" $at["id"] }
-        table == "shops" && ("logo_key" in at) && $at["logo_key"] != "\\N" { print $at["logo_key"] }
-        table == "stored_object_deletions" { print $at["object_key"] }
-        /^COPY public\./ {
-          split($0, words, /[ .]/)
-          table = words[3]
-          sub(/^[^(]*\(/, "")
-          sub(/\).*$/, "")
-          count = split($0, names, ", ")
-          split("", at)
-          for (i = 1; i <= count; i++) at[names[i]] = i
-        }'
+# columns_in <dump> <table> <column>...: these columns of all rows, with tabs in between. Nothing if the dump has no such
+# table or lacks one of the columns, because it can be older than either.
+columns_in() {
+  in_database pg_restore --data-only --table "$2" --file - <"$1" | awk -F '\t' -v table="$2" -v wanted="${*:3}" '
+    /^\\\.$/ { inside = 0 }
+    inside {
+      line = ""
+      for (i = 1; i <= count; i++) line = line (i > 1 ? "\t" : "") $at[names[i]]
+      print line
+    }
+    index($0, "COPY public." table " (") == 1 {
+      sub(/^[^(]*\(/, "")
+      sub(/\).*$/, "")
+      split("", at)
+      columns = split($0, has, ", ")
+      for (i = 1; i <= columns; i++) at[has[i]] = i
+      count = split(wanted, names, " ")
+      inside = 1
+      for (i = 1; i <= count; i++) if (!(names[i] in at)) inside = 0
+    }'
 }
 # From every database that a restore has replaced, because after a failed try the last one may be incomplete.
 in_replaced() {
   local replaced
   for replaced in "$home"/backups/*-restore.dump; do
-    if [[ -f $replaced ]]; then "$1" "$replaced" || exit 1; fi
+    if [[ -f $replaced ]]; then columns_in "$replaced" "$@" || exit 1; fi
   done | sort -u
 }
 
-erased=$(in_replaced erased_in)
+# Before the API starts, because a shop that was opened again after the backup must not be erased as a closed one. Its owners
+# know the day on which a closed shop goes, so that stays too. For each shop the row that was changed last counts.
+states=$(in_replaced shops id status closed_at updated_at)
+if [[ $(sql --dbname carservice --command "SELECT count(*) FROM information_schema.columns
+         WHERE table_name = 'shops' AND column_name = 'closed_at'") == 0 ]]; then
+  echo "This backup is from before shops could be closed. Look yourself which of them should be closed or suspended."
+elif [[ -n $states ]]; then
+  carried=$(sql --dbname carservice --single-transaction <<SQL
+CREATE TEMPORARY TABLE carried (id uuid, status text, closed_at timestamptz, updated_at timestamptz);
+COPY carried FROM STDIN;
+$states
+\.
+WITH changed AS (
+  UPDATE shops SET status = newest.status, closed_at = newest.closed_at, updated_at = newest.updated_at, version = version + 1
+    FROM (SELECT DISTINCT ON (id) * FROM carried ORDER BY id, updated_at DESC) AS newest
+   WHERE shops.id = newest.id AND newest.updated_at > shops.updated_at
+     AND (shops.status, shops.closed_at) IS DISTINCT FROM (newest.status, newest.closed_at)
+  RETURNING 1)
+SELECT count(*) FROM changed;
+SQL
+  )
+  echo "Shops that were closed, suspended or opened after the backup, and are so again: $carried."
+fi
+
+# This also adds what the schema of an older backup does not have, such as the table for the next step.
+echo "Starting the API"
+compose start --wait --wait-timeout 180 api
+
+erased=$(in_replaced erasures subject kind shop_id erased_at)
 if [[ -n $erased ]]; then
   sql --dbname carservice --single-transaction <<SQL
 CREATE TEMPORARY TABLE carried (LIKE erasures);
-COPY carried FROM STDIN;
+COPY carried (subject, kind, shop_id, erased_at) FROM STDIN;
 $erased
 \.
 INSERT INTO erasures SELECT * FROM carried ON CONFLICT DO NOTHING;
@@ -95,9 +116,13 @@ SQL
   echo "Carried over: $(wc -l <<<"$erased" | tr -d ' ') erased customers and shops. The API erases them again tonight."
 fi
 
-files=$(in_replaced files_in)
+files=$(
+  in_replaced attachments shop_id id | tr '\t' / \
+    && in_replaced shops logo_key | sed '/^\\N$/d' \
+    && in_replaced stored_object_deletions object_key
+)
 if [[ -n $files ]]; then
-  unknown=$(discard_unknown_files <<<"$files")
+  unknown=$(sort -u <<<"$files" | discard_unknown_files)
   echo "Files that the backup does not know: $unknown. They are deleted in 30 days, unless this restore is undone."
 fi
 

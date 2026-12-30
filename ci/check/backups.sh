@@ -47,6 +47,15 @@ waiting() {
   sql "SELECT object_key FROM stored_object_deletions WHERE due_at BETWEEN now() + interval '$1' AND now() + interval '$2' ORDER BY 1"
 }
 goes_in_30_days() { waiting '29 days 23 hours' '30 days'; }
+# Three more shops, named after what happens to them after the backup.
+closed=00000000-0000-7000-8000-0000000000c1
+opened=00000000-0000-7000-8000-0000000000c2
+suspended=00000000-0000-7000-8000-0000000000c3
+day=$(days_ago 3 %Y-%m-%d)
+states() {
+  sql "SELECT string_agg(name || ' ' || status || ' ' || coalesce(to_char(closed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD'), 'open'), ', ' ORDER BY id)
+       FROM shops WHERE id <> '$shop'"
+}
 discard() { on_server "$ANSWERS/server/releases/r1-1/discard-unknown-files.sh" "$ANSWERS/bucket" >"$ANSWERS/discard" 2>&1; }
 
 # --- One is made ---
@@ -56,6 +65,10 @@ if discard; then fail "without any shop in the database, all files of the bucket
 [[ -z $(goes_in_30_days) ]] || fail "discard-unknown-files.sh refuses an empty database, but only afterwards"
 
 look || fail "a new server has no backup: $(cat "$ANSWERS/look")"
+# As on a new server, where the database that is replaced has nothing in it.
+server exec -T db pg_dump --username postgres --format custom carservice >"$backups/empty.dump"
+restore "$backups/empty.dump" || { cat "$ANSWERS/restore" >&2; fail "restore.sh does not work on an empty database"; }
+rm "$backups"/*-restore.dump "$backups/empty.dump"
 sql "INSERT INTO shops (id, name, logo_key, currency, time_zone, status, version, created_at, updated_at)
      VALUES ('$shop', 'Before', '$logo', 'RON', 'Europe/Bucharest', 'ACTIVE', 0, now(), now());
      INSERT INTO users (id, shop_id, email, full_name, password_hash, role, active, version, created_at, updated_at)
@@ -68,6 +81,10 @@ sql "INSERT INTO shops (id, name, logo_key, currency, time_zone, status, version
      INSERT INTO platform_admin_sessions (token_hash, admin_id, created_at, expires_at)
      SELECT 'x', id, now(), now() + interval '1 hour' FROM shops"
 attach "$photo"
+sql "INSERT INTO shops (id, name, currency, time_zone, status, closed_at, version, created_at, updated_at)
+     SELECT id::uuid, name, 'RON', 'Europe/Bucharest', status, closed_at::timestamptz, 0, now() - interval '9 days', now() - interval '9 days'
+     FROM (VALUES ('$closed', 'closed', 'ACTIVE', NULL), ('$opened', 'opened', 'SUSPENDED', '$(days_ago 9 %Y-%m-%d) 12:00Z'),
+                  ('$suspended', 'suspended', 'ACTIVE', NULL)) AS s (id, name, status, closed_at)"
 night_falls
 wait_for is_saved || fail "nobody made a backup in the night"
 sleep 3
@@ -82,7 +99,10 @@ ok "every night has one backup, made by a role that can only read"
 
 head -c $(($(wc -c <"$good") * 9 / 10)) "$good" >"$backups/half.dump"
 # Since then the photo was deleted, there is a new one and a new logo, an upload broke off, and a customer was erased.
-sql "UPDATE shops SET name = 'After', logo_key = '$new_logo';
+sql "UPDATE shops SET name = 'After', logo_key = '$new_logo' WHERE id = '$shop';
+     UPDATE shops SET status = 'SUSPENDED', closed_at = '$day 12:00Z', updated_at = now() WHERE id = '$closed';
+     UPDATE shops SET status = 'ACTIVE', closed_at = NULL, updated_at = now() WHERE id = '$opened';
+     UPDATE shops SET status = 'SUSPENDED', updated_at = now() WHERE id = '$suspended';
      DELETE FROM attachments;
      INSERT INTO stored_object_deletions (object_key, due_at, shop_id, size_bytes)
      VALUES ('$photo', now() + interval '20 days', '$shop', 1), ('$logo', now() + interval '20 days', '$shop', 1),
@@ -91,13 +111,17 @@ sql "UPDATE shops SET name = 'After', logo_key = '$new_logo';
 attach "$new_photo"
 
 if restore "$backups/half.dump"; then fail "restore.sh accepts half a file"; fi
-[[ $(sql "SELECT name FROM shops") == After ]] || fail "restore.sh changed the database before it had read the whole file"
+[[ $(sql "SELECT name FROM shops WHERE id = '$shop'") == After ]] || fail "restore.sh changed the database before it had read the whole file"
 [[ $(server ps --services --status running | grep -cx api) == 1 ]] || fail "restore.sh stopped the API for half a file"
 
 restore "$good" || { cat "$ANSWERS/restore" >&2; fail "restore.sh did not work"; }
-[[ $(sql "SELECT name FROM shops") == Before ]] || fail "restore.sh did not bring the data back"
+[[ $(sql "SELECT name FROM shops WHERE id = '$shop'") == Before ]] || fail "restore.sh did not bring the data back"
 [[ $(sql "SELECT count(*) FROM user_sessions WHERE revoked_at IS NULL") == 0 ]] || fail "sessions from the backup are open again"
 [[ $(sql "SELECT count(*) FROM platform_admin_sessions") == 0 ]] || fail "sessions of platform admins from the backup are open again"
+since_then="closed SUSPENDED $day, opened ACTIVE open, suspended SUSPENDED open"
+[[ $(states) == "$since_then" ]] || fail "after a restore the shops are: $(states)"
+grep -q 'are so again: 3' "$ANSWERS/restore" || fail "restore.sh does not say how many shops it has changed: $(cat "$ANSWERS/restore")"
+[[ $(sql "SELECT version FROM shops WHERE id = '$shop'") == 0 ]] || fail "restore.sh changes a shop that nobody has closed"
 replaced=$(find "$backups" -name '*Z-restore.dump')
 [[ -n $replaced ]] || fail "restore.sh did not save what it replaced"
 grep -q After <<<"$(server exec -T db pg_restore --data-only --table shops --file - <"$replaced")" || fail "restore.sh saved something else than it replaced"
@@ -115,10 +139,16 @@ echo 'logs/today.txt' >"$ANSWERS/bucket"
 if discard; then fail "discard-unknown-files.sh accepts a list without a file of ours"; fi
 
 restore "$replaced" || { cat "$ANSWERS/restore" >&2; fail "a restore cannot be undone"; }
-[[ $(sql "SELECT name || count(attachments.id) FROM shops, attachments GROUP BY name") == After1 ]] || fail "after undoing a restore, something is missing"
+[[ $(sql "SELECT name || count(attachments.id) FROM shops JOIN attachments ON shop_id = shops.id GROUP BY name") == After1 ]] || fail "after undoing a restore, something is missing"
 [[ $(goes_in_30_days) == "$nobodys" ]] || fail "undoing a restore deletes these files: $(goes_in_30_days)"
 [[ $(waiting '0 hours' '1 hour') == "$half_sent" ]] || fail "undoing a restore changes when a broken upload is deleted"
 ok "a file that the database in use knows stays, all others go after 30 days, also when a restore is undone"
+
+# The files of both restores still say that this shop is closed. Only the newest state counts.
+sql "UPDATE shops SET status = 'ACTIVE', closed_at = NULL, updated_at = now() WHERE id = '$closed'"
+restore "$good" || { cat "$ANSWERS/restore" >&2; fail "restore.sh does not work a third time"; }
+[[ $(states) == 'closed ACTIVE open, opened ACTIVE open, suspended SUSPENDED open' ]] || fail "after a third restore the shops are: $(states)"
+ok "a shop that was closed, opened or suspended after the backup stays so"
 
 # --- One fails ---
 

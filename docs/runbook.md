@@ -245,6 +245,10 @@ was erased, the table `erasures`, over from the database it replaces. The API er
 that, it needs a release that knows the table. If the script stops because `erasures` does not exist, deploy a newer
 release and run it again.
 
+**Shops keep the state they had last.** One that was closed or suspended after the backup is so again, with the same day on
+which everything is deleted, and one that was opened again stays open. The script says how many it has changed. If it says
+that the backup is from before shops could be closed, look at them yourself in `/admin`.
+
 **Photos and documents stay as they are.** Files that the backup does not know, because they were sent after it, are deleted
 30 days after the restore. The script takes their keys from the database it replaces and says how many there are. Until
 then the restore can be undone, though what was entered after it is lost: run `restore.sh` again with the file
@@ -275,7 +279,8 @@ and the bucket.
    ran last.
 2. Copy the backup to `/opt/carservice/backups/` and restore it as above.
 3. **People who were erased after this backup are back, and nothing here knows who they were.** Ask each owner whom they
-   have erased since then, and have them do it again. A shop that was closed since then is open again: ask its owner too.
+   have erased since then, and have them do it again. A shop that was closed or suspended since then is open again, and one that was opened is
+   closed: ask the owners, and look at your emails.
 4. Files that were sent after the backup are in the bucket, but no page shows them and nothing will ever delete them. The
    key of the API cannot list the bucket. So make another one at the provider that can only list it. On your own computer,
    write it in a file `bucket.env`:
@@ -538,8 +543,8 @@ back at all, because they were deleted at once. A customer who was erased by mis
    ```
 
    A row without a name is not in this backup, so it was erased or added at another time.
-3. The restore has also brought back the password that the thief knows. The shop is still suspended: go through step 4 and 5 of
-   [An owner has lost the account](#an-owner-has-lost-the-account) now, also if you did that before.
+3. The restore has also brought back the password that the thief knows. The shop is still suspended: go through steps 4 and
+   5 of [An owner has lost the account](#an-owner-has-lost-the-account) now, also if you did that before.
 4. For 30 days the entries are still in the file `<time>-restore.dump` of this restore, and every later restore reads them
    again. Then repeat step 2.
 
