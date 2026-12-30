@@ -180,6 +180,26 @@ class RequestKeyIT {
                 .containsOnly(1);
     }
 
+    /** Otherwise the total in the answer could be from before the change of the colleague, and the lines from after it. */
+    @Test
+    void letsARepeatWaitForAChangeThatIsUnderWay() {
+        change(work, key, workChange(owner.userId(), 0)).expect(200);
+
+        List<ApiResponse> answers = queue.at(
+                "vehicles",
+                car,
+                List.of(
+                        () -> change(
+                                work,
+                                UUID.randomUUID(),
+                                with(workChange(owner.userId(), 1), "description", "Text de la colegă")),
+                        () -> change(work, key, workChange(owner.userId(), 0))));
+
+        answers.getFirst().expect(200);
+        assertThat(answers.getLast().expect(200).json().get("version").intValue())
+                .isEqualTo(2);
+    }
+
     /** The answer would show another job than the one in the address. */
     @Test
     void refusesAKeyThatHasChangedAnotherJob() {

@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -219,6 +220,18 @@ class PushIT {
                     .allSatisfy(message -> assertThat(message.headers() + message.text())
                             .doesNotContain(plate, "Pătrașcu", "Aurel", "distribuția", "Ioana", "Atelier")));
         }
+    }
+
+    /** Of eleven, the one that has not registered for the longest time hears nothing. */
+    @Test
+    void tellsTenPhonesOfOnePersonAndNoMore() {
+        List<String> newer = Stream.generate(PushIT::newAddress).limit(10).toList();
+        newer.forEach(each -> register(shops.signInOnMobile(mechanic.email(), mechanic.password()), "ANDROID", each));
+
+        assertMessagesAfterOneMoreJob(0);
+
+        newer.forEach(each ->
+                await().untilAsserted(() -> assertThat(server.messagesTo(each)).hasSize(1)));
     }
 
     @Test
