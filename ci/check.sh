@@ -53,9 +53,11 @@ mkdir -p "$server/releases/r1-1" "$server/db" "$server/backups"
 cp -R deploy/. "$server/releases/r1-1"
 cp deploy/db/create-role.sh "$server/db"
 sed -e 's/^SITE_DOMAIN=.*/SITE_DOMAIN=carservice.test/' -e 's|^WEB_FILES_ORIGIN=.*|WEB_FILES_ORIGIN=https://files.example|' \
+  -e 's/^WEB_APP_ID=.*/WEB_APP_ID=ro.carservice.app.staging/' -e 's/^WEB_APPLE_TEAM=.*/WEB_APPLE_TEAM=TEAM123456/' \
+  -e 's/^WEB_ANDROID_CERTIFICATE=.*/WEB_ANDROID_CERTIFICATE=AB:CD:EF/' \
   -e '/_DSN=$/!s/=$/=x/' deploy/.env.example >"$server/.env"
 sed -e 's/^APP_MAIL_FROM=.*/APP_MAIL_FROM=no-reply@carservice.test/' -e 's/^APP_MAIL_SUPPORT=.*/APP_MAIL_SUPPORT=help@carservice.test/' \
-  -e 's/^SPRING_MAIL_HOST=.*/SPRING_MAIL_HOST=mail/' \
+  -e 's/^SPRING_MAIL_HOST=.*/SPRING_MAIL_HOST=mail/' -e 's/^#APP_CLIENTS_MINIMUM=.*/APP_CLIENTS_MINIMUM=2.0.0/' \
   -e '/_SECRET=$/!s/=$/=x/' -e "s|_SECRET=\$|&$(openssl rand -base64 32)|" deploy/api.env.example >"$server/api.env"
 mkdir "$ANSWERS/bin"
 # macOS has no flock, and nobody else deploys here.
@@ -91,6 +93,7 @@ ci/check/admins.sh
 ci/check/app.sh
 ci/check/mail.sh
 ci/check/uploads.sh
+ci/check/apps.sh
 ci/check/limits.sh
 ci/check/https.sh
 ci/check/logs.sh
