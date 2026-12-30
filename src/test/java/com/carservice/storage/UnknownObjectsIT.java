@@ -34,6 +34,7 @@ class UnknownObjectsIT {
     private static final Duration THIRTY_DAYS = Duration.ofDays(30);
     private static final int UPLOADS_AT_ONCE = 8;
     private static final Duration LONG_ENOUGH = Duration.ofSeconds(5);
+    private static final Duration TOO_LONG = Duration.ofMinutes(2);
 
     @Autowired
     private ScheduledDeletions deletions;
@@ -100,12 +101,18 @@ class UnknownObjectsIT {
                     }
                 }));
             }
-            long end = System.nanoTime() + LONG_ENOUGH.toNanos();
-            while (System.nanoTime() < end) {
-                scheduleUnknown(List.copyOf(bucket), Instant.now().plus(THIRTY_DAYS));
-                questions++;
+            long start = System.nanoTime();
+            try {
+                // A slow machine takes longer for as many tries. If it never gets there, the numbers below say so.
+                while (System.nanoTime() - start < LONG_ENOUGH.toNanos()
+                        || (questions <= 10 || saved.size() <= 1000)
+                                && System.nanoTime() - start < TOO_LONG.toNanos()) {
+                    scheduleUnknown(List.copyOf(bucket), Instant.now().plus(THIRTY_DAYS));
+                    questions++;
+                }
+            } finally {
+                over.set(true);
             }
-            over.set(true);
             for (Future<?> upload : uploads) {
                 upload.get();
             }
