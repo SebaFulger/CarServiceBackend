@@ -23,6 +23,7 @@ public final class Turns {
     /** Whoever holds a turn keeps the one of the shop in here. After that nobody needs it any more. */
     private final LoadingCache<UUID, Semaphore> shops;
 
+    /** @param timeout for the turn of the shop and the one among all shops together */
     public Turns(int atOnce, int perShop, Duration timeout) {
         this.all = new Semaphore(atOnce, true);
         this.timeout = timeout;
@@ -31,10 +32,11 @@ public final class Turns {
 
     /** @throws ApiException with RATE_LIMITED if nobody finishes in time. Otherwise end it, or it is never free again. */
     public Turn take(UUID shopId) {
+        long deadline = System.nanoTime() + timeout.toNanos();
         Semaphore ofShop = shops.get(shopId);
-        waitFor(ofShop);
+        waitFor(ofShop, deadline);
         try {
-            waitFor(all);
+            waitFor(all, deadline);
         } catch (ApiException e) {
             ofShop.release();
             throw e;
@@ -45,9 +47,9 @@ public final class Turns {
         };
     }
 
-    private void waitFor(Semaphore free) {
+    private static void waitFor(Semaphore free, long deadline) {
         try {
-            if (free.tryAcquire(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
+            if (free.tryAcquire(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)) {
                 return;
             }
         } catch (InterruptedException e) {

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
@@ -50,6 +51,25 @@ class TurnsTest {
 
         assertThat(second).succeedsWithin(Duration.ofSeconds(10));
         turns.take(SHOP).close();
+    }
+
+    /** First for a turn of the shop, then for one among all. The callers count on the time that they have set. */
+    @Test
+    void doesNotWaitTwiceAsLongForTwoTurns() throws InterruptedException {
+        var turns = new Turns(2, 1, Duration.ofSeconds(2));
+        Turns.Turn first = turns.take(SHOP);
+        turns.take(OTHER_SHOP);
+        // Next in line for what the first one gives back.
+        CompletableFuture<Void> second = CompletableFuture.runAsync(() -> turns.take(UUID.randomUUID()));
+        Instant start = Instant.now();
+        CompletableFuture<Void> third = CompletableFuture.runAsync(() -> assertRefused(turns, SHOP));
+        Thread.sleep(Duration.ofMillis(1500));
+
+        first.close();
+
+        assertThat(second).succeedsWithin(Duration.ofSeconds(1));
+        assertThat(third).succeedsWithin(Duration.ofSeconds(10));
+        assertThat(Duration.between(start, Instant.now())).isLessThan(Duration.ofSeconds(3));
     }
 
     private static void assertRefused(Turns turns, UUID shop) {
