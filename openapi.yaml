@@ -821,6 +821,7 @@ paths:
       description: |
         Roles: OWNER. For a request under the GDPR. The vehicles they own now, all work on those, and work they brought
         other vehicles in for. Files are named here and downloaded from the page of the vehicle. Counts as an export.
+        400 `EXPORT_TOO_LARGE` for more than 10,000 vehicles, jobs or files.
       responses:
         "200":
           description: Data of the customer
@@ -919,8 +920,8 @@ paths:
       description: |
         Roles: OWNER, MECHANIC. The history stays with the vehicle. With `TRANSFER`, past work keeps the customer who
         brought the vehicle in, and its share links stop working. With `CORRECTION`, past work that names the wrong
-        customer gets the right one. A vehicle without a customer hands its first one to all its past work, in both
-        modes. 404 `CUSTOMER_NOT_FOUND` if the customer does not exist in the shop. An archived customer may get a
+        customer gets the right one, and the links go on working. A vehicle without a customer hands its first one to all
+        its past work, in both modes. The links follow the mode then too. 404 `CUSTOMER_NOT_FOUND` if the customer does not exist in the shop. An archived customer may get a
         vehicle, and stays archived. The audit log has `CUSTOMER_CHANGED` for a transfer and `CUSTOMER_CORRECTED` for a
         correction.
 
@@ -1409,7 +1410,8 @@ paths:
       summary: Make a link that shows a vehicle's history, or one job, without an account
       description: |
         Roles: OWNER, MECHANIC. 404 `VEHICLE_NOT_FOUND`, or `SERVICE_RECORD_NOT_FOUND` also if the job belongs to another
-        vehicle.
+        vehicle. A link for a job that is not finished can be made, and its report is empty until the job is done. A link
+        goes on working when the colleague who made it leaves.
       requestBody:
         required: true
         content:
