@@ -89,7 +89,7 @@ class NewWorkMessages {
         }
     }
 
-    /** Sessions are asked again: one that has only expired keeps its phone until it is deleted at night. */
+    /** Sessions are asked again: one that has only expired, or was not used for too long, still has its phone. */
     private List<PushDevice> phonesOf(UUID userId) {
         List<PushDevice> phones = devices.findOf(userId);
         Set<UUID> open =

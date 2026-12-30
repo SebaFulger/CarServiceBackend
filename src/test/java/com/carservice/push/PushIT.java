@@ -258,9 +258,11 @@ class PushIT {
         assertMessagesAfterOneMoreJob(0);
     }
 
-    @Test
-    void sendsNothingOnceASessionIsTooOld() {
-        clock.advance(Duration.ofDays(90));
+    /** A session ends after 14 days without use, and after 90 in any case. */
+    @ParameterizedTest
+    @ValueSource(ints = {14, 90})
+    void sendsNothingOnceASessionIsTooOld(int days) {
+        clock.advance(Duration.ofDays(days));
         owner = shops.signIn(owner.email(), owner.password());
 
         assertMessagesAfterOneMoreJob(0);
