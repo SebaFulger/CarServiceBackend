@@ -22,12 +22,12 @@ interface AuditEntryRepository extends Repository<AuditEntry, UUID> {
 
     Page<AuditEntry> findAll(Specification<AuditEntry> filter, Pageable page);
 
-    /** What was changed or deleted. Reads the whole entries, because their changes are JSON. */
+    /** Oldest first. Reads the whole entries, because their changes are JSON. */
     @Query("""
             select e from AuditEntry e
-            where e.subjectType = :subject and e.occurredAt > :since
-              and e.action in (com.carservice.audit.AuditAction.UPDATED, com.carservice.audit.AuditAction.DELETED)""")
-    List<AuditEntry> findChanges(AuditSubject subject, Instant since);
+            where e.subjectType = :subject and e.occurredAt > :since and e.action in :actions
+            order by e.occurredAt, e.id""")
+    List<AuditEntry> findActions(AuditSubject subject, Collection<AuditAction> actions, Instant since);
 
     /** Also finds people who have left. */
     @Query("select new com.carservice.audit.AuditEntryResponse$Person(u.id, u.fullName) from User u where u.id in :ids")

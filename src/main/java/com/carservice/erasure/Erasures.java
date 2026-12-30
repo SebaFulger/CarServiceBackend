@@ -2,11 +2,9 @@ package com.carservice.erasure;
 
 import com.carservice.common.time.SqlTime;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -23,7 +21,7 @@ class Erasures {
     /** An erased customer who is in the database again. */
     record ReturnedCustomer(UUID shopId, UUID id) {}
 
-    private static final Duration DAY = Duration.ofDays(1);
+    record ErasedCustomer(UUID id, Instant erasedAt) {}
 
     private final JdbcClient jdbc;
     private final Clock clock;
@@ -43,23 +41,17 @@ class Erasures {
                 .listOfRows();
     }
 
-    /**
-     * The caller has locked the shop. What a restore made necessary again counts with the day of the first time.
-     *
-     * @return empty if the shop has erased fewer than the given number of customers in the last 24 hours
-     */
-    Optional<Duration> waitForNextCustomer(UUID shopId, int perDay) {
-        Instant now = clock.instant();
+    /** The time is that of the first erasure, also if it had to be repeated after a restore. */
+    List<ErasedCustomer> findErasedCustomers(UUID shopId, Instant since) {
         return jdbc.sql("""
-                        SELECT erased_at FROM erasures
-                         WHERE shop_id = :shopId AND kind = 'CUSTOMER' AND erased_at > :aDayAgo
-                         ORDER BY erased_at DESC LIMIT 1 OFFSET :others""")
+                        SELECT subject AS id, erased_at FROM erasures
+                         WHERE shop_id = :shopId AND kind = 'CUSTOMER' AND erased_at > :since""")
                 .param("shopId", shopId)
-                .param("aDayAgo", SqlTime.utc(now.minus(DAY)))
-                .param("others", perDay - 1)
-                .query(OffsetDateTime.class)
-                .optional()
-                .map(erasedAt -> Duration.between(now, erasedAt.toInstant().plus(DAY)));
+                .param("since", SqlTime.utc(since))
+                .query((row, number) -> new ErasedCustomer(
+                        row.getObject("id", UUID.class),
+                        row.getObject("erased_at", OffsetDateTime.class).toInstant()))
+                .list();
     }
 
     /** @return false if it is not time yet, or if somebody else was faster or has opened the shop again */

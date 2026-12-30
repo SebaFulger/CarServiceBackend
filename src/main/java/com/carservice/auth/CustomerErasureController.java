@@ -33,8 +33,8 @@ class CustomerErasureController {
     @RolesAllowed("OWNER")
     @GetMapping
     @Refuses(404)
-    CustomerErasureResponse getCustomerErasure(@PathVariable UUID id) {
-        return erasing.preview(id);
+    CustomerErasureResponse getCustomerErasure(@AuthenticationPrincipal SignedInUser me, @PathVariable UUID id) {
+        return erasing.preview(me, id);
     }
 
     @RolesAllowed("OWNER")

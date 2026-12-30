@@ -10,7 +10,7 @@ interface CustomerErasureRepository extends Repository<Customer, UUID> {
 
     /** By the same rule as {@link Erasures#eraseCustomer}: whatever belongs to the vehicles that the customer owns now. */
     @Query("""
-            select new com.carservice.erasure.CustomerErasureResponse(
+            select new com.carservice.erasure.ErasureSize(
                 cast((select count(v) from Vehicle v where v.customerId = c.id) as integer),
                 cast((select count(r) from ServiceRecord r join Vehicle v on v.id = r.vehicleId
                        where v.customerId = c.id) as integer),
@@ -18,5 +18,5 @@ interface CustomerErasureRepository extends Repository<Customer, UUID> {
                        where v.customerId = c.id) as integer))
             from Customer c
             where c.id = :customerId""")
-    Optional<CustomerErasureResponse> count(UUID customerId);
+    Optional<ErasureSize> count(UUID customerId);
 }
