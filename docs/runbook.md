@@ -541,8 +541,8 @@ If a job that signs fails, repair the key and choose "Re-run failed jobs": the a
 ### The contract of the oldest app
 
 `openapi-oldest-app.yaml` is what the API promised to the oldest app that is let in. CI compares `openapi.yaml` with it and
-fails if something goes away, gets narrower or is newly required, or if an answer can have a new value. The file cannot be
-missing by mistake after it was on `main` once, but **nothing notices if nobody ever copies it.**
+fails if something goes away, gets narrower or is newly required. The file cannot be missing by mistake after it was on
+`main` once, but **nothing notices if nobody ever copies it.**
 
 | When | From which release |
 |---|---|

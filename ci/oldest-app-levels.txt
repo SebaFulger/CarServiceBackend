@@ -4,6 +4,9 @@
 response-optional-property-removed err
 optional-response-header-removed err
 
+# It refuses a new value in an answer. An app shows it as "other", and an unknown error as the general one.
+response-property-enum-value-added info
+
 # It lets go what the older contract already called deprecated. Here only a higher minimum ends something.
 api-path-removed-with-deprecation err
 api-removed-with-deprecation err
