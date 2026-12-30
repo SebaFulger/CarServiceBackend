@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-record JobTemplateResponse(
+public record JobTemplateResponse(
         UUID id,
         String name,
         @Nullable String description,

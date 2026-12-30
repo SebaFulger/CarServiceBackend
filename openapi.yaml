@@ -66,6 +66,8 @@ tags:
     description: Photos, documents and the shop's logo
   - name: search
     description: Search as you type over the whole shop
+  - name: offline
+    description: What a phone keeps for places without a signal
   - name: documents
     description: PDF reports, share links and CSV exports
   - name: audit-log
@@ -1389,6 +1391,36 @@ paths:
       responses:
         "204": { description: File deleted }
         "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /offline-copy:
+    get:
+      tags: [offline]
+      operationId: getOfflineCopy
+      summary: Everything a phone keeps for places without a signal
+      description: |
+        Roles: any. Always the whole copy, never only what is new: what was deleted or erased is simply missing in the next
+        one. Send the `ETag` of the last answer in `If-None-Match`. If nothing has changed the answer is 304 without a
+        body.
+
+        - `vehicles`: at most 5,000, the ones changed last.
+        - `serviceRecords`: all that are `DRAFT` or `IN_PROGRESS`, and those of the last 30 days. At most 500, newest first.
+        - `jobTemplates`: at most 200, by name.
+      parameters:
+        - name: If-None-Match
+          in: header
+          schema: { type: string, maxLength: 100 }
+      responses:
+        "200":
+          description: The copy
+          headers:
+            ETag:
+              required: true
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OfflineCopy" }
+        "304": { description: The phone already has it }
         default: { $ref: "#/components/responses/Error" }
 
   /search:
@@ -3015,3 +3047,18 @@ components:
       properties:
         reason: { type: string, minLength: 3, maxLength: 500 }
         version: { type: integer, format: int32 }
+
+    OfflineCopy:
+      type: object
+      required: [complete, vehicles, serviceRecords, jobTemplates]
+      properties:
+        complete: { type: boolean, description: False if a limit left something out. }
+        vehicles:
+          type: array
+          items: { $ref: "#/components/schemas/Vehicle" }
+        serviceRecords:
+          type: array
+          items: { $ref: "#/components/schemas/ServiceRecord" }
+        jobTemplates:
+          type: array
+          items: { $ref: "#/components/schemas/JobTemplate" }

@@ -141,6 +141,9 @@ class OpenApiConfig {
                         .getResponses()
                         .get("200")
                         .content(jsonOf(answer.value().getSimpleName()));
+                if (answer.unlessKnown()) {
+                    operation.getResponses().addApiResponse("304", new ApiResponse().description("Not modified"));
+                }
             }
             if (answersWithAFile(handler)) {
                 operation.getResponses().get("200").content(filesOf(producedBy(handler)));

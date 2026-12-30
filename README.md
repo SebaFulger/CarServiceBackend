@@ -151,6 +151,8 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.documents.turn-timeout` | `5s` | How long the next one waits for its turn. Then 429 `RATE_LIMITED` |
 | `app.documents.logo-timeout` | `2s` | After this, a PDF is made without the logo |
 | `app.documents.max-logo-size` | `1MB` | A larger file in the storage is not opened |
+| `app.offline.copies-at-once`, `app.offline.copies-per-shop` | `40`, `5` | Copies for phones that are read and sent at the same time, for all shops together and for one of them. A phone that has the newest one already is not counted |
+| `app.offline.longest-copy`, `app.offline.turn-timeout` | `2m`, `5s` | After the first, a phone that is still reading is cut off. After the second, one that waits for its turn gets 429 `RATE_LIMITED` |
 | `app.storage.timeout`, `app.scanner-timeout` | `10s` each | Then an upload is refused. Together, and with five more for a logo, less than the 30 seconds that nginx waits |
 | `app.scanner-port` | `3310` | Of clamd |
 | `app.storage.address-lifetime` | `5m` | How long the address of a file works |
@@ -225,6 +227,15 @@ stopped, for whatever reason, gets the answer of one that never existed.
 A CSV file is read 500 rows at a time and sent at once, so it needs little memory whatever its size. Between two parts
 there is no transaction and no database connection. `X-Accel-Buffering: no` tells nginx not to collect it. If something
 fails in the middle, the connection is closed without the usual end, so that nobody takes half a file for all of it.
+
+## The copy on a phone
+
+`GET /offline-copy` has all that a phone keeps for places without a signal, always as a whole, so whoever was erased is
+missing in the next one (ADR 0017). It is written like a CSV file, some rows at a time.
+
+Its `ETag` is made in the database, of the id and the version of every row. A newest time would not do: a transaction that
+began earlier can end later. **When the answer gets another field, count up `SHAPE` in `OfflineCopyReader`,** or phones keep
+their old copy until something else changes.
 
 ## Health and metrics
 

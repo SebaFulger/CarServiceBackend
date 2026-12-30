@@ -193,6 +193,12 @@ app:
     turn-timeout: 5s
     logo-timeout: 2s
     max-logo-size: 1MB
+  offline:
+    # Each holds a thread for as long as its phone reads, which can be long without a good signal, and about a megabyte.
+    copies-at-once: 40
+    copies-per-shop: 5
+    longest-copy: 2m
+    turn-timeout: 5s
   rate-limits:
     account-requests-per-hour: 10
     sign-ins-per-minute: 20

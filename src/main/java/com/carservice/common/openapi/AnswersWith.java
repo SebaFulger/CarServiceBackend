@@ -11,4 +11,7 @@ import java.lang.annotation.Target;
 public @interface AnswersWith {
 
     Class<?> value();
+
+    /** Whether a client that has the answer already gets a 304 instead. */
+    boolean unlessKnown() default false;
 }

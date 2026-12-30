@@ -2,6 +2,7 @@ package com.carservice.document;
 
 import com.carservice.common.Language;
 import com.carservice.common.openapi.Refuses;
+import com.carservice.common.web.Answers;
 import com.carservice.tenancy.SignedInUser;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.servlet.http.HttpServletResponse;
@@ -66,6 +67,6 @@ class ExportController {
 
     private static OutputStream csv(HttpServletResponse response, String fileName) throws IOException {
         response.setHeader(HttpHeaders.CONTENT_DISPOSITION, Downloads.disposition(fileName));
-        return Downloads.unbuffered(response, "text/csv;charset=UTF-8");
+        return Answers.unbuffered(response, "text/csv;charset=UTF-8");
     }
 }

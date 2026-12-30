@@ -2,6 +2,7 @@ package com.carservice.document;
 
 import com.carservice.common.openapi.AnswersWith;
 import com.carservice.common.openapi.Refuses;
+import com.carservice.common.web.Answers;
 import com.carservice.tenancy.SignedInUser;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.servlet.http.HttpServletResponse;
@@ -30,6 +31,6 @@ class CustomerExportController {
     @Refuses({404, 429})
     void exportCustomer(@AuthenticationPrincipal SignedInUser me, @PathVariable UUID id, HttpServletResponse response)
             throws IOException {
-        exports.customer(me, id, () -> Downloads.unbuffered(response, MediaType.APPLICATION_JSON_VALUE));
+        exports.customer(me, id, () -> Answers.unbuffered(response, MediaType.APPLICATION_JSON_VALUE));
     }
 }

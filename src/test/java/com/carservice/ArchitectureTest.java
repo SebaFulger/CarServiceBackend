@@ -71,6 +71,8 @@ class ArchitectureTest {
             .definedBy("com.carservice.auth..")
             .layer("document")
             .definedBy("com.carservice.document..")
+            .layer("offline")
+            .definedBy("com.carservice.offline..")
             .layer("erasure")
             .definedBy("com.carservice.erasure..")
             .layer("attachment")
@@ -103,26 +105,38 @@ class ArchitectureTest {
             .mayNotBeAccessedByAnyLayer()
             .whereLayer("document")
             .mayOnlyBeAccessedByLayers("auth")
+            .whereLayer("offline")
+            .mayNotBeAccessedByAnyLayer()
             .whereLayer("erasure")
             .mayOnlyBeAccessedByLayers("auth", "document")
             .whereLayer("attachment")
-            .mayOnlyBeAccessedByLayers("auth", "document", "erasure")
+            .mayOnlyBeAccessedByLayers("auth", "document", "offline", "erasure")
             .whereLayer("servicerecord")
-            .mayOnlyBeAccessedByLayers("auth", "document", "erasure", "attachment")
+            .mayOnlyBeAccessedByLayers("auth", "document", "offline", "erasure", "attachment")
             .whereLayer("jobtemplate")
-            .mayOnlyBeAccessedByLayers("auth", "document", "erasure", "attachment", "servicerecord")
+            .mayOnlyBeAccessedByLayers("auth", "document", "offline", "erasure", "attachment", "servicerecord")
             .whereLayer("vehicle")
-            .mayOnlyBeAccessedByLayers("auth", "document", "erasure", "attachment", "servicerecord", "jobtemplate")
+            .mayOnlyBeAccessedByLayers(
+                    "auth", "document", "offline", "erasure", "attachment", "servicerecord", "jobtemplate")
             .whereLayer("customer")
             .mayOnlyBeAccessedByLayers(
-                    "auth", "document", "erasure", "attachment", "servicerecord", "jobtemplate", "vehicle")
+                    "auth", "document", "offline", "erasure", "attachment", "servicerecord", "jobtemplate", "vehicle")
             .whereLayer("user")
             .mayOnlyBeAccessedByLayers(
-                    "auth", "document", "erasure", "attachment", "servicerecord", "jobtemplate", "vehicle", "customer")
+                    "auth",
+                    "document",
+                    "offline",
+                    "erasure",
+                    "attachment",
+                    "servicerecord",
+                    "jobtemplate",
+                    "vehicle",
+                    "customer")
             .whereLayer("shop")
             .mayOnlyBeAccessedByLayers(
                     "auth",
                     "document",
+                    "offline",
                     "erasure",
                     "attachment",
                     "servicerecord",
@@ -134,6 +148,7 @@ class ArchitectureTest {
             .mayOnlyBeAccessedByLayers(
                     "auth",
                     "document",
+                    "offline",
                     "erasure",
                     "attachment",
                     "servicerecord",
@@ -146,6 +161,7 @@ class ArchitectureTest {
             .mayOnlyBeAccessedByLayers(
                     "auth",
                     "document",
+                    "offline",
                     "erasure",
                     "attachment",
                     "servicerecord",
@@ -158,6 +174,7 @@ class ArchitectureTest {
             .mayOnlyBeAccessedByLayers(
                     "auth",
                     "document",
+                    "offline",
                     "erasure",
                     "attachment",
                     "servicerecord",
@@ -170,6 +187,7 @@ class ArchitectureTest {
             .mayOnlyBeAccessedByLayers(
                     "auth",
                     "document",
+                    "offline",
                     "erasure",
                     "attachment",
                     "servicerecord",
@@ -182,6 +200,7 @@ class ArchitectureTest {
             .mayOnlyBeAccessedByLayers(
                     "auth",
                     "document",
+                    "offline",
                     "erasure",
                     "attachment",
                     "servicerecord",

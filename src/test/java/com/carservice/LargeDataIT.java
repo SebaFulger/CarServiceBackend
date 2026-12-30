@@ -122,6 +122,30 @@ class LargeDataIT {
                 .allMatch(page -> page.json().get("jobs").size() == 500);
     }
 
+    /** To several phones of a shop at once, as in the morning. */
+    @Test
+    void givesPhonesALargeCopy() {
+        addLongJobs(501);
+        insert("""
+                INSERT INTO vehicles (id, shop_id, license_plate, brand, model, notes, version, created_at, updated_at)
+                SELECT gen_random_uuid(), :shop, 'X' || n, 'Dacia', 'Logan', repeat('ț', 2000), 0, now(), now()
+                  FROM generate_series(1, 5000) AS n""");
+        jar.jdbc()
+                .sql("UPDATE service_records SET status = 'IN_PROGRESS' WHERE vehicle_id = ?")
+                .param(car)
+                .update();
+
+        List<ApiResponse> copies =
+                Race.of(5, () -> jar.api().get("/offline-copy").as(owner).send());
+
+        assertThat(copies).allSatisfy(copy -> {
+            JsonNode content = copy.expect(200).json();
+            assertThat(content.get("complete").booleanValue()).isFalse();
+            assertThat(content.get("vehicles")).hasSize(5000);
+            assertThat(content.get("serviceRecords")).hasSize(500);
+        });
+    }
+
     /** With 50 lines each, as many as a job can have. */
     private void addLongJobs(int howMany) {
         insert("""

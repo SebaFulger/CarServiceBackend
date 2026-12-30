@@ -10,6 +10,7 @@ import com.carservice.shop.ShopCurrencyChanging;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.SignedInUser;
 import java.time.Clock;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -23,7 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-class JobTemplateService {
+public class JobTemplateService {
 
     private final JobTemplateRepository templates;
     private final JobTemplateLineRepository lines;
@@ -47,13 +48,19 @@ class JobTemplateService {
     @Transactional(readOnly = true)
     PageResponse<JobTemplateResponse> list(Pageable page) {
         Page<JobTemplate> found = templates.findAll(page);
-        List<UUID> ids = found.map(JobTemplate::getId).getContent();
-        Map<UUID, List<TemplateLine>> linesByTemplate = lines.findByJobTemplateIdInOrderByPosition(ids).stream()
-                .collect(Collectors.groupingBy(
-                        JobTemplateLine::getJobTemplateId,
-                        Collectors.mapping(JobTemplateLine::content, Collectors.toList())));
-        return PageResponse.from(found.map(template ->
-                JobTemplateResponse.from(template, linesByTemplate.getOrDefault(template.getId(), List.of()))));
+        Map<UUID, List<TemplateLine>> linesOf = linesOf(found.getContent());
+        return PageResponse.from(found.map(
+                template -> JobTemplateResponse.from(template, linesOf.getOrDefault(template.getId(), List.of()))));
+    }
+
+    /** By name. Without those that are gone. */
+    @Transactional(readOnly = true)
+    public List<JobTemplateResponse> read(Collection<UUID> ids) {
+        List<JobTemplate> found = templates.findByIdInOrderByNameAscIdAsc(ids);
+        Map<UUID, List<TemplateLine>> linesOf = linesOf(found);
+        return found.stream()
+                .map(template -> JobTemplateResponse.from(template, linesOf.getOrDefault(template.getId(), List.of())))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -114,6 +121,14 @@ class JobTemplateService {
         lines.saveAll(IntStream.range(0, added.size())
                 .mapToObj(position -> new JobTemplateLine(id, position, added.get(position)))
                 .toList());
+    }
+
+    private Map<UUID, List<TemplateLine>> linesOf(List<JobTemplate> several) {
+        List<UUID> ids = several.stream().map(JobTemplate::getId).toList();
+        return lines.findByJobTemplateIdInOrderByPosition(ids).stream()
+                .collect(Collectors.groupingBy(
+                        JobTemplateLine::getJobTemplateId,
+                        Collectors.mapping(JobTemplateLine::content, Collectors.toList())));
     }
 
     private List<TemplateLine> linesOf(UUID id) {

@@ -139,6 +139,7 @@ class RolesIT {
             GET /exports/vehicles.csv     | 200 403 403 401
             GET /exports/service-records.csv | 200 403 403 401
             GET /search                   | 200 200 200 401
+            GET /offline-copy             | 200 200 200 401
             GET /audit-log                | 200 403 403 401
             POST /admin/sessions          | 201 201 201 201
             DELETE /admin/sessions/current | 401 401 401 401
@@ -340,6 +341,7 @@ class RolesIT {
             case "POST /share/report", "POST /share/report.pdf" ->
                 api.post(pathOf(cell)).json(link(shops.share(team.owner(), addVehicle())));
             case "GET /search" -> api.get("/search?q=dacia");
+            case "GET /offline-copy" -> api.get("/offline-copy");
             case "POST /job-templates" -> api.post("/job-templates").json(newTemplate());
             case "GET /job-templates/{id}" -> api.get("/job-templates/" + addTemplate());
             case "PUT /job-templates/{id}" ->

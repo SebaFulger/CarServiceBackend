@@ -91,6 +91,7 @@ class GrowingDataIT {
             GET /exports/vehicles.csv            | written while it is read, 500 rows at a time
             GET /exports/service-records.csv     | written while it is read, 500 rows at a time
             GET /search                          | the first five of each kind
+            GET /offline-copy                    | written while it is read, 200 vehicles or 25 jobs at a time. The database sums up its state
             GET /audit-log                       | a page
             POST /admin/sessions                 | a fixed few rows
             DELETE /admin/sessions/current       | a fixed few rows

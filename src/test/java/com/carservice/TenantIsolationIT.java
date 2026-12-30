@@ -612,6 +612,10 @@ class TenantIsolationIT {
                         201,
                         me -> api.post("/job-templates").json(with(newTemplate(), "name", nameOfTheirTemplate()))),
                 new Own("GET /search", 200, me -> api.get("/search?q=distributia")),
+                new Own("GET /offline-copy", 200, me -> {
+                    shops.addTemplate(me.owner());
+                    return api.get("/offline-copy");
+                }),
                 new Own("GET /exports/customers.csv", 200, me -> api.get("/exports/customers.csv")),
                 new Own("GET /exports/vehicles.csv", 200, me -> api.get("/exports/vehicles.csv")),
                 new Own("GET /exports/service-records.csv", 200, me -> api.get("/exports/service-records.csv")),

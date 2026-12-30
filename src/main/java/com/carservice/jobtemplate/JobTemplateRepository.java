@@ -1,6 +1,8 @@
 package com.carservice.jobtemplate;
 
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -18,6 +20,8 @@ interface JobTemplateRepository extends Repository<JobTemplate, UUID> {
     Optional<JobTemplate> findById(UUID id);
 
     Page<JobTemplate> findAll(Pageable page);
+
+    List<JobTemplate> findByIdInOrderByNameAscIdAsc(Collection<UUID> ids);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from JobTemplate t where t.id = :id")

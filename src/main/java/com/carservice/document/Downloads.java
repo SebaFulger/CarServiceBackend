@@ -1,8 +1,5 @@
 package com.carservice.document;
 
-import jakarta.servlet.http.HttpServletResponse;
-import java.io.IOException;
-import java.io.OutputStream;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -19,13 +16,6 @@ final class Downloads {
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, disposition("report.pdf"))
                 .body(file);
-    }
-
-    /** For what is read while it is sent. nginx would collect it in its memory while a slow client reads it. */
-    static OutputStream unbuffered(HttpServletResponse response, String contentType) throws IOException {
-        response.setContentType(contentType);
-        response.setHeader("X-Accel-Buffering", "no");
-        return response.getOutputStream();
     }
 
     static String disposition(String fileName) {

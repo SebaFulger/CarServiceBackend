@@ -4,6 +4,7 @@ import com.carservice.common.web.RequestIdFilter;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.ConstraintViolation;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
 import org.apache.tomcat.util.http.InvalidParameterException;
@@ -21,10 +22,12 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.http.converter.HttpMessageNotWritableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.web.firewall.RequestRejectedException;
+import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingPathVariableException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
@@ -102,7 +105,22 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         Stream<ConstraintViolation<?>> violations = e.getParameterValidationResults().stream()
                 .flatMap(result -> result.getResolvableErrors().stream()
                         .<ConstraintViolation<?>>map(error -> result.unwrap(error, ConstraintViolation.class)));
-        return answer(ErrorCode.VALIDATION_FAILED, FieldErrors.in(violations), headers, request);
+        List<ApiFieldError> asSent = FieldErrors.in(violations).stream()
+                .map(error -> new ApiFieldError(nameOnTheWire(error.field(), e), error.code()))
+                .toList();
+        return answer(ErrorCode.VALIDATION_FAILED, asSent, headers, request);
+    }
+
+    /** A header such as If-None-Match cannot have its name in Java. Everything else has. */
+    private static String nameOnTheWire(String parameter, HandlerMethodValidationException e) {
+        return e.getParameterValidationResults().stream()
+                .map(ParameterValidationResult::getMethodParameter)
+                .filter(checked -> parameter.equals(checked.getParameterName()))
+                .map(checked -> checked.getParameterAnnotation(RequestHeader.class))
+                .filter(Objects::nonNull)
+                .map(RequestHeader::name)
+                .findFirst()
+                .orElse(parameter);
     }
 
     @Override
