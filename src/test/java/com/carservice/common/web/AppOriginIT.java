@@ -55,6 +55,11 @@ class AppOriginIT {
                 .expectError(413, "PAYLOAD_TOO_LARGE");
         assertReadable(origin, api.get("/shop").header("X-Client-Version", "ios/0.9.0"))
                 .expectError(426, "CLIENT_TOO_OLD");
+        String tag = api.get("/offline-copy").as(owner).send().header("ETag");
+        // Without expect(): Spring leaves the headers about caching out of a 304.
+        assertThat(assertReadable(origin, api.get("/offline-copy").as(owner).header("If-None-Match", tag))
+                        .status())
+                .isEqualTo(304);
         assertThat(assertReadable(origin, api.post("/auth/mobile/login").json(signIn(locked, "gresit")))
                         .expectError(429, "TOO_MANY_ATTEMPTS")
                         .header("Retry-After"))
@@ -94,6 +99,10 @@ class AppOriginIT {
                 "https://evil.test",
                 "http://localhost",
                 "https://localhost:8443",
+                "https://localhost:443",
+                "https://localhost.",
+                "https://LOCALHOST",
+                "https://localhost, https://evil.test",
                 "https://localhost.evil.test",
                 "capacitor://evil.test",
                 "null"
@@ -113,6 +122,11 @@ class AppOriginIT {
     void keepsThePlatformAreaAndTheRestOfTheServerToThemselves() {
         for (String origin : APPS) {
             assertUnreadable(api.get("/admin/shops")
+                            .header("Authorization", "Bearer " + admins.signIn())
+                            .header("Origin", origin))
+                    .expect(200);
+            // The same page, and not what a comparison with the address would find.
+            assertUnreadable(api.get("/%61dmin/shops")
                             .header("Authorization", "Bearer " + admins.signIn())
                             .header("Origin", origin))
                     .expect(200);

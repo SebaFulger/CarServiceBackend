@@ -3,12 +3,16 @@ package com.carservice.common.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carservice.support.ApiClient;
+import com.carservice.support.ApiClient.Call;
 import com.carservice.support.ApiResponse;
 import com.carservice.support.Bodies;
 import com.carservice.support.IntegrationTest;
 import com.carservice.support.RegisteredEndpoints;
 import com.carservice.support.Session;
+import com.carservice.support.ShopRows;
+import com.carservice.support.TestFiles;
 import com.carservice.support.TestShops;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -24,6 +28,9 @@ class ClientVersionIT {
 
     @Autowired
     private TestShops shops;
+
+    @Autowired
+    private ShopRows rows;
 
     @Autowired
     private RegisteredEndpoints endpoints;
@@ -45,6 +52,34 @@ class ClientVersionIT {
                 answer.expectError(426, "CLIENT_TOO_OLD");
             }
         }
+    }
+
+    /** Nor does it count as a wrong password. */
+    @Test
+    void doesNothingForAnAppThatIsTooOldWhoeverIsSignedIn() {
+        Session owner = shops.registerOwner();
+        String car = shops.addVehicle(owner).toString();
+        List<String> before = rows.of(owner.shopId());
+
+        for (Call request : List.of(
+                api.post("/vehicles").as(owner).json(Bodies.newVehicle()),
+                api.post("/uploads/attachments?fileName=a.jpg&vehicleId=" + car)
+                        .as(owner)
+                        .file("image/jpeg", TestFiles.jpeg()),
+                api.put("/uploads/logo").as(owner).file("image/png", TestFiles.png()),
+                api.post("/auth/mobile/login").json(Bodies.signIn("a".repeat(70_000), "x")))) {
+            request.header("X-Client-Version", "android/0.9.0").send().expectError(426, "CLIENT_TOO_OLD");
+        }
+        for (int i = 0; i < 5; i++) {
+            api.post("/auth/mobile/login")
+                    .header("X-Client-Version", "android/0.9.0")
+                    .json(Bodies.signIn(owner.email(), "gresit"))
+                    .send()
+                    .expectError(426, "CLIENT_TOO_OLD");
+        }
+
+        assertThat(rows.of(owner.shopId())).isEqualTo(before);
+        shops.signInOnMobile(owner.email(), owner.password());
     }
 
     @Test
