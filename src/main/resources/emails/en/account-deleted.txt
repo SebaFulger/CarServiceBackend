@@ -1,0 +1,15 @@
+An account in your shop was deleted from CarService
+
+Hello,
+
+On {day}, an account in the team of the shop "{shop}" was deleted from CarService for good, by someone who was signed in to it and typed its password. The account cannot be brought back. The jobs and files stay with the shop, and say "Deleted account" where the name was.
+
+We cannot tell you whose account it was, because the name and the email address were deleted with it. Look at {site}, on the page "Team", who is still there.
+
+If someone of the team wanted this, there is nothing to do.
+
+Did nobody of the team want it? Then someone knows the password of the colleague who is missing. Invite them again on the page "Team", and ask them to choose another password, also wherever else they used the old one. Then write to us at {support}.
+
+You get this email because you are an owner of this shop.
+
+CarService

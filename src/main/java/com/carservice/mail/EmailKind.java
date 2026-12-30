@@ -12,7 +12,8 @@ public enum EmailKind {
     EMAIL_CHANGED(Limit.NONE),
     INVITATION(Limit.BY_SHOP_AND_ADDRESS),
     SHOP_CLOSED(Limit.NONE),
-    CUSTOMER_ERASED(Limit.NONE);
+    CUSTOMER_ERASED(Limit.NONE),
+    ACCOUNT_DELETED(Limit.NONE);
 
     private final Limit limit;
 

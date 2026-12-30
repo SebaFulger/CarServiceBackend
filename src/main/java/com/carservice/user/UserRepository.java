@@ -49,6 +49,11 @@ public interface UserRepository extends Repository<User, UUID> {
             order by u.email""")
     List<String> findEmailsOfOwnersAnd(Collection<UUID> others);
 
+    @Query("""
+            select u.email from User u
+            where u.role = com.carservice.tenancy.Role.OWNER and u.active and u.deletedAt is null order by u.email""")
+    List<String> findEmailsOfActiveOwners();
+
     @Query("select count(u) > 0 from User u where u.email = :email and u.deletedAt is null")
     boolean existsByEmail(String email);
 

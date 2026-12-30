@@ -6,6 +6,7 @@ import com.carservice.audit.AuditSubject;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.text.Texts;
+import com.carservice.mail.EmailKind;
 import com.carservice.mail.EmailQueue;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
@@ -52,6 +53,8 @@ public class AccountErasingService {
     }
 
     /**
+     * Tells the owners who stay, because whoever has a stolen password could do this too.
+     *
      * @param provenHash of the password that was just checked, outside of this transaction
      * @return false if the checked password is no longer the current one
      */
@@ -67,13 +70,16 @@ public class AccountErasingService {
                     emails.forgetPerson(me.userId(), caller.user().getEmail());
                     auditLog.record(me.userId(), AuditAction.ERASED, AuditSubject.USER, me.userId());
                     erase(caller.shop(), me.userId());
+                    // Now without the one who has gone. Whose account it was is in no row of the queue either.
+                    users.findEmailsOfActiveOwners()
+                            .forEach(email -> emails.add(EmailKind.ACCOUNT_DELETED, email, me.shopId(), null));
                     return true;
                 })
                 .orElse(false);
     }
 
     /**
-     * After a restore, which may have brought back a time when this was the only owner. They are gone all the same, and
+     * Without an email. After a restore, which may have brought back a time when this was the only owner. They are gone all the same, and
      * somebody has to look after the shop. The caller has opened its scope.
      *
      * @return false if somebody else was faster

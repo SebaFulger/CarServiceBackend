@@ -14,6 +14,7 @@ import com.carservice.support.ApiClient;
 import com.carservice.support.ApiResponse;
 import com.carservice.support.Bodies;
 import com.carservice.support.IntegrationTest;
+import com.carservice.support.Mailbox;
 import com.carservice.support.PdfFile;
 import com.carservice.support.RowQueue;
 import com.carservice.support.Session;
@@ -23,6 +24,7 @@ import com.carservice.support.TestShops;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -52,6 +54,9 @@ class AccountDeletionIT {
 
     @Autowired
     private RowQueue queue;
+
+    @Autowired
+    private Mailbox mailbox;
 
     @Autowired
     private ErasureJob job;
@@ -108,6 +113,39 @@ class AccountDeletionIT {
         assertThat(api.get("/users").as(owner).send().expect(200).items("fullName"))
                 .hasSize(1);
         assertThat(SharedPostgres.dump()).doesNotContain(leaver.email(), newEmail, NAME);
+    }
+
+    /** The email may be written a day later, and still says when it was. */
+    @Test
+    void tellsTheOwnersWhoStayWithoutSayingWho() {
+        Session second = shops.addColleague(owner, "OWNER");
+        Session mechanic = shops.addColleague(owner, "MECHANIC");
+        Session disabled = shops.addColleague(owner, "OWNER");
+        api.put("/users/" + disabled.userId())
+                .as(owner)
+                .json(with(with(colleagueChange(0), "role", "OWNER"), "active", false))
+                .send()
+                .expect(200);
+        Session leaver = shops.addColleague(owner, "OWNER", NAME);
+        Stream.of(owner, second, mechanic, disabled, leaver)
+                .forEach(person -> mailbox.unopened(person.email()).forEach(old -> mailbox.next(person.email())));
+
+        delete(leaver).expect(204);
+        jdbc.sql(
+                        "UPDATE outgoing_emails SET created_at = '2026-01-31T22:30Z' WHERE shop_id = ? AND kind = 'ACCOUNT_DELETED'")
+                .param(owner.shopId())
+                .update();
+
+        for (Session stays : List.of(owner, second)) {
+            assertThat(mailbox.unopened(stays.email())).hasSize(1);
+            assertThat(mailbox.next(stays.email()).text())
+                    .contains("Pe 1 februarie 2026", "nu mai poate fi adus înapoi", "„Echipă”")
+                    .doesNotContain(
+                            NAME, "Zenobia", leaver.email(), leaver.userId().toString());
+        }
+        for (Session other : List.of(mechanic, disabled, leaver)) {
+            assertThat(mailbox.unopened(other.email())).isEmpty();
+        }
     }
 
     @Test

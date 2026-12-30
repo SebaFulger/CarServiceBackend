@@ -173,7 +173,7 @@ public class EmailQueue {
                            SET attempts = attempts + 1,
                                due_at = CAST(:now AS timestamptz) + interval '5 minutes' * power(2, attempts)
                           FROM due WHERE e.id = due.id
-                        RETURNING e.id, kind, recipient, shop_id, reference,
+                        RETURNING e.id, kind, recipient, shop_id, reference, created_at,
                                   due_at > created_at + interval '1 day' AS last_attempt""")
                 .param("now", SqlTime.utc(clock.instant()))
                 .query(QueuedEmail.class)

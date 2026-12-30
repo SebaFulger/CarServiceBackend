@@ -6,6 +6,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.carservice.audit.AuditAction;
@@ -14,6 +15,7 @@ import com.carservice.audit.AuditSubject;
 import com.carservice.common.Language;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
+import com.carservice.mail.EmailKind;
 import com.carservice.mail.EmailQueue;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
@@ -21,6 +23,7 @@ import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
 import com.carservice.user.User;
 import com.carservice.user.UserRepository;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -51,6 +54,7 @@ class AccountErasingServiceTest {
     void leavesTheWordsOfTheShopWhereTheNameWas(Role role) {
         SignedInUser me = signIn(role, Language.RO);
         when(users.countActiveOwners()).thenReturn(2L);
+        when(users.findEmailsOfActiveOwners()).thenReturn(List.of("dan@nord.test"));
 
         assertThat(service.eraseOwn(me, HASH)).isTrue();
 
@@ -59,6 +63,8 @@ class AccountErasingServiceTest {
         order.verify(users).findAndLock(ME);
         order.verify(emails).forgetPerson(ME, EMAIL);
         order.verify(erasures).eraseUser(SHOP, ME, "Cont șters");
+        order.verify(users).findEmailsOfActiveOwners();
+        order.verify(emails).add(EmailKind.ACCOUNT_DELETED, "dan@nord.test", SHOP, null);
         verify(auditLog).record(ME, AuditAction.ERASED, AuditSubject.USER, ME);
     }
 
@@ -102,6 +108,7 @@ class AccountErasingServiceTest {
         assertThat(service.eraseAgain(SHOP, ME)).isTrue();
 
         verify(emails).forgetPerson(ME, EMAIL);
+        verifyNoMoreInteractions(emails);
         verify(erasures).eraseUser(SHOP, ME, "Cont șters");
         verify(auditLog).recordBySystem(AuditAction.ERASED, AuditSubject.USER, ME);
         assertThat(log).contains("Shop " + SHOP + " has no owner any more").doesNotContain(EMAIL);

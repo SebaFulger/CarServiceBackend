@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.carservice.common.Language;
+import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +27,8 @@ import org.springframework.mail.MailSendException;
 class EmailJobTest {
 
     private static final Email EMAIL = new Email(EmailText.RESET_PASSWORD, Language.RO, Map.of());
+
+    private static final OffsetDateTime ASKED = OffsetDateTime.parse("2026-12-30T12:00:00Z");
 
     private final EmailQueue queue = mock();
     private final Mailer mailer = mock();
@@ -56,8 +59,10 @@ class EmailJobTest {
 
     @Test
     void goesOnWithTheNextAndNamesOnlyTheIdOfTheOneThatFailed(CapturedOutput log) {
-        var refused = new QueuedEmail(UUID.randomUUID(), EmailKind.PASSWORD_RESET, "ana@nord.test", null, null, false);
-        var next = new QueuedEmail(UUID.randomUUID(), EmailKind.PASSWORD_RESET, "dan@nord.test", null, null, false);
+        var refused =
+                new QueuedEmail(UUID.randomUUID(), EmailKind.PASSWORD_RESET, "ana@nord.test", null, null, ASKED, false);
+        var next =
+                new QueuedEmail(UUID.randomUUID(), EmailKind.PASSWORD_RESET, "dan@nord.test", null, null, ASKED, false);
         when(queue.takeDue()).thenReturn(List.of(refused, next));
         doThrow(new MailSendException("550 <ana@nord.test> unknown"))
                 .when(mailer)
@@ -90,7 +95,8 @@ class EmailJobTest {
     }
 
     private QueuedEmail due(String recipient, boolean lastAttempt) {
-        var due = new QueuedEmail(UUID.randomUUID(), EmailKind.PASSWORD_RESET, recipient, null, null, lastAttempt);
+        var due =
+                new QueuedEmail(UUID.randomUUID(), EmailKind.PASSWORD_RESET, recipient, null, null, ASKED, lastAttempt);
         when(queue.takeDue()).thenReturn(List.of(due));
         return due;
     }

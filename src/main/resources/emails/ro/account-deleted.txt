@@ -1,0 +1,15 @@
+Un cont din service-ul tău a fost șters din CarService
+
+Bună,
+
+Pe {day}, un cont din echipa service-ului „{shop}” a fost șters definitiv din CarService, de cineva care era în cont și i-a scris parola. Contul nu mai poate fi adus înapoi. Lucrările și fișierele rămân în service, iar unde era numele scrie „Cont șters”.
+
+Al cui era contul nu îți putem spune, pentru că numele și adresa de email au fost șterse odată cu el. Vezi la {site}, pe pagina „Echipă”, cine a rămas.
+
+Dacă cineva din echipă a vrut asta, nu ai nimic de făcut.
+
+Nu a vrut nimeni din echipă? Atunci cineva știe parola colegului care lipsește. Invită-l din nou de pe pagina „Echipă” și spune-i să își aleagă altă parolă, și peste tot unde o mai folosea pe cea veche. Apoi scrie-ne la {support}.
+
+Primești acest email pentru că ești proprietar al acestui service.
+
+CarService
