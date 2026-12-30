@@ -1,24 +1,16 @@
 package com.carservice.erasure;
 
-import static java.util.stream.Collectors.groupingBy;
-
-import com.carservice.audit.AuditAction;
-import com.carservice.audit.AuditHistory;
-import com.carservice.audit.AuditSubject;
-import com.carservice.audit.PastChange;
 import com.carservice.erasure.Erasures.ErasedCustomer;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Component;
 
 /**
@@ -34,8 +26,6 @@ class ErasureLimit {
 
     private static final Duration DAY = Duration.ofDays(1);
     private static final Duration LATELY = Duration.ofDays(30);
-    private static final Set<AuditAction> NEW_CUSTOMER =
-            Set.of(AuditAction.CUSTOMER_CHANGED, AuditAction.CUSTOMER_CORRECTED);
 
     /** @param retryAfter how long until it would work if nothing else changes */
     record Refusal(ErasureRefusal reason, Duration retryAfter) {}
@@ -43,13 +33,17 @@ class ErasureLimit {
     private record Earlier(Instant erasedAt, int weight) {}
 
     private final Erasures erasures;
-    private final AuditHistory history;
+    private final GiverRepository givers;
     private final ErasureProperties settings;
     private final Clock clock;
 
-    ErasureLimit(Erasures erasures, AuditHistory history, ErasureProperties settings, Clock clock) {
+    /** Of erased customers. Finding out takes a look at the whole month, and nothing can change it any more. */
+    private final Cache<UUID, Integer> weights =
+            Caffeine.newBuilder().expireAfterWrite(DAY).maximumSize(10_000).build();
+
+    ErasureLimit(Erasures erasures, GiverRepository givers, ErasureProperties settings, Clock clock) {
         this.erasures = erasures;
-        this.history = history;
+        this.givers = givers;
         this.settings = settings;
         this.clock = clock;
     }
@@ -60,11 +54,10 @@ class ErasureLimit {
      */
     Optional<Refusal> check(UUID shopId, UUID customerId) {
         Instant now = clock.instant();
-        List<PastChange> changes = history.findChangesOf(
-                AuditSubject.VEHICLE, NEW_CUSTOMER, "customerId", now.minus(DAY).minus(LATELY));
-        Collection<Instant> gifts = giftsTo(customerId, changes, now);
+        // As many as this are too much whatever the others did, so older gifts change neither the answer nor the wait.
+        List<Instant> gifts = givers.findLastGifts(customerId, now.minus(LATELY), Limit.of(settings.customersPerDay()));
         List<Earlier> earlier = erasures.findErasedCustomers(shopId, now.minus(DAY)).stream()
-                .map(erased -> weigh(erased, changes))
+                .map(this::weigh)
                 .toList();
         if (weightAt(now, gifts, earlier) <= settings.customersPerDay()) {
             return Optional.empty();
@@ -75,44 +68,16 @@ class ErasureLimit {
                 Duration.between(now, whenItFits(gifts, earlier))));
     }
 
-    private static Earlier weigh(ErasedCustomer erased, List<PastChange> changes) {
+    private Earlier weigh(ErasedCustomer erased) {
         return new Earlier(
                 erased.erasedAt(),
-                1 + giftsTo(erased.id(), changes, erased.erasedAt()).size());
-    }
-
-    /**
-     * All that had one of these vehicles in the 30 days before count, not only the last one, or a detour over a third
-     * customer would hide the others.
-     *
-     * @param changes in the order in which they happened
-     * @return for each giver when they last gave a vehicle away
-     */
-    private static Collection<Instant> giftsTo(UUID customerId, List<PastChange> changes, Instant time) {
-        String customer = customerId.toString();
-        Map<UUID, List<PastChange>> byVehicle = changes.stream()
-                .filter(change -> change.at().isAfter(time.minus(LATELY)))
-                .collect(groupingBy(PastChange::subject));
-        Map<String, Instant> gifts = new HashMap<>();
-        byVehicle.values().stream()
-                .filter(ofVehicle -> customer.equals(ofVehicle.getLast().after()))
-                .flatMap(List::stream)
-                .filter(change -> !customer.equals(change.before()))
-                .forEach(change -> gifts.merge(giverIn(change), change.at(), ErasureLimit::later));
-        return gifts.values();
-    }
-
-    private static String giverIn(PastChange change) {
-        return Objects.requireNonNullElseGet(
-                change.before(), () -> change.subject().toString());
-    }
-
-    private static Instant later(Instant one, Instant other) {
-        return one.isAfter(other) ? one : other;
+                weights.get(
+                        erased.id(),
+                        id -> 1 + givers.countGiversTo(id, erased.erasedAt().minus(LATELY))));
     }
 
     /** Of the new erasure and the ones before it, if it came at this time. */
-    private static long weightAt(Instant time, Collection<Instant> gifts, List<Earlier> earlier) {
+    private static long weightAt(Instant time, List<Instant> gifts, List<Earlier> earlier) {
         long givers =
                 gifts.stream().filter(gift -> gift.isAfter(time.minus(LATELY))).count();
         long before = earlier.stream()
@@ -123,7 +88,7 @@ class ErasureLimit {
     }
 
     /** Whenever something stops counting it may fit. Once nothing counts any more, it does. */
-    private Instant whenItFits(Collection<Instant> gifts, List<Earlier> earlier) {
+    private Instant whenItFits(List<Instant> gifts, List<Earlier> earlier) {
         return Stream.concat(
                         gifts.stream().map(gift -> gift.plus(LATELY)),
                         earlier.stream().map(erasure -> erasure.erasedAt().plus(DAY)))

@@ -1,8 +1,8 @@
 package com.carservice.auth;
 
 import com.carservice.common.openapi.Refuses;
-import com.carservice.erasure.CustomerErasingService;
 import com.carservice.erasure.CustomerErasureResponse;
+import com.carservice.erasure.ErasurePreviews;
 import com.carservice.tenancy.SignedInUser;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.validation.Valid;
@@ -23,18 +23,18 @@ import org.springframework.web.bind.annotation.RestController;
 class CustomerErasureController {
 
     private final CustomerErasureService erasures;
-    private final CustomerErasingService erasing;
+    private final ErasurePreviews previews;
 
-    CustomerErasureController(CustomerErasureService erasures, CustomerErasingService erasing) {
+    CustomerErasureController(CustomerErasureService erasures, ErasurePreviews previews) {
         this.erasures = erasures;
-        this.erasing = erasing;
+        this.previews = previews;
     }
 
     @RolesAllowed("OWNER")
     @GetMapping
     @Refuses(404)
     CustomerErasureResponse getCustomerErasure(@AuthenticationPrincipal SignedInUser me, @PathVariable UUID id) {
-        return erasing.preview(me, id);
+        return previews.preview(me, id);
     }
 
     @RolesAllowed("OWNER")

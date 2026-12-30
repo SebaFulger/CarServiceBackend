@@ -63,6 +63,7 @@ class OwnersToTellIT {
         change(promotedAndDemoted, "OWNER", true, 0);
         change(promotedAndDemoted, "MECHANIC", true, 1);
         change(deactivated, "OWNER", false, 0);
+        change(mechanic, "MECHANIC", false, 0);
         advance(Duration.ofDays(1));
 
         told = List.of(owner, second, third, deactivated, demoted, promotedAndDemoted, removedLately);

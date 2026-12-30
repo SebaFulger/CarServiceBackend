@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -22,12 +23,13 @@ interface AuditEntryRepository extends Repository<AuditEntry, UUID> {
 
     Page<AuditEntry> findAll(Specification<AuditEntry> filter, Pageable page);
 
-    /** Oldest first. Reads the whole entries, because their changes are JSON. */
     @Query("""
-            select e from AuditEntry e
-            where e.subjectType = :subject and e.occurredAt > :since and e.action in :actions
-            order by e.occurredAt, e.id""")
-    List<AuditEntry> findActions(AuditSubject subject, Collection<AuditAction> actions, Instant since);
+            select distinct e.subject from AuditEntry e
+            where e.subjectType = :subject and e.occurredAt > :since
+              and e.action in (com.carservice.audit.AuditAction.UPDATED, com.carservice.audit.AuditAction.DELETED)
+              and function('jsonb_contains', e.changes, function('jsonb_build_array',
+                      function('jsonb_build_object', 'field', :field, 'before', :value))) = true""")
+    Set<UUID> findSubjectsThatLost(AuditSubject subject, String field, String value, Instant since);
 
     /** Also finds people who have left. */
     @Query("select new com.carservice.audit.AuditEntryResponse$Person(u.id, u.fullName) from User u where u.id in :ids")
