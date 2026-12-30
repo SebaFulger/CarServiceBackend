@@ -69,6 +69,8 @@ jobs:
           path: CarService l
           fetch-depth: 0
           persist-credentials: false
+      - name: Compare the contract with that of the oldest phone app
+        run: '"CarService l/ci/oldest-app.sh"'
       - name: Set up Java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:

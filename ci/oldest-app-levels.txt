@@ -1,0 +1,23 @@
+# Where oasdiff judges a change differently from ADR 0020. Everything else is as `oasdiff checks changelog` lists it.
+
+# It lets a field or a header go if it was optional. An app may show it, or need it for its next request.
+response-optional-property-removed err
+optional-response-header-removed err
+
+# It lets go what the older contract already called deprecated. Here only a higher minimum ends something.
+api-path-removed-with-deprecation err
+api-removed-with-deprecation err
+request-parameter-removed-with-deprecation err
+request-property-removed-with-deprecation err
+response-required-property-removed-with-deprecation err
+
+# It refuses a wider limit in an answer. An app shows what it gets and does not check it, and JobTemplateLine is in
+# requests as well, where a wider limit is fine.
+response-property-max-increased info
+response-property-max-unset info
+response-property-max-length-increased info
+response-property-max-length-unset info
+response-property-min-decreased info
+response-property-min-unset info
+response-property-min-length-decreased info
+response-property-min-length-unset info

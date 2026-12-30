@@ -37,7 +37,8 @@ On macOS, Docker's app has to be allowed to read the folder when the system asks
 `deploy/` is what a server gets with each release, and `ci/` is what the workflows run. `ci/check.sh` starts a second
 stack from nothing, tests it, also in real browsers, and removes it. It needs Python 3, `npm ci` in the web app and, once,
 `npx playwright install chromium`, on Linux also `webkit`. On a Mac, WebKit runs in a container, because it makes macOS lose
-memory. Servers are in `docs/runbook.md`.
+memory. `ci/oldest-app.sh` says whether `openapi.yaml` still fits the oldest phone app in use. Servers are in
+`docs/runbook.md`.
 
 ## Run the API from source
 

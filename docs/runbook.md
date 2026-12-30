@@ -480,9 +480,35 @@ Then add the app by hand at both. For staging it is an app of its own, with `.st
    | `android-1.4.0-unsigned` | Has `CarService-debug.apk`, which runs on any Android phone without a store |
    | `ios-1.4.0-unsigned` | The archive before signing. No phone takes it |
 
-4. Try it on a phone of each kind, then hand it in for review.
+4. Try it on a phone of each kind.
+5. **Only for the first version for production:** copy the contract of its release, as below, and merge it. From then on
+   CI refuses changes that this app could not bear.
+6. Hand it in for review.
 
 If a job that signs fails, repair the key and choose "Re-run failed jobs": the apps are not built again.
+
+### The contract of the oldest app
+
+`openapi-oldest-app.yaml` is what the API promised to the oldest app that is let in. CI compares `openapi.yaml` with it and
+fails if something goes away, gets narrower or is newly required, or if an answer can have a new value. The file cannot be
+missing by mistake after it was on `main` once, but **nothing notices if nobody ever copies it.**
+
+| When | From which release |
+|---|---|
+| Before the first version for production is handed in for review. Again if that version never reaches anyone and another one takes its place | The one it was built from |
+| After `APP_CLIENTS_MINIMUM` was raised on production, and only once it will not be lowered again | The one from which the version that is now the minimum was built |
+
+The list of runs of the workflow Apps names the release of each version. In the API's repository, on a new branch:
+
+```bash
+git fetch origin
+revision=$(ci/release-revision.sh ghcr.io/<owner> r42-1) &&
+  git show "$revision:openapi.yaml" >openapi-oldest-app.yaml &&
+  ci/oldest-app.sh
+```
+
+**Never copy it at another time to make CI pass.** The apps on the phones would break. Keep the old field or value next to
+the new one, or raise the minimum first.
 
 ### Links in emails that open the apps
 
@@ -516,6 +542,8 @@ written without a signal stays on the phone and is sent after the update.
    ```
 
 3. Change the variable and deploy the running release once more. To take it back, do the same with the old number.
+4. When it will not be taken back any more, replace the contract of the oldest app, as above. Only then can the API drop
+   what the old versions needed.
 
 ### If a key of the apps is lost or leaked
 

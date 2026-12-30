@@ -1,4 +1,4 @@
-# The tools of scan.sh. They are in a compose file so that Dependabot keeps them current.
+# The tools of scan.sh and oldest-app.sh. They are in a compose file so that Dependabot keeps them current.
 name: carservice-ci
 
 services:
@@ -28,6 +28,13 @@ services:
 
   shellcheck:
     image: koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149
+    network_mode: none
+    working_dir: /source
+    volumes: ["${SOURCE:-.}:/source:ro"]
+
+  # Compares two versions of the contract.
+  oasdiff:
+    image: tufin/oasdiff:v1.46.0@sha256:67581554d27e2ea46d16723da327be473d4d5480541f57dabb91fee8a7ae06cf
     network_mode: none
     working_dir: /source
     volumes: ["${SOURCE:-.}:/source:ro"]
