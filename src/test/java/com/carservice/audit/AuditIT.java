@@ -405,7 +405,7 @@ class AuditIT {
                                 "Horea",
                                 "ora 16",
                                 "SMS",
-                                "0700",
+                                "0700 000",
                                 "Dacia",
                                 "CJ",
                                 "UU1KSD",
