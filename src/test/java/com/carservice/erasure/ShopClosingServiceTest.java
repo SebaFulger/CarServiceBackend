@@ -45,8 +45,14 @@ class ShopClosingServiceTest {
     private final EmailQueue emails = mock();
     private final AuditLog auditLog = mock();
     private final List<Object> events = new ArrayList<>();
-    private final ShopClosingService service =
-            new ShopClosingService(shops, users, emails, auditLog, events::add, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final ShopClosingService service = new ShopClosingService(
+            new ProvenOwner(shops, users),
+            shops,
+            users,
+            emails,
+            auditLog,
+            events::add,
+            Clock.fixed(NOW, ZoneOffset.UTC));
 
     private final Shop shop = new Shop(ME.shopId(), "Atelier Nord", Language.RO);
     private final User user = new User("ana@nord.test", "Ana Pop", "hash", Role.OWNER);

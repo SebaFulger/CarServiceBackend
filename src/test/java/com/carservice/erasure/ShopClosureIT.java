@@ -299,7 +299,8 @@ class ShopClosureIT {
         api.post("/invitations").as(owner).json(invitation(newEmail())).send().expect(201);
         UUID erased = shops.addCustomer(owner, "Dan Rus");
         assertThat(tablesWith(owner.shopId())).isEqualTo(tablesOfShops());
-        api.delete("/customers/" + erased).as(owner).send().expect(204);
+        shops.eraseCustomer(owner, erased);
+        mailbox.next(owner.email());
     }
 
     private List<String> tablesWith(UUID shop) {

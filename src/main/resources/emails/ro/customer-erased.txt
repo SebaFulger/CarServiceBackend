@@ -1,0 +1,15 @@
+Un client a fost șters definitiv din CarService
+
+Bună,
+
+Un client al service-ului „{shop}” a fost șters definitiv din CarService, cu mașinile, lucrările și fișierele lui. Nimic nu mai poate fi adus înapoi.
+
+În jurnalul service-ului, la {site}, scrie cine l-a șters.
+
+Dacă știi despre asta, nu ai nimic de făcut.
+
+Nu știe nimeni dintre voi? Atunci cineva cunoaște parola unui proprietar. Schimbă-ți imediat parola, spune-le și celorlalți proprietari să facă la fel, apoi scrie-ne la {support}.
+
+Primești acest email pentru că ești proprietar al acestui service sau ai fost în ultimele 30 de zile.
+
+CarService

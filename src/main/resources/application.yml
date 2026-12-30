@@ -163,6 +163,8 @@ app:
   erasure:
     # Before the nightly backup at 01:00, which then no longer has what was erased. In the time zone of the machine.
     cron: "0 30 0 * * *"
+    # For each shop, in 24 hours. What the job erases again after a restore is not limited.
+    customers-per-day: 5
   # What looks for viruses comes from APP_SCANNER and APP_SCANNER_HOST. Unless someone decides, uploads are off.
   # Together with the storage it has to take less than the 30 seconds that nginx waits.
   scanner-port: 3310

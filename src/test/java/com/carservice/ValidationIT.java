@@ -521,6 +521,12 @@ class ValidationIT {
         valid.put("POST /customers", new Request("/customers", Bodies.newCustomer(), 201));
         valid.put("PUT /customers/{id}", new Request("/customers/" + customer, Bodies.customerChange(0), 200));
         valid.put(
+                "POST /customers/{id}/erasure",
+                new Request(
+                        "/customers/" + shops.addCustomer(caller, "Dan Rus") + "/erasure",
+                        Bodies.erasure(caller.password()),
+                        204));
+        valid.put(
                 "POST /vehicles",
                 new Request("/vehicles", Bodies.with(Bodies.newVehicle(), "customerId", customer), 201));
         valid.put("PUT /vehicles/{id}", new Request("/vehicles/" + vehicle, withAReason(Bodies.vehicleChange(0)), 200));

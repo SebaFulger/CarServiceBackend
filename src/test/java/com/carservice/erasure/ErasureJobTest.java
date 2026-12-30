@@ -17,7 +17,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 class ErasureJobTest {
 
     private final Erasures erasures = mock();
-    private final CustomerErasureService customers = mock();
+    private final CustomerErasingService customers = mock();
     private final ErasureJob job = new ErasureJob(erasures, customers);
 
     @Test

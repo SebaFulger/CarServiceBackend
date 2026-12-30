@@ -3,15 +3,11 @@ package com.carservice.erasure;
 import com.carservice.audit.AuditAction;
 import com.carservice.audit.AuditLog;
 import com.carservice.audit.AuditSubject;
-import com.carservice.common.error.ApiException;
-import com.carservice.common.error.ErrorCode;
 import com.carservice.mail.EmailKind;
 import com.carservice.mail.EmailQueue;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
-import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
-import com.carservice.user.User;
 import com.carservice.user.UserRepository;
 import java.time.Clock;
 import java.time.Instant;
@@ -24,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ShopClosingService {
 
+    private final ProvenOwner provenOwner;
     private final ShopRepository shops;
     private final UserRepository users;
     private final EmailQueue emails;
@@ -32,12 +29,14 @@ public class ShopClosingService {
     private final Clock clock;
 
     ShopClosingService(
+            ProvenOwner provenOwner,
             ShopRepository shops,
             UserRepository users,
             EmailQueue emails,
             AuditLog auditLog,
             ApplicationEventPublisher events,
             Clock clock) {
+        this.provenOwner = provenOwner;
         this.shops = shops;
         this.users = users;
         this.emails = emails;
@@ -55,25 +54,15 @@ public class ShopClosingService {
      */
     @Transactional
     public Optional<Instant> close(SignedInUser me, String provenHash) {
-        // Changes to the team wait for this lock, so nobody can lose the role meanwhile.
-        Shop shop = shops.findAndLock(me.shopId()).filter(Shop::isActive).orElseThrow(ShopClosingService::noAccess);
-        User user = users.findAndLock(me.userId()).filter(User::isActive).orElseThrow(ShopClosingService::noAccess);
-        if (user.getRole() != Role.OWNER) {
-            throw new ApiException(ErrorCode.FORBIDDEN);
-        }
-        if (!user.getPasswordHash().equals(provenHash)) {
-            return Optional.empty();
-        }
+        return provenOwner.lockShop(me, provenHash).flatMap(shop -> close(me, shop));
+    }
+
+    private Optional<Instant> close(SignedInUser me, Shop shop) {
         shop.close(clock.instant());
         shops.saveAndFlush(shop);
         auditLog.record(me.userId(), AuditAction.CLOSED, AuditSubject.SHOP, shop.getId());
         users.findEmailsOfOwners().forEach(email -> emails.add(EmailKind.SHOP_CLOSED, email, shop.getId(), null));
         events.publishEvent(new ShopClosed());
         return shop.getErasedAfter();
-    }
-
-    /** What the next request would get, too. */
-    private static ApiException noAccess() {
-        return new ApiException(ErrorCode.UNAUTHENTICATED);
     }
 }

@@ -20,9 +20,9 @@ class ErasureJob {
     private static final Logger log = LoggerFactory.getLogger(ErasureJob.class);
 
     private final Erasures erasures;
-    private final CustomerErasureService customers;
+    private final CustomerErasingService customers;
 
-    ErasureJob(Erasures erasures, CustomerErasureService customers) {
+    ErasureJob(Erasures erasures, CustomerErasingService customers) {
         this.erasures = erasures;
         this.customers = customers;
     }

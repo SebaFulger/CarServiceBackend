@@ -1,0 +1,119 @@
+package com.carservice.erasure;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import com.carservice.audit.AuditAction;
+import com.carservice.audit.AuditLog;
+import com.carservice.audit.AuditSubject;
+import com.carservice.common.error.ApiException;
+import com.carservice.common.error.ErrorCode;
+import com.carservice.customer.Customer;
+import com.carservice.customer.CustomerRepository;
+import com.carservice.mail.EmailKind;
+import com.carservice.mail.EmailQueue;
+import com.carservice.shop.Shop;
+import com.carservice.tenancy.Role;
+import com.carservice.tenancy.SignedInUser;
+import com.carservice.user.UserRepository;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class CustomerErasingServiceTest {
+
+    private static final SignedInUser ME =
+            new SignedInUser(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), Role.OWNER);
+    private static final UUID CUSTOMER = UUID.randomUUID();
+
+    private final ProvenOwner provenOwner = mock();
+    private final CustomerRepository customers = mock();
+    private final Erasures erasures = mock();
+    private final UserRepository users = mock();
+    private final EmailQueue emails = mock();
+    private final AuditLog auditLog = mock();
+    private final CustomerErasingService service = new CustomerErasingService(
+            provenOwner, customers, erasures, new ErasureProperties(5), users, emails, auditLog);
+
+    @BeforeEach
+    void proveTheOwner() {
+        when(provenOwner.lockShop(ME, "hash")).thenReturn(Optional.of(mock(Shop.class)));
+        when(erasures.waitForNextCustomer(ME.shopId(), 5)).thenReturn(Optional.empty());
+        when(users.findEmailsOfOwners()).thenReturn(List.of("ana@nord.test", "dan@nord.test"));
+    }
+
+    @Test
+    void erasesUnderBothLocksLogsWhoAskedForItAndTellsEveryOwner() {
+        when(customers.findAndLock(CUSTOMER)).thenReturn(Optional.of(mock(Customer.class)));
+
+        assertThat(service.erase(ME, "hash", CUSTOMER)).isTrue();
+
+        var order = inOrder(provenOwner, customers, erasures);
+        order.verify(provenOwner).lockShop(ME, "hash");
+        order.verify(erasures).waitForNextCustomer(ME.shopId(), 5);
+        order.verify(customers).findAndLock(CUSTOMER);
+        order.verify(erasures).eraseCustomer(ME.shopId(), CUSTOMER);
+        verify(auditLog).record(ME.userId(), AuditAction.ERASED, AuditSubject.CUSTOMER, CUSTOMER);
+        verify(emails).add(EmailKind.CUSTOMER_ERASED, "ana@nord.test", ME.shopId(), null);
+        verify(emails).add(EmailKind.CUSTOMER_ERASED, "dan@nord.test", ME.shopId(), null);
+    }
+
+    @Test
+    void changesNothingIfThePasswordIsNoLongerTheOneThatWasChecked() {
+        when(provenOwner.lockShop(ME, "older")).thenReturn(Optional.empty());
+
+        assertThat(service.erase(ME, "older", CUSTOMER)).isFalse();
+
+        verifyNoInteractions(customers, erasures, emails, auditLog);
+    }
+
+    @Test
+    void refusesMoreThanAShopCanEraseInADayAndSaysWhenToComeBack() {
+        when(erasures.waitForNextCustomer(ME.shopId(), 5)).thenReturn(Optional.of(Duration.ofHours(3)));
+
+        assertThatExceptionOfType(ApiException.class)
+                .isThrownBy(() -> service.erase(ME, "hash", CUSTOMER))
+                .satisfies(refusal -> {
+                    assertThat(refusal.code()).isEqualTo(ErrorCode.RATE_LIMITED);
+                    assertThat(refusal.retryAfter()).contains("10800");
+                });
+
+        verify(erasures, never()).eraseCustomer(any(), any());
+        verifyNoInteractions(customers, emails, auditLog);
+    }
+
+    @Test
+    void doesNothingForSomeoneWhoIsNotThere() {
+        assertThatExceptionOfType(ApiException.class)
+                .isThrownBy(() -> service.erase(ME, "hash", CUSTOMER))
+                .extracting(ApiException::code)
+                .isEqualTo(ErrorCode.CUSTOMER_NOT_FOUND);
+        assertThat(service.eraseAgain(ME.shopId(), CUSTOMER)).isFalse();
+
+        verify(erasures, never()).eraseCustomer(any(), any());
+        verifyNoInteractions(emails, auditLog);
+    }
+
+    @Test
+    void repeatsAnErasureAsOneOfTheSystemWithoutALimitOrAnEmail() {
+        when(customers.findAndLock(CUSTOMER)).thenReturn(Optional.of(mock(Customer.class)));
+
+        assertThat(service.eraseAgain(ME.shopId(), CUSTOMER)).isTrue();
+
+        verify(erasures).eraseCustomer(ME.shopId(), CUSTOMER);
+        verify(erasures, never()).waitForNextCustomer(any(), anyInt());
+        verify(auditLog).recordBySystem(AuditAction.ERASED, AuditSubject.CUSTOMER, CUSTOMER);
+        verifyNoInteractions(emails);
+    }
+}

@@ -1,5 +1,6 @@
 package com.carservice.erasure;
 
+import static com.carservice.support.Bodies.erasure;
 import static com.carservice.support.Bodies.newCustomer;
 import static com.carservice.support.Bodies.newVehicle;
 import static com.carservice.support.Bodies.newWork;
@@ -260,11 +261,14 @@ class CustomerErasureIT {
         ERASE_AS_WELL
     }
 
-    /** In no known order, and several times, because each meets the erasure at another of its steps. */
+    /**
+     * In no known order, and several times, because each meets the erasure at another of its steps. Not five times, or the
+     * limit of the day would answer first.
+     */
     @ParameterizedTest
     @EnumSource
     void getsAlongWithEverythingElse(Meanwhile meanwhile) {
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 4; i++) {
             UUID person = shops.addCustomer(owner, "Ana Pop");
             UUID car = shops.addVehicle(owner, person);
             UUID work = shops.addWork(owner, car);
@@ -387,7 +391,14 @@ class CustomerErasureIT {
     }
 
     private ApiResponse erase(UUID id) {
-        return api.delete("/customers/" + id).as(owner).send();
+        return erase(owner, owner.password(), id);
+    }
+
+    private ApiResponse erase(Session caller, String password, UUID id) {
+        return api.post("/customers/" + id + "/erasure")
+                .as(caller)
+                .json(erasure(password))
+                .send();
     }
 
     private UUID addCar(UUID person, String plate, String vin) {

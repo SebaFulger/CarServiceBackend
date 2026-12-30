@@ -6,6 +6,7 @@ import static com.carservice.support.Bodies.colleagueChange;
 import static com.carservice.support.Bodies.customerChange;
 import static com.carservice.support.Bodies.emailChange;
 import static com.carservice.support.Bodies.emailConfirmation;
+import static com.carservice.support.Bodies.erasure;
 import static com.carservice.support.Bodies.invitation;
 import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.newCustomer;
@@ -425,10 +426,11 @@ class TenantIsolationIT {
                         "CUSTOMER_NOT_FOUND",
                         their -> api.get("/customers/" + their.customer() + "/export")),
                 new Borrowing(
-                        "DELETE /customers/{id}",
+                        "POST /customers/{id}/erasure",
                         "id",
                         "CUSTOMER_NOT_FOUND",
-                        their -> api.delete("/customers/" + their.customer())),
+                        their -> api.post("/customers/" + their.customer() + "/erasure")
+                                .json(erasure(mine.owner().password()))),
                 new Borrowing("GET /users/{id}", "id", "USER_NOT_FOUND", their -> api.get("/users/" + their.user())),
                 new Borrowing(
                         "PUT /users/{id}",

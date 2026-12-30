@@ -16,14 +16,14 @@ public final class Race {
 
     @SafeVarargs
     public static List<ApiResponse> between(Supplier<ApiResponse>... calls) {
-        return run(Arrays.asList(calls));
+        return between(Arrays.asList(calls));
     }
 
     public static List<ApiResponse> of(int times, Supplier<ApiResponse> call) {
-        return run(Collections.nCopies(times, call));
+        return between(Collections.nCopies(times, call));
     }
 
-    private static List<ApiResponse> run(List<Supplier<ApiResponse>> calls) {
+    public static List<ApiResponse> between(List<Supplier<ApiResponse>> calls) {
         var ready = new CountDownLatch(calls.size());
         try (var threads = Executors.newFixedThreadPool(calls.size())) {
             List<Future<ApiResponse>> answers = calls.stream()

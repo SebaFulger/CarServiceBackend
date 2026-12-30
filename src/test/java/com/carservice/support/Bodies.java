@@ -94,6 +94,11 @@ public final class Bodies {
         return new HashMap<>(Map.of("currentPassword", password));
     }
 
+    /** @param password of the owner who erases a customer */
+    public static Map<String, Object> erasure(String password) {
+        return new HashMap<>(Map.of("currentPassword", password));
+    }
+
     public static Map<String, Object> shopChange(int version) {
         return new HashMap<>(Map.ofEntries(
                 Map.entry("name", "Atelier Nord Plus"),

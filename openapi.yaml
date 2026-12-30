@@ -736,17 +736,32 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         default: { $ref: "#/components/responses/Error" }
-    delete:
+
+  /customers/{id}/erasure:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
       tags: [customers]
       operationId: eraseCustomer
       summary: Erase a customer for good
       description: |
         Roles: OWNER. For a request under the GDPR; to tidy up, archive instead. Deletes the customer, the vehicles they
         own now with their whole history, and the files and share links of those. A vehicle that belongs to someone else
-        by now stays, without a trace of this customer. Nothing can be brought back.
+        by now stays, without a trace of this customer. Nothing can be brought back. All owners get an email that a
+        customer was erased, which does not say whom.
+
+        A wrong password is a 400 on `currentPassword`, and counts towards the same lock as sign-in. A customer who does
+        not exist is a 404 before the password is looked at. A shop can erase 5 customers in 24 hours. After that it is a
+        429 `RATE_LIMITED`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EraseCustomerRequest" }
       responses:
         "204": { description: Customer erased }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         default: { $ref: "#/components/responses/Error" }
 
   /customers/{id}/archive:
@@ -2225,6 +2240,12 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         phone: { type: string }
+
+    EraseCustomerRequest:
+      type: object
+      required: [currentPassword]
+      properties:
+        currentPassword: { type: string, minLength: 1, maxLength: 200 }
 
     CustomerExport:
       type: object

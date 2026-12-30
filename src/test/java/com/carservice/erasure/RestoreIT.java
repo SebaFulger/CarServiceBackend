@@ -40,7 +40,7 @@ class RestoreIT {
             backup = SharedPostgres.restoreBackupOf("before_the_restore", "after_the_restore");
             restored = JdbcClient.create(backup);
 
-            jar.api().delete("/customers/" + customer).as(owner).send().expect(204);
+            jar.shops().eraseCustomer(owner, customer);
             jar.api()
                     .post("/shop/closure")
                     .as(leaving)

@@ -91,6 +91,14 @@ public final class TestShops {
                 .id();
     }
 
+    public void eraseCustomer(Session owner, UUID customer) {
+        api.post("/customers/" + customer + "/erasure")
+                .as(owner)
+                .json(Bodies.erasure(owner.password()))
+                .send()
+                .expect(204);
+    }
+
     /** Without a customer. */
     public UUID addVehicle(Session caller) {
         return addVehicle(caller, null);

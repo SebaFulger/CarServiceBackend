@@ -12,7 +12,8 @@ public enum EmailText {
     EMAIL_CHANGED,
     INVITATION,
     INVITATION_WITH_ACCOUNT,
-    SHOP_CLOSED;
+    SHOP_CLOSED,
+    CUSTOMER_ERASED;
 
     String fileName() {
         return name().toLowerCase(Locale.ROOT).replace('_', '-') + ".txt";

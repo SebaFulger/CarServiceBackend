@@ -6,6 +6,7 @@ import static com.carservice.support.Bodies.colleagueChange;
 import static com.carservice.support.Bodies.customerChange;
 import static com.carservice.support.Bodies.emailChange;
 import static com.carservice.support.Bodies.emailConfirmation;
+import static com.carservice.support.Bodies.erasure;
 import static com.carservice.support.Bodies.invitation;
 import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.newCustomer;
@@ -107,7 +108,7 @@ class RolesIT {
             PUT /customers/{id}           | 200 200 403 401
             POST /customers/{id}/archive  | 200 200 403 401
             POST /customers/{id}/restore  | 200 200 403 401
-            DELETE /customers/{id}        | 204 403 403 401
+            POST /customers/{id}/erasure  | 204 403 403 401
             GET /customers/{id}/export    | 200 403 403 401
             GET /vehicles                 | 200 200 200 401
             POST /vehicles                | 201 201 403 401
@@ -308,7 +309,8 @@ class RolesIT {
             case "POST /customers" -> api.post("/customers").json(newCustomer());
             case "GET /customers/{id}" -> api.get("/customers/" + addCustomer());
             case "PUT /customers/{id}" -> api.put("/customers/" + addCustomer()).json(customerChange(0));
-            case "DELETE /customers/{id}" -> api.delete("/customers/" + addCustomer());
+            case "POST /customers/{id}/erasure" ->
+                api.post(pathOf(cell).replace("{id}", addCustomer().toString())).json(erasure(caller.password()));
             case "GET /customers/{id}/export" -> api.get("/customers/" + addCustomer() + "/export");
             case "POST /customers/{id}/archive", "POST /customers/{id}/restore" ->
                 api.post(pathOf(cell).replace("{id}", addCustomer().toString()));
