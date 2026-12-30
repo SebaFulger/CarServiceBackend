@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import tools.jackson.databind.JsonNode;
 
 /**
  * What one shop can pile up must not end the API for all others. All of them share its memory, which is small here, so
@@ -26,6 +27,7 @@ class LargeDataIT {
 
     private RunningJar jar;
     private Session owner;
+    private UUID customer;
     private UUID car;
 
     @BeforeAll
@@ -36,7 +38,8 @@ class LargeDataIT {
 
     @BeforeEach
     void addACar() {
-        car = jar.shops().addVehicle(owner, jar.shops().addCustomer(owner, "Ana Pop"));
+        customer = jar.shops().addCustomer(owner, "Ana Pop");
+        car = jar.shops().addVehicle(owner, customer);
     }
 
     @AfterAll
@@ -78,6 +81,33 @@ class LargeDataIT {
         assertThat(count("stored_object_deletions WHERE vehicle_id = '" + car
                         + "' AND size_bytes = 200 AND due_at > now() + interval '29 days'"))
                 .isEqualTo(MANY);
+    }
+
+    /** With 50 lines each, as many as a job can have. All of it is several times the memory. */
+    @Test
+    void exportsACustomerWithManyLongJobs() {
+        insert("""
+                INSERT INTO service_records (id, shop_id, vehicle_id, mechanic_id, service_date, mileage_km, description,
+                                             status, total, version, created_at, updated_at)
+                SELECT gen_random_uuid(), :shop, :car, :user, DATE '2026-01-15', 1, repeat('ș', 4000), 'DONE', 0, 0,
+                       now(), now()
+                  FROM generate_series(1, 3000) AS n""");
+        insert("""
+                INSERT INTO work_lines (id, shop_id, service_record_id, position, kind, description, quantity, unit_price)
+                SELECT gen_random_uuid(), :shop, r.id, n, 'PART', repeat('ț', 200), 1, 0
+                  FROM service_records r, generate_series(1, 50) AS n WHERE r.vehicle_id = :car""");
+
+        JsonNode export = jar.api()
+                .get("/customers/" + customer + "/export")
+                .as(owner)
+                .send()
+                .expect(200)
+                .json();
+
+        assertThat(export.get("serviceRecords"))
+                .hasSize(3000)
+                .allMatch(job -> job.get("lines").size() == 50);
+        assertThat(export.get("attachments")).isEmpty();
     }
 
     /** @param statement for the car of the shop, with :shop, :car, :user and :many */

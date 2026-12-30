@@ -64,11 +64,8 @@ class ExportController {
         exports.serviceRecords(me, language, from, to, () -> csv(response, "service-records.csv"));
     }
 
-    /** nginx would collect the file in its memory while a slow client reads it. */
     private static OutputStream csv(HttpServletResponse response, String fileName) throws IOException {
-        response.setContentType("text/csv;charset=UTF-8");
         response.setHeader(HttpHeaders.CONTENT_DISPOSITION, Downloads.disposition(fileName));
-        response.setHeader("X-Accel-Buffering", "no");
-        return response.getOutputStream();
+        return Downloads.unbuffered(response, "text/csv;charset=UTF-8");
     }
 }

@@ -17,9 +17,7 @@ import com.carservice.servicerecord.ServiceRecordResponse;
 import com.carservice.servicerecord.WorkLineResponse;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.SignedInUser;
-import com.carservice.vehicle.Vehicle;
 import com.carservice.vehicle.VehicleResponse;
-import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -28,64 +26,79 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Reads the export of a customer, which is in the memory as a whole. */
+/**
+ * Reads the export of a customer in parts. Each method is a short transaction, whatever the client on the other side
+ * takes.
+ */
 @Service
 class CustomerExportReader {
 
-    /** Of each kind. Nobody has that many, and without an end one shop could take the memory from all others. */
+    /** Of each kind. Nobody has that many. */
     private static final int MOST_ROWS = 10_000;
 
     private static final Limit ONE_TOO_MANY = Limit.of(MOST_ROWS + 1);
 
     private final CustomerRepository customers;
     private final CustomerExportRepository rows;
+    private final ReportRepository reports;
     private final ShopRepository shops;
     private final AuditLog auditLog;
-    private final Clock clock;
 
     CustomerExportReader(
             CustomerRepository customers,
             CustomerExportRepository rows,
+            ReportRepository reports,
             ShopRepository shops,
-            AuditLog auditLog,
-            Clock clock) {
+            AuditLog auditLog) {
         this.customers = customers;
         this.rows = rows;
+        this.reports = reports;
         this.shops = shops;
         this.auditLog = auditLog;
-        this.clock = clock;
+    }
+
+    /** Logged before the first byte leaves, because nobody can take back what is out. */
+    @Transactional
+    CustomerExportStart start(SignedInUser me, UUID customerId) {
+        Customer customer =
+                customers.findById(customerId).orElseThrow(() -> new ApiException(ErrorCode.CUSTOMER_NOT_FOUND));
+        List<UUID> vehicles = all(rows.findVehicles(customerId, ONE_TOO_MANY));
+        var start = new CustomerExportStart(
+                shops.findById(me.shopId()).orElseThrow().getName(),
+                CustomerResponse.from(customer, vehicles.size()),
+                vehicles,
+                all(rows.findWork(customerId, ONE_TOO_MANY)),
+                all(rows.findAttachments(customerId, ONE_TOO_MANY)));
+        auditLog.record(me.userId(), AuditAction.EXPORTED, AuditSubject.CUSTOMER, customerId);
+        return start;
+    }
+
+    @Transactional(readOnly = true)
+    List<VehicleResponse> readVehicles(UUID customerId, List<UUID> ids) {
+        Customer customer = customers.findById(customerId).orElse(null);
+        return rows.readVehicles(customerId, ids).stream()
+                .map(vehicle -> VehicleResponse.from(vehicle, customer))
+                .toList();
     }
 
     /** With one view of the database, so that no total is from before a change and its lines from after it. */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    CustomerExportResponse read(UUID shopId, UUID customerId) {
-        Customer customer =
-                customers.findById(customerId).orElseThrow(() -> new ApiException(ErrorCode.CUSTOMER_NOT_FOUND));
-        List<Vehicle> vehicles = all(rows.findVehicles(customerId, ONE_TOO_MANY));
-        List<ServiceRecordItem> work = all(rows.findWork(customerId, ONE_TOO_MANY));
-        List<ExportedAttachmentResponse> attachments = all(rows.findAttachments(customerId, ONE_TOO_MANY));
-        Map<UUID, List<WorkLineResponse>> lines = rows.findLines(customerId).stream()
-                .collect(groupingBy(ReportLine::serviceRecordId, mapping(ReportLine::line, toList())));
-        return new CustomerExportResponse(
-                clock.instant(),
-                shops.findById(shopId).orElseThrow().getName(),
-                CustomerResponse.from(customer, vehicles.size()),
-                vehicles.stream()
-                        .map(vehicle -> VehicleResponse.from(vehicle, customer))
-                        .toList(),
-                work.stream()
-                        .map(job -> ServiceRecordResponse.from(job, lines.getOrDefault(job.id(), List.of())))
-                        .toList(),
-                attachments);
+    List<ServiceRecordResponse> readServiceRecords(UUID customerId, List<UUID> ids) {
+        List<ServiceRecordItem> work = rows.readWork(customerId, ids);
+        Map<UUID, List<WorkLineResponse>> lines =
+                reports.findLines(work.stream().map(ServiceRecordItem::id).toList()).stream()
+                        .collect(groupingBy(ReportLine::serviceRecordId, mapping(ReportLine::line, toList())));
+        return work.stream()
+                .map(job -> ServiceRecordResponse.from(job, lines.getOrDefault(job.id(), List.of())))
+                .toList();
     }
 
-    /** Before the answer leaves, because nobody can take back what is out. */
-    @Transactional
-    void log(SignedInUser me, UUID customerId) {
-        auditLog.record(me.userId(), AuditAction.EXPORTED, AuditSubject.CUSTOMER, customerId);
+    @Transactional(readOnly = true)
+    List<ExportedAttachmentResponse> readAttachments(UUID customerId, List<UUID> ids) {
+        return rows.readAttachments(customerId, ids);
     }
 
-    private static <T> List<T> all(List<T> found) {
+    private static List<UUID> all(List<UUID> found) {
         if (found.size() > MOST_ROWS) {
             throw new ApiException(ErrorCode.EXPORT_TOO_LARGE);
         }

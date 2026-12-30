@@ -18,15 +18,20 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.exc.JacksonIOException;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Writes CSV files, some rows at a time. Between two parts there is neither a transaction nor a connection to the
+ * Writes files, some rows at a time. Between two parts there is neither a transaction nor a connection to the
  * database, so a slow client costs a thread and little memory. Whoever reads for minutes is cut off.
  */
 @Service
 class ExportService {
 
     private static final int ROWS_AT_ONCE = 500;
+
+    /** With all their lines and the longest texts, these are some four megabytes. */
+    private static final int JOBS_AT_ONCE = 100;
 
     /** Asked for only once it is certain that there will be a file. */
     interface Destination {
@@ -36,6 +41,7 @@ class ExportService {
     private final ExportReader reader;
     private final CustomerExportReader customers;
     private final DocumentTexts texts;
+    private final JsonMapper json;
     private final DocumentProperties settings;
     private final Clock clock;
     private final Turns turns;
@@ -44,11 +50,13 @@ class ExportService {
             ExportReader reader,
             CustomerExportReader customers,
             DocumentTexts texts,
+            JsonMapper json,
             DocumentProperties settings,
             Clock clock) {
         this.reader = reader;
         this.customers = customers;
         this.texts = texts;
+        this.json = json;
         this.settings = settings;
         this.clock = clock;
         this.turns = new Turns(settings.exportsAtOnce(), settings.exportsPerShop(), settings.turnTimeout());
@@ -81,12 +89,23 @@ class ExportService {
                 destination);
     }
 
-    /** All at once, unlike the others. */
-    CustomerExportResponse customer(SignedInUser me, UUID customerId) {
+    /** As JSON, and otherwise like the others. */
+    void customer(SignedInUser me, UUID customerId, Destination destination) throws IOException {
         try (var turn = turns.take(me.shopId())) {
-            CustomerExportResponse export = customers.read(me.shopId(), customerId);
-            customers.log(me, customerId);
-            return export;
+            Instant now = clock.instant();
+            CustomerExportStart start = customers.start(me, customerId);
+            var export = new CustomerExportResponse(
+                    now,
+                    start.shopName(),
+                    start.customer(),
+                    new Parts<>(start.vehicles(), JOBS_AT_ONCE, ids -> customers.readVehicles(customerId, ids)),
+                    new Parts<>(
+                            start.serviceRecords(), JOBS_AT_ONCE, ids -> customers.readServiceRecords(customerId, ids)),
+                    new Parts<>(start.attachments(), ROWS_AT_ONCE, ids -> customers.readAttachments(customerId, ids)));
+            json.writeValue(new UntilDeadline(destination.open(), clock, now.plus(settings.longestExport())), export);
+        } catch (JacksonIOException e) {
+            // The client is gone or too slow. Everything else that fails is unexpected.
+            throw e.getCause();
         }
     }
 

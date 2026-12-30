@@ -21,6 +21,9 @@ import jakarta.annotation.security.PermitAll;
 import jakarta.annotation.security.RolesAllowed;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springdoc.core.customizers.OperationCustomizer;
 import org.springdoc.core.utils.SpringDocUtils;
@@ -53,6 +56,9 @@ class OpenApiConfig {
     private static final String CSRF_TOKEN = "csrfToken";
     private static final String ADMIN_TOKEN = "adminToken";
     private static final String PLATFORM_ADMIN = "PLATFORM_ADMIN";
+
+    /** Found with the operations, which come before the schemas. */
+    private final Set<Class<?>> writtenByHand = ConcurrentHashMap.newKeySet();
 
     static {
         // Spring Security hands it to the controller, no client sends it as a parameter.
@@ -104,12 +110,16 @@ class OpenApiConfig {
         };
     }
 
+    /** Of the errors, and of answers that no return type names. */
     @Bean
-    OpenApiCustomizer errorBody() {
-        return api -> ModelConverters.getInstance(true)
-                .resolveAsResolvedSchema(new AnnotatedType(ApiError.class).resolveAsRef(true))
-                .referencedSchemas
-                .forEach(api.getComponents()::addSchemas);
+    OpenApiCustomizer schemas() {
+        return api -> Stream.concat(Stream.of(ApiError.class), writtenByHand.stream())
+                .flatMap(type -> ModelConverters.getInstance(true)
+                        .resolveAsResolvedSchema(new AnnotatedType(type).resolveAsRef(true))
+                        .referencedSchemas
+                        .entrySet()
+                        .stream())
+                .forEach(schema -> api.getComponents().addSchemas(schema.getKey(), schema.getValue()));
     }
 
     @Bean
@@ -124,6 +134,14 @@ class OpenApiConfig {
                                 .addApiResponse(String.valueOf(status.value()), error(status.getReasonPhrase())));
             }
             operation.getResponses().setDefault(error("Any other error"));
+            AnswersWith answer = handler.getMethodAnnotation(AnswersWith.class);
+            if (answer != null) {
+                writtenByHand.add(answer.value());
+                operation
+                        .getResponses()
+                        .get("200")
+                        .content(jsonOf(answer.value().getSimpleName()));
+            }
             if (answersWithAFile(handler)) {
                 operation.getResponses().get("200").content(filesOf(producedBy(handler)));
             }
@@ -185,9 +203,11 @@ class OpenApiConfig {
     }
 
     private static ApiResponse error(String description) {
-        Schema<?> body = new Schema<>().$ref("#/components/schemas/ApiError");
-        return new ApiResponse()
-                .description(description)
-                .content(new Content().addMediaType("application/json", new MediaType().schema(body)));
+        return new ApiResponse().description(description).content(jsonOf("ApiError"));
+    }
+
+    private static Content jsonOf(String schema) {
+        Schema<?> body = new Schema<>().$ref("#/components/schemas/" + schema);
+        return new Content().addMediaType("application/json", new MediaType().schema(body));
     }
 }

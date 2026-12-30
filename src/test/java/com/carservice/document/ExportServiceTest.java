@@ -1,32 +1,40 @@
 package com.carservice.document;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatException;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.carservice.common.Language;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
+import com.carservice.customer.CustomerResponse;
+import com.carservice.servicerecord.ServiceRecordResponse;
 import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
+import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.unit.DataSize;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 class ExportServiceTest {
 
@@ -34,6 +42,8 @@ class ExportServiceTest {
     private static final ZoneId ZONE = ZoneId.of("Europe/Bucharest");
     private static final SignedInUser ME =
             new SignedInUser(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), Role.OWNER);
+
+    private static final UUID CUSTOMER = UUID.randomUUID();
 
     private final ExportReader reader = mock();
     private final CustomerExportReader customers = mock();
@@ -43,6 +53,7 @@ class ExportServiceTest {
             reader,
             customers,
             new DocumentTexts(),
+            new JsonMapper(),
             new DocumentProperties(
                     1,
                     1,
@@ -83,23 +94,78 @@ class ExportServiceTest {
         assertThat(lines.get(1)).endsWith("2026-12-30;");
     }
 
-    /** Nobody can take back what is out, so nothing leaves without an entry. And whoever is refused holds up nobody. */
     @Test
-    void logsTheExportOfACustomerBeforeItLeavesAndEndsItsTurn() {
-        UUID customer = UUID.randomUUID();
-        CustomerExportResponse export = mock();
-        when(customers.read(ME.shopId(), customer))
-                .thenThrow(new ApiException(ErrorCode.CUSTOMER_NOT_FOUND))
-                .thenReturn(export);
+    void writesAllJobsOfACustomerInTheirOrderAndSomeAtATime() throws IOException {
+        List<UUID> ids = Stream.generate(UUID::randomUUID).limit(201).toList();
+        List<Integer> parts = new ArrayList<>();
+        when(clock.instant()).thenReturn(NOW);
+        when(customers.start(ME, CUSTOMER)).thenReturn(start(ids));
+        when(customers.readServiceRecords(eq(CUSTOMER), any())).then(call -> {
+            List<UUID> wanted = call.getArgument(1);
+            parts.add(wanted.size());
+            // The first of each part is gone by now.
+            return wanted.stream().skip(1).map(ExportServiceTest::job).toList();
+        });
 
-        assertThatExceptionOfType(ApiException.class)
-                .isThrownBy(() -> service.customer(ME, customer))
-                .extracting(ApiException::code)
-                .isEqualTo(ErrorCode.CUSTOMER_NOT_FOUND);
-        verify(customers, never()).log(any(), any());
+        service.customer(ME, CUSTOMER, () -> file);
 
-        assertThat(service.customer(ME, customer)).isSameAs(export);
-        verify(customers).log(ME, customer);
+        JsonNode export = new JsonMapper().readTree(file.toByteArray());
+        assertThat(parts).containsExactly(100, 100, 1);
+        assertThat(export.get("shopName").stringValue()).isEqualTo("Atelier Nord");
+        assertThat(export.get("vehicles")).isEmpty();
+        assertThat(export.get("serviceRecords")
+                        .valueStream()
+                        .map(job -> UUID.fromString(job.get("id").stringValue())))
+                .containsExactlyElementsOf(IntStream.range(0, 200)
+                        .filter(i -> i % 100 != 0)
+                        .mapToObj(ids::get)
+                        .toList());
+    }
+
+    /** Whoever is refused gets a real answer, and holds up nobody. */
+    @Test
+    void opensNoFileForACustomerWhoIsNotThere() {
+        when(clock.instant()).thenReturn(NOW);
+        when(customers.start(ME, CUSTOMER)).thenThrow(new ApiException(ErrorCode.CUSTOMER_NOT_FOUND));
+
+        for (int i = 0; i < 2; i++) {
+            assertThatExceptionOfType(ApiException.class)
+                    .isThrownBy(() -> service.customer(ME, CUSTOMER, () -> {
+                        throw new AssertionError("Opened");
+                    }))
+                    .extracting(ApiException::code)
+                    .isEqualTo(ErrorCode.CUSTOMER_NOT_FOUND);
+        }
+    }
+
+    @Test
+    void cutsOffAClientThatReadsACustomerForMinutes() {
+        when(clock.instant()).thenReturn(NOW, NOW.plus(Duration.ofMinutes(5)).plusMillis(1));
+        when(customers.start(ME, CUSTOMER)).thenReturn(start(List.of()));
+
+        assertThatExceptionOfType(EOFException.class).isThrownBy(() -> service.customer(ME, CUSTOMER, () -> file));
+    }
+
+    /** Closed in the usual way, it would look like all of it. The filter behind this one cuts the connection. */
+    @Test
+    void leavesTheAnswerOpenWhenSomethingFailsInTheMiddle() {
+        var closed = new AtomicBoolean();
+        when(clock.instant()).thenReturn(NOW);
+        when(customers.start(ME, CUSTOMER)).thenReturn(start(List.of(UUID.randomUUID())));
+        when(customers.readServiceRecords(any(), any())).thenThrow(new IllegalStateException("The database is gone"));
+
+        assertThatException()
+                .isThrownBy(() -> service.customer(ME, CUSTOMER, () -> new FilterOutputStream(file) {
+                    @Override
+                    public void close() {
+                        closed.set(true);
+                    }
+                }))
+                .isNotInstanceOf(IOException.class)
+                .withRootCauseInstanceOf(IllegalStateException.class);
+
+        assertThat(closed).isFalse();
+        assertThat(file.toString(StandardCharsets.UTF_8)).endsWith("\"serviceRecords\":[");
     }
 
     @Test
@@ -153,6 +219,17 @@ class ExportServiceTest {
                     .isEqualTo(ErrorCode.RATE_LIMITED);
             return file;
         });
+    }
+
+    private static CustomerExportStart start(List<UUID> jobs) {
+        var ana = new CustomerResponse(
+                CUSTOMER, "Ana Pop", null, null, null, null, null, null, null, null, 0, null, NOW, NOW, 0);
+        return new CustomerExportStart("Atelier Nord", ana, List.of(), jobs, List.of());
+    }
+
+    private static ServiceRecordResponse job(UUID id) {
+        return new ServiceRecordResponse(
+                id, null, null, null, null, 0, null, null, null, List.of(), null, null, null, 0);
     }
 
     /** Named by their ids. Created late in the evening in UTC, which is the next day in Romania. */

@@ -1,8 +1,11 @@
 package com.carservice.document;
 
+import com.carservice.common.openapi.AnswersWith;
 import com.carservice.common.openapi.Refuses;
 import com.carservice.tenancy.SignedInUser;
 import jakarta.annotation.security.RolesAllowed;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.util.UUID;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -23,8 +26,10 @@ class CustomerExportController {
 
     @RolesAllowed("OWNER")
     @GetMapping("/{id}/export")
+    @AnswersWith(CustomerExportResponse.class)
     @Refuses({404, 429})
-    CustomerExportResponse exportCustomer(@AuthenticationPrincipal SignedInUser me, @PathVariable UUID id) {
-        return exports.customer(me, id);
+    void exportCustomer(@AuthenticationPrincipal SignedInUser me, @PathVariable UUID id, HttpServletResponse response)
+            throws IOException {
+        exports.customer(me, id, () -> Downloads.unbuffered(response, MediaType.APPLICATION_JSON_VALUE));
     }
 }

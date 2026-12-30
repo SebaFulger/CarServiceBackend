@@ -4,16 +4,18 @@ import com.carservice.customer.CustomerResponse;
 import com.carservice.servicerecord.ServiceRecordResponse;
 import com.carservice.vehicle.VehicleResponse;
 import java.time.Instant;
-import java.util.List;
+import java.util.Collection;
 
 /**
  * Everything the shop has stored about a customer. It is made to be handed to them, so work on a vehicle of theirs names
  * who brought it in only if that was them, and not who had the vehicle before.
+ *
+ * <p>The collections are {@link Parts}: they are read while this is written.
  */
 record CustomerExportResponse(
         Instant exportedAt,
         String shopName,
         CustomerResponse customer,
-        List<VehicleResponse> vehicles,
-        List<ServiceRecordResponse> serviceRecords,
-        List<ExportedAttachmentResponse> attachments) {}
+        Collection<VehicleResponse> vehicles,
+        Collection<ServiceRecordResponse> serviceRecords,
+        Collection<ExportedAttachmentResponse> attachments) {}
