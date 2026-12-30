@@ -61,16 +61,22 @@ class ClientVersionIT {
         api.get("/shop").as(phone).send().expectError(401, "UNAUTHENTICATED");
     }
 
-    /** Nobody reads the file, and still the app has to get the answer instead of a broken connection. */
+    /** Like nginx, this client sends all of the file before it looks at the answer. */
     @Test
     void refusesALargeUploadInAWayThatTheAppCanRead() {
-        for (int i = 0; i < 10; i++) {
-            api.post("/uploads/attachments?fileName=fata.jpg&vehicleId=" + UUID.randomUUID())
-                    .header("X-Client-Version", "android/0.9.0")
-                    .file("image/jpeg", new byte[10 * 1024 * 1024])
-                    .send()
-                    .expectError(426, "CLIENT_TOO_OLD");
-        }
+        int size = 10 * 1024 * 1024;
+
+        String answer = api.sendRaw("""
+                POST /api/v1/uploads/attachments?fileName=fata.jpg HTTP/1.1
+                Host: localhost
+                Connection: close
+                X-Client-Version: android/0.9.0
+                Content-Type: image/jpeg
+                Content-Length: %d
+
+                """.formatted(size) + "x".repeat(size - "\r\n\r\n".length()));
+
+        assertThat(answer).startsWith("HTTP/1.1 426").contains("\"code\":\"CLIENT_TOO_OLD\"");
     }
 
     @ParameterizedTest
