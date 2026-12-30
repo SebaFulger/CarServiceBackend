@@ -269,8 +269,9 @@ class ArchitectureTest {
 
     /**
      * Hibernate does not add the shop to native SQL. Each of these is alone with a table that belongs to no shop, but for
-     * two: Erasures calls functions that name the shop in every condition, and AdminShops reads a view with names of shops
-     * and numbers.
+     * two. Erasures calls functions that name the shop in every condition. AdminShops reads a view with names of shops and
+     * numbers, and writes only what locks a shop out or lets it back in: its state in shops, and the end of its sessions in
+     * user_sessions, again with the shop in every condition.
      */
     @ArchTest
     static final ArchRule nativeSqlStaysWithTheTablesOutsideTheShops = noClasses()

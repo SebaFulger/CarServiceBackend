@@ -19,8 +19,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /**
- * What the platform area reads about shops, all from the view shop_usage, and the two columns it changes (ADR 0009).
- * Nothing about a customer, a vehicle, a job or a person can come from here.
+ * What the platform area reads about shops, all from the view shop_usage, and what it changes to lock one out or let it
+ * back in (ADR 0009): the state, closing date, version and time of change in shops, and the end of its open sessions in
+ * user_sessions. Nothing about a customer, a vehicle, a job or a person can come from here.
  */
 @Repository
 class AdminShops {
