@@ -9,10 +9,12 @@ import java.io.UncheckedIOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import javax.sql.DataSource;
 import org.assertj.core.api.SoftAssertions;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
+import org.flywaydb.core.api.MigrationVersion;
 import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
@@ -26,6 +28,8 @@ class SchemaIT {
 
     /** The migrations of the release that knew no customers, lines or files. */
     private static final int FIRST_RELEASE = 2;
+
+    private static final MigrationVersion LAST_BEFORE_THE_APPS = MigrationVersion.fromVersion("12");
 
     /** Each car with its customer and its mileage, and each job with its total, which its lines have to add up to. */
     private static final String CARS = """
@@ -106,6 +110,34 @@ class SchemaIT {
         assertThat(tables(database)).isEmpty();
     }
 
+    /** Back to the release before the phone apps and forward again, one after the other as an operator does it. */
+    @Test
+    void keepsEveryRowThroughEachRollbackToTheReleaseBeforeTheApps() {
+        DataSource database = SharedPostgres.createDatabase("rollback_of_the_apps");
+        Flyway flyway = migrate(database, MIGRATIONS);
+        run("db/demo/R__demo_data.sql", database);
+        run("db/rows-the-demo-lacks.sql", database);
+        List<String> before = everyRow(database);
+        assertThat(before).hasSizeGreaterThan(500);
+
+        List.of(flyway.info().applied()).reversed().stream()
+                .takeWhile(migration -> migration.getVersion().compareTo(LAST_BEFORE_THE_APPS) > 0)
+                .forEach(migration -> {
+                    run("db/rollback/" + migration.getScript(), database);
+                    assertThat(everyRow(database))
+                            .as("after the rollback of %s", migration.getScript())
+                            .isEqualTo(before);
+                });
+        assertThat(rows(database, """
+                SELECT license_plate FROM vehicles LEFT JOIN customers c ON c.id = customer_id
+                 WHERE (customer_name, customer_phone) IS DISTINCT FROM (c.name, c.phone)"""))
+                .as("vehicles without the copy of their customer")
+                .isEmpty();
+
+        flyway.migrate();
+        assertThat(everyRow(database)).isEqualTo(before);
+    }
+
     @Test
     void keepsDemoDataOutOfTheMigrations() {
         DataSource database = SharedPostgres.createDatabase("no_demo");
@@ -169,6 +201,16 @@ class SchemaIT {
                     .as("tables where a deleted row keeps its unique value taken")
                     .isEmpty();
         });
+    }
+
+    /** Without the tables that belong to the apps, the erasures of people, and what is only a copy of a customer. */
+    private static List<String> everyRow(DataSource database) {
+        return tables(database).stream()
+                .filter(table -> !Set.of("request_keys", "push_devices").contains(table))
+                .flatMap(table -> rows(database, """
+                        SELECT '%1$s ' || (to_jsonb(t) - 'customer_name' - 'customer_phone' - 'search_text')::text FROM %1$s t
+                         WHERE to_jsonb(t) ->> 'kind' IS DISTINCT FROM 'USER' ORDER BY 1""".formatted(table)).stream())
+                .toList();
     }
 
     /** Every table of the application, except the shops themselves and what belongs to no shop. */
