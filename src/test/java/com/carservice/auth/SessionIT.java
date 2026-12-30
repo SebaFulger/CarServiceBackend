@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
@@ -92,6 +93,49 @@ class SessionIT {
         refresh(tokenIn(lost)).expectError(401, "SESSION_ENDED");
         assertThat(openPhoneSessions()).isEmpty();
         assertNoAccess(renewed);
+    }
+
+    /** Every answer gets lost, for longer than one token lives. Each new one counts for two weeks again. */
+    @Test
+    void renewsAsOftenAsTheAnswerIsLost() {
+        List<String> lost = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            lost.add(tokenIn(refresh(phone.refreshToken()).expect(200)));
+            clock.advance(Duration.ofDays(6));
+        }
+
+        ApiResponse arrived = refresh(phone.refreshToken()).expect(200);
+
+        assertGivesAccess(arrived);
+        assertThat(openPhoneSessions()).hasSize(1);
+        refresh(lost.getFirst()).expectError(401, "SESSION_ENDED");
+        refresh(tokenIn(arrived)).expectError(401, "SESSION_ENDED");
+    }
+
+    /** Whatever the client says that it is, the longer time belongs to sessions that began on a phone. */
+    @Test
+    void givesABrowserNoMoreTimeForCallingItselfAnApp() {
+        api.post("/auth/refresh")
+                .csrf()
+                .cookie("refresh_token", owner.refreshToken())
+                .header("X-Client-Version", "ios/1.0.0")
+                .send()
+                .expect(200);
+        clock.advance(Duration.ofSeconds(31));
+
+        refresh(owner.refreshToken()).expectError(401, "SESSION_ENDED");
+        api.post("/auth/refresh")
+                .csrf()
+                .cookie("refresh_token", owner.refreshToken())
+                .header("X-Client-Version", "ios/1.0.0")
+                .send()
+                .expectError(401, "SESSION_ENDED");
+
+        assertThat(jdbc.sql("SELECT count(*) FROM user_sessions WHERE user_id = ? AND revoked_at IS NULL")
+                        .param(owner.userId())
+                        .query(Long.class)
+                        .single())
+                .isZero();
     }
 
     @Test
