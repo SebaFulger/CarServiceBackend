@@ -40,7 +40,8 @@ env:
   FILES_ORIGIN: ${{ inputs.server == 'production' && vars.PRODUCTION_FILES_ORIGIN || vars.STAGING_FILES_ORIGIN }}
   # Can be installed next to the app for production.
   APP_ID_SUFFIX: ${{ inputs.server == 'staging' && '.staging' || '' }}
-  APP_STORE_ID: ${{ vars.APP_STORE_ID }}
+  # Without it the iPhone app has no button to the store. The one for staging must not lead to the app for production.
+  APP_STORE_ID: ${{ inputs.server == 'production' && vars.APP_STORE_ID || '' }}
   SENTRY_DSN: ${{ vars.APP_SENTRY_DSN }}
   SENTRY_ENVIRONMENT: ${{ inputs.server }}
 

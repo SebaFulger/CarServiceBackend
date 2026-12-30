@@ -496,7 +496,7 @@ building and signing the iPhone app takes about fifteen: close to one dollar for
 | Key for App Store Connect, with the role Admin | App Store Connect, Users and Access, Integrations, Team Keys. The file can be downloaded once | Secrets `APPLE_API_KEY` (the whole text of the file), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` |
 | If Android should get notifications, `google-services.json` | Firebase, project settings, with an app for `ro.carservice.app` and one for `ro.carservice.app.staging` | Secret `GOOGLE_SERVICES_JSON` (the whole text) |
 | If wanted, a Sentry project for the apps | | Variable `APP_SENTRY_DSN` |
-| The number of the app in the App Store, once it has one | App Store Connect, App Information, Apple ID | Variable `APP_STORE_ID` |
+| The number of the app in the App Store, once it has one | App Store Connect, App Information, Apple ID | Variable `APP_STORE_ID`. Only the app for production gets it |
 
 The key for Google is made once, on your own computer, with Java:
 
