@@ -38,7 +38,7 @@ info:
     - Operations that take an `Idempotency-Key` do their work once for each key and shop, for at least 30 days. A repeat
       answers with the status of the first time and with the thing as it is now, or 404 if it is gone. Only success uses up
       a key: after an error the same key may be sent again. The body of a repeat is not looked at, so a changed request
-      needs a new key. The same key for another operation is a 400 on `Idempotency-Key`.
+      needs a new key. The same key for another operation, or for changing another job, is a 400 on `Idempotency-Key`.
     - For as long as an app in the stores may still send its version, this contract only grows. An app shows a value that
       it does not know as "other", and never fails because of it.
     - Two more origins may read answers from a script: `capacitor://localhost` and `https://localhost`, the apps. They can
@@ -370,8 +370,9 @@ paths:
       summary: Exchange a mobile refresh token
       description: |
         Accepts only tokens issued by the mobile sign-in.
-        The token that was exchanged last can be sent again for as long as the new one has never been used, however long
-        that takes: the answer may have been lost in a cellar. Any older one ends the session.
+        The token that was exchanged last can be sent again until the new one is used or has expired: the answer may have
+        been lost in a cellar. A token expires 14 days after it was issued, and at the latest with its session, after 90
+        days. Any older one ends the session.
       security: []
       requestBody:
         required: true
@@ -480,8 +481,9 @@ paths:
       summary: Delete the signed-in user's account for good
       description: |
         Roles: any. At once: all sessions end, and email, name and password are erased. Work, files and the audit log stay
-        with the shop, and say "deleted account" in the language of the shop where the name was. The address can be used for
-        a new account. A wrong password is a 400 on `currentPassword`, and counts towards the same lock as sign-in.
+        with the shop, and say "deleted account" where the name was, in the language that the shop has at that moment. The
+        address can be used for a new account. A wrong password is a 400 on `currentPassword`, and counts towards the same
+        lock as sign-in.
 
         409 `LAST_OWNER` for the only active owner: such a shop is closed with `closeShop`.
       requestBody:
@@ -504,7 +506,8 @@ paths:
         Roles: any. Belongs to the session of the request and ends with it, however that happens, so there is nothing to
         take back when signing out. Replaces what this session said before, and takes the address away from any other
         session that has it. Call it after every start of the app: the operating system may change the address. Succeeds
-        also when the server has no push service, and nothing is sent then.
+        also when the server has no push service, and nothing is sent then. 401 `UNAUTHENTICATED` also if the session ends
+        at the same moment, and then nothing is kept.
       requestBody:
         required: true
         content:
@@ -594,7 +597,9 @@ paths:
       tags: [users]
       operationId: listInvitations
       summary: Invitations that nobody has accepted yet
-      description: "Roles: OWNER. Newest first. Expired ones stay in the list until they are withdrawn or sent again."
+      description: |
+        Roles: OWNER. Newest first. Expired ones stay in the list until they are withdrawn or sent again, and are deleted 30
+        days after they expired.
       parameters:
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
@@ -615,7 +620,8 @@ paths:
         the answer is the same as for any other address, and the email explains it to the person. 429 `RATE_LIMITED`
         after 3 invitations of the shop for one address in an hour, or 20 in a day; the one before then stays.
 
-        An invitation ends when the owner who sent it is removed, deactivated or no longer an owner.
+        An invitation ends when the owner who sent it is removed, deactivated, no longer an owner, or has deleted the
+        account.
       requestBody:
         required: true
         content:
@@ -1447,6 +1453,9 @@ paths:
         - `vehicles`: at most 5,000, the ones changed last.
         - `serviceRecords`: all that are `DRAFT` or `IN_PROGRESS`, and those of the last 30 days. At most 500, newest first.
         - `jobTemplates`: at most 200, by name.
+
+        429 `RATE_LIMITED` if too many copies are being sent at that moment, in the shop or in all shops together. That
+        never refuses a 304.
       parameters:
         - name: If-None-Match
           in: header
@@ -2577,7 +2586,11 @@ components:
       required: [id, fullName]
       properties:
         id: { type: string, format: uuid }
-        fullName: { type: string, description: Stays available after the user is removed. }
+        fullName:
+          type: string
+          description: |
+            Stays available after the user is removed. For someone who has deleted their account it is "Cont șters" or
+            "Deleted account".
 
     ServiceRecord:
       type: object
