@@ -2,6 +2,8 @@
 # of the web app in that release (ADR 0015, 0020), and signs each one whose keys are there. docs/runbook.md says how the
 # files get into the stores.
 name: Apps
+# The runbook looks up here which release a version was built from.
+run-name: Apps ${{ inputs.version }} for ${{ inputs.server }} from ${{ inputs.tag }}
 
 on:
   workflow_dispatch:
