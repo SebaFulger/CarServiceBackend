@@ -9,7 +9,7 @@ import com.carservice.customer.CustomerRepository;
 import com.carservice.mail.EmailKind;
 import com.carservice.mail.EmailQueue;
 import com.carservice.tenancy.SignedInUser;
-import com.carservice.user.UserRepository;
+import com.carservice.user.OwnersToTell;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,7 +25,7 @@ public class CustomerErasingService {
     private final CustomerRepository customers;
     private final Erasures erasures;
     private final ErasureProperties limits;
-    private final UserRepository users;
+    private final OwnersToTell owners;
     private final EmailQueue emails;
     private final AuditLog auditLog;
 
@@ -34,14 +34,14 @@ public class CustomerErasingService {
             CustomerRepository customers,
             Erasures erasures,
             ErasureProperties limits,
-            UserRepository users,
+            OwnersToTell owners,
             EmailQueue emails,
             AuditLog auditLog) {
         this.provenOwner = provenOwner;
         this.customers = customers;
         this.erasures = erasures;
         this.limits = limits;
-        this.users = users;
+        this.owners = owners;
         this.emails = emails;
         this.auditLog = auditLog;
     }
@@ -65,7 +65,7 @@ public class CustomerErasingService {
         customers.findAndLock(id).orElseThrow(() -> new ApiException(ErrorCode.CUSTOMER_NOT_FOUND));
         erasures.eraseCustomer(me.shopId(), id);
         auditLog.record(me.userId(), AuditAction.ERASED, AuditSubject.CUSTOMER, id);
-        users.findEmailsOfOwners().forEach(email -> emails.add(EmailKind.CUSTOMER_ERASED, email, me.shopId(), null));
+        owners.findEmails().forEach(email -> emails.add(EmailKind.CUSTOMER_ERASED, email, me.shopId(), null));
         return true;
     }
 

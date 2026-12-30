@@ -20,6 +20,7 @@ import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
+import com.carservice.user.OwnersToTell;
 import com.carservice.user.User;
 import com.carservice.user.UserRepository;
 import java.time.Clock;
@@ -42,13 +43,14 @@ class ShopClosingServiceTest {
 
     private final ShopRepository shops = mock();
     private final UserRepository users = mock();
+    private final OwnersToTell owners = mock();
     private final EmailQueue emails = mock();
     private final AuditLog auditLog = mock();
     private final List<Object> events = new ArrayList<>();
     private final ShopClosingService service = new ShopClosingService(
             new ProvenOwner(shops, users),
             shops,
-            users,
+            owners,
             emails,
             auditLog,
             events::add,
@@ -61,7 +63,7 @@ class ShopClosingServiceTest {
     void storeAShop() {
         when(shops.findAndLock(ME.shopId())).thenReturn(Optional.of(shop));
         when(users.findAndLock(ME.userId())).thenReturn(Optional.of(user));
-        when(users.findEmailsOfOwners()).thenReturn(List.of("ana@nord.test", "dan@nord.test"));
+        when(owners.findEmails()).thenReturn(List.of("ana@nord.test", "dan@nord.test"));
     }
 
     @Test

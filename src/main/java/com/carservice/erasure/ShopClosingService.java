@@ -8,7 +8,7 @@ import com.carservice.mail.EmailQueue;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.SignedInUser;
-import com.carservice.user.UserRepository;
+import com.carservice.user.OwnersToTell;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
@@ -22,7 +22,7 @@ public class ShopClosingService {
 
     private final ProvenOwner provenOwner;
     private final ShopRepository shops;
-    private final UserRepository users;
+    private final OwnersToTell owners;
     private final EmailQueue emails;
     private final AuditLog auditLog;
     private final ApplicationEventPublisher events;
@@ -31,14 +31,14 @@ public class ShopClosingService {
     ShopClosingService(
             ProvenOwner provenOwner,
             ShopRepository shops,
-            UserRepository users,
+            OwnersToTell owners,
             EmailQueue emails,
             AuditLog auditLog,
             ApplicationEventPublisher events,
             Clock clock) {
         this.provenOwner = provenOwner;
         this.shops = shops;
-        this.users = users;
+        this.owners = owners;
         this.emails = emails;
         this.auditLog = auditLog;
         this.events = events;
@@ -46,9 +46,6 @@ public class ShopClosingService {
     }
 
     /**
-     * Every owner is told, also one who is deactivated: whoever closes a shop with a stolen password would deactivate the
-     * others first.
-     *
      * @param provenHash of the password that was just checked, outside of this transaction
      * @return when everything will be erased, or empty if the checked password is no longer the current one
      */
@@ -61,7 +58,7 @@ public class ShopClosingService {
         shop.close(clock.instant());
         shops.saveAndFlush(shop);
         auditLog.record(me.userId(), AuditAction.CLOSED, AuditSubject.SHOP, shop.getId());
-        users.findEmailsOfOwners().forEach(email -> emails.add(EmailKind.SHOP_CLOSED, email, shop.getId(), null));
+        owners.findEmails().forEach(email -> emails.add(EmailKind.SHOP_CLOSED, email, shop.getId(), null));
         events.publishEvent(new ShopClosed());
         return shop.getErasedAfter();
     }

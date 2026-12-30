@@ -637,7 +637,7 @@ paths:
       description: |
         Roles: OWNER. At once: all sessions end, share links stop working, and signing in answers `SHOP_CLOSED`. After
         30 days everything is erased for good. Until then a platform admin can open the shop again. All owners get an
-        email with the date. A wrong password is a 400 on `currentPassword`, and counts towards the same lock as
+        email with the date, and so does whoever was one in the last 30 days. A wrong password is a 400 on `currentPassword`, and counts towards the same lock as
         sign-in.
       requestBody:
         required: true

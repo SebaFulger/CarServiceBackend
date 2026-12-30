@@ -1,6 +1,7 @@
 package com.carservice.user;
 
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -10,7 +11,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
-/** Finds only people who still work in the shop. */
+/** Finds only people who still work in the shop, unless it says otherwise. */
 public interface UserRepository extends Repository<User, UUID> {
 
     User save(User user);
@@ -32,11 +33,16 @@ public interface UserRepository extends Repository<User, UUID> {
     @Query("select u from User u where u.id = :id and u.deletedAt is null")
     Optional<User> findAndLock(UUID id);
 
-    /** Of the deactivated ones too. */
+    /**
+     * Of the deactivated owners too.
+     *
+     * @param others whatever their role is by now, and even if they have left
+     */
     @Query("""
-            select u.email from User u
-            where u.role = com.carservice.tenancy.Role.OWNER and u.deletedAt is null order by u.id""")
-    List<String> findEmailsOfOwners();
+            select distinct u.email from User u
+            where u.role = com.carservice.tenancy.Role.OWNER and u.deletedAt is null or u.id in :others
+            order by u.email""")
+    List<String> findEmailsOfOwnersAnd(Collection<UUID> others);
 
     @Query("select count(u) > 0 from User u where u.email = :email and u.deletedAt is null")
     boolean existsByEmail(String email);

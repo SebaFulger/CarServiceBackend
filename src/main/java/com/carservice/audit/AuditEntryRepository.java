@@ -1,6 +1,7 @@
 package com.carservice.audit;
 
 import com.carservice.audit.AuditEntryResponse.Person;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Collection;
 import java.util.List;
@@ -20,6 +21,13 @@ interface AuditEntryRepository extends Repository<AuditEntry, UUID> {
     AuditEntry save(AuditEntry entry);
 
     Page<AuditEntry> findAll(Specification<AuditEntry> filter, Pageable page);
+
+    /** What was changed or deleted. Reads the whole entries, because their changes are JSON. */
+    @Query("""
+            select e from AuditEntry e
+            where e.subjectType = :subject and e.occurredAt > :since
+              and e.action in (com.carservice.audit.AuditAction.UPDATED, com.carservice.audit.AuditAction.DELETED)""")
+    List<AuditEntry> findChanges(AuditSubject subject, Instant since);
 
     /** Also finds people who have left. */
     @Query("select new com.carservice.audit.AuditEntryResponse$Person(u.id, u.fullName) from User u where u.id in :ids")

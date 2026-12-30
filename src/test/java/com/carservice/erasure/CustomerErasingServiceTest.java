@@ -23,7 +23,7 @@ import com.carservice.mail.EmailQueue;
 import com.carservice.shop.Shop;
 import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
-import com.carservice.user.UserRepository;
+import com.carservice.user.OwnersToTell;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -40,17 +40,17 @@ class CustomerErasingServiceTest {
     private final ProvenOwner provenOwner = mock();
     private final CustomerRepository customers = mock();
     private final Erasures erasures = mock();
-    private final UserRepository users = mock();
+    private final OwnersToTell owners = mock();
     private final EmailQueue emails = mock();
     private final AuditLog auditLog = mock();
     private final CustomerErasingService service = new CustomerErasingService(
-            provenOwner, customers, erasures, new ErasureProperties(5), users, emails, auditLog);
+            provenOwner, customers, erasures, new ErasureProperties(5), owners, emails, auditLog);
 
     @BeforeEach
     void proveTheOwner() {
         when(provenOwner.lockShop(ME, "hash")).thenReturn(Optional.of(mock(Shop.class)));
         when(erasures.waitForNextCustomer(ME.shopId(), 5)).thenReturn(Optional.empty());
-        when(users.findEmailsOfOwners()).thenReturn(List.of("ana@nord.test", "dan@nord.test"));
+        when(owners.findEmails()).thenReturn(List.of("ana@nord.test", "dan@nord.test"));
     }
 
     @Test
