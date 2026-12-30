@@ -8,6 +8,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.carservice.audit.AuditAction;
@@ -66,7 +67,7 @@ class AccountLinkServiceTest {
 
     @Test
     void replacesAnEarlierLinkAndStoresOnlyTheHashOfTheNewOne() {
-        ShopToken token = service.createForReset(ME.userId()).orElseThrow();
+        ShopToken token = service.createForReset(ME.userId(), "ana@nord.test").orElseThrow();
 
         var order = inOrder(users, links);
         order.verify(users).findAndLock(ME.userId());
@@ -79,7 +80,17 @@ class AccountLinkServiceTest {
     void makesNoLinkForSomeoneWhoHasLeft() {
         when(users.findAndLock(ME.userId())).thenReturn(Optional.empty());
 
-        assertThat(service.createForReset(ME.userId())).isEmpty();
+        assertThat(service.createForReset(ME.userId(), "ana@nord.test")).isEmpty();
+    }
+
+    /** The caller has found the account by its address, before the lock. */
+    @Test
+    void makesNoLinkForAnAddressThatTheAccountHasJustGivenUp() {
+        user.changeEmail("ana@sud.test");
+
+        assertThat(service.createForReset(ME.userId(), "ana@nord.test")).isEmpty();
+
+        verifyNoInteractions(links);
     }
 
     @Test

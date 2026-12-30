@@ -35,11 +35,11 @@ class PasswordResetEmail implements EmailAuthor {
     @Override
     public Optional<Email> write(QueuedEmail due) {
         return accounts.find(due.recipient())
-                .flatMap(account -> TenantScope.inShop(account.shopId(), () -> writeTo(account)));
+                .flatMap(account -> TenantScope.inShop(account.shopId(), () -> writeTo(account, due.recipient())));
     }
 
-    private Optional<Email> writeTo(Credentials account) {
-        return links.createForReset(account.userId())
+    private Optional<Email> writeTo(Credentials account, String recipient) {
+        return links.createForReset(account.userId(), recipient)
                 .map(token -> new Email(
                         EmailText.RESET_PASSWORD,
                         shops.findById(account.shopId()).orElseThrow().getLanguage(),

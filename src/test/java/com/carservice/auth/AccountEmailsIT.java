@@ -13,6 +13,7 @@ import static com.carservice.support.Bodies.signIn;
 import static com.carservice.support.Bodies.with;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.carservice.mail.Postman;
 import com.carservice.support.ApiClient;
 import com.carservice.support.ApiResponse;
 import com.carservice.support.Bodies;
@@ -20,6 +21,7 @@ import com.carservice.support.IntegrationTest;
 import com.carservice.support.LeakedPasswordService;
 import com.carservice.support.MailServer.Mail;
 import com.carservice.support.Mailbox;
+import com.carservice.support.RowQueue;
 import com.carservice.support.Session;
 import com.carservice.support.Team;
 import com.carservice.support.TestClock;
@@ -52,6 +54,12 @@ class AccountEmailsIT {
 
     @Autowired
     private Mailbox mailbox;
+
+    @Autowired
+    private Postman postman;
+
+    @Autowired
+    private RowQueue queue;
 
     @Autowired
     private TestClock clock;
@@ -301,6 +309,36 @@ class AccountEmailsIT {
         login(ana, TestShops.PASSWORD).expect(200);
         confirmNewEmail(token, stranger.password()).expectError(404, "LINK_NOT_VALID");
         login(stranger.email(), stranger.password()).expect(200);
+    }
+
+    /** The email finds the account by the old address, and then waits for the change that takes it away. */
+    @Test
+    void sendsNoResetToAnAddressThatIsGivenUpMeanwhile() {
+        Session owner = shops.registerOwner();
+        String newAddress = newEmail();
+        String token = shops.askForNewEmail(owner, newAddress);
+        api.post("/auth/password-reset")
+                .json(Map.of("email", owner.email()))
+                .send()
+                .expect(202);
+
+        queue.at(
+                "users",
+                owner.userId(),
+                List.of(
+                        () -> api.post("/auth/email-change/confirm")
+                                .json(emailConfirmation(token, owner.password()))
+                                .send()
+                                .expect(204),
+                        () -> {
+                            postman.deliver();
+                            return null;
+                        }));
+
+        assertThat(mailbox.unopened(owner.email()))
+                .extracting(Mail::subject)
+                .containsExactly("Adresa contului tău CarService s-a schimbat");
+        assertThat(mailbox.unopened(newAddress)).isEmpty();
     }
 
     @Test

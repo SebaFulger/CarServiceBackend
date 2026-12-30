@@ -59,14 +59,20 @@ class AccountLinkService {
         this.clock = clock;
     }
 
-    /** @return the token for the email, or empty if the user has left in the meantime */
+    /**
+     * @param recipient compared again now that nobody can change it: a link must not go to an address that the account has
+     *     just given up
+     * @return the token for the email, or empty if the user has left or has another address by now
+     */
     @Transactional
-    Optional<ShopToken> createForReset(UUID userId) {
-        return users.findAndLock(userId).map(user -> {
-            ShopToken token = ShopToken.generate(user.getShopId());
-            replace(userId, AccountLinkKind.RESET_PASSWORD, null).giveToken(token.hash(), expiry());
-            return token;
-        });
+    Optional<ShopToken> createForReset(UUID userId, String recipient) {
+        return users.findAndLock(userId)
+                .filter(user -> user.getEmail().equals(recipient))
+                .map(user -> {
+                    ShopToken token = ShopToken.generate(user.getShopId());
+                    replace(userId, AccountLinkKind.RESET_PASSWORD, null).giveToken(token.hash(), expiry());
+                    return token;
+                });
     }
 
     /**
