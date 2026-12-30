@@ -18,6 +18,7 @@ import com.carservice.support.TestAdmins;
 import com.carservice.support.TestShops;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -96,6 +97,25 @@ class ShopBoundaryIT {
                     .json(refresh(phone.refreshToken()))
                     .send()
                     .expectError(401, "SESSION_ENDED");
+        }
+    }
+
+    /** Otherwise an admin could ask which shop a person belongs to, letter by letter. */
+    @Test
+    void findsAShopByNothingButItsName() {
+        Session owner = shops.registerOwner();
+        String customer = "Zefira-" + UUID.randomUUID();
+        shops.addVehicle(owner, shops.addCustomer(owner, customer));
+        String header = "Bearer " + admins.signIn();
+
+        for (String wanted : List.of(owner.email(), customer, owner.userId().toString())) {
+            assertThat(api.get("/admin/shops?q=" + wanted)
+                            .header("Authorization", header)
+                            .send()
+                            .expect(200)
+                            .items("id"))
+                    .as(wanted)
+                    .isEmpty();
         }
     }
 
