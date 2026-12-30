@@ -118,7 +118,7 @@ $erased
 \.
 INSERT INTO erasures SELECT * FROM carried ON CONFLICT DO NOTHING;
 SQL
-  echo "Carried over: $(wc -l <<<"$erased" | tr -d ' ') erased customers and shops. The API erases them again tonight."
+  echo "Carried over: $(wc -l <<<"$erased" | tr -d ' ') erased customers, accounts and shops. The API erases them again tonight."
 fi
 
 files=$(

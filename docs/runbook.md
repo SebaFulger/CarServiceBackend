@@ -824,7 +824,7 @@ from step 4 if no address was changed. This shows whose account it was, which is
 ```sql
 SELECT a.user_id, u.email, count(*) AS erased, min(a.occurred_at) AS first_time, max(a.occurred_at) AS last_time
   FROM audit_log a JOIN users u ON u.id = a.user_id
- WHERE a.shop_id = '<shop_id>' AND a.action = 'ERASED' AND a.occurred_at > now() - interval '30 days'
+ WHERE a.shop_id = '<shop_id>' AND a.action = 'ERASED' AND a.subject_type = 'CUSTOMER' AND a.occurred_at > now() - interval '30 days'
  GROUP BY a.user_id, u.email;
 ```
 
