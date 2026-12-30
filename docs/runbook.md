@@ -646,7 +646,7 @@ df -h /
 | Nothing at all, or a certificate warning | `carservice-web-1`, the DNS record, the firewall, the certificate |
 | 502 or 504 within 5 seconds | The API is starting or has stopped: its status and log |
 | 504 after 30 seconds | The API runs but does not answer: its log, then the database |
-| The connection is closed at once, but only from one place | That address has 100 connections open, the most that nginx allows. No log says so, count them as below |
+| The connection is closed at once, but only from one place | That address has 100 connections open, the most that nginx allows. The log of nginx says so, once a minute for each address, with the network it is in. Count them as below |
 | 429 | One address sent too much. Many people behind one address share its limits. The log of nginx has the status |
 | 500 | The log of the API has the cause, under the id of the request. All requests, after 5 seconds: the database is gone |
 | Everything is slow | Grafana: which route, whether requests wait for a database connection, whether the memory is full |

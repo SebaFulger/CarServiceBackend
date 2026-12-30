@@ -43,7 +43,10 @@ ok "300 HTTP/2 connections that take no answer: $peak MB, slowest answer for oth
 
 kept=$(attack connections)
 [[ $kept == "100 100 100" ]] || fail "one address keeps $kept connections on 8443, on 8080 and on both, instead of 100"
-ok "one address keeps 100 connections, on both ports together"
+# The flood and these came from one or two addresses, in less than a minute each.
+lines=$(docker logs "$nginx" 2>&1 | grep -c '"message":"One address has 100 connections open' || true)
+[[ $lines -ge 1 && $lines -le 4 ]] || fail "nginx has $lines lines about addresses with too many connections, instead of one a minute"
+ok "one address keeps 100 connections, on both ports together, and the log says so without filling up"
 
 answers=$(attack proxyLine)
 [[ $answers == '8080: '*'8443: '* && $answers != *' 204'* ]] || fail "a forged PROXY line gets an answer from the API: $answers"
