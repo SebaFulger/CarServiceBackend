@@ -273,17 +273,61 @@ class OfflineCopyIT {
         assertThat(tag()).isEqualTo(before);
     }
 
+    /** The new template is the last by name, so the lists are the same as before. */
+    @Test
+    void noticesThatItIsNoLongerEverything() {
+        addTemplates(199);
+        ApiResponse whole = ask(owner).send().expect(200);
+        assertThat(whole.json().get("complete").booleanValue()).isTrue();
+
+        api.post("/job-templates")
+                .as(owner)
+                .json(with(Bodies.newTemplate(), "name", "Șurub la carter"))
+                .send()
+                .expect(201);
+
+        ApiResponse next =
+                ask(owner).header("If-None-Match", whole.header("ETag")).send().expect(200);
+        assertThat(next.json().get("complete").booleanValue()).isFalse();
+        assertThat(next.text()).doesNotContain("Șurub la carter");
+    }
+
+    @Test
+    void noticesThatAColleagueHasDeletedTheirAccount() {
+        Session leaver = shops.addColleague(owner, "MECHANIC", "Xenia Pop");
+        api.post("/service-records")
+                .as(leaver)
+                .json(with(newWork(car, leaver.userId()), "status", "DRAFT"))
+                .send()
+                .expect(201);
+        String before = tag();
+
+        api.post("/users/me/deletion")
+                .as(leaver)
+                .json(Bodies.accountDeletion(leaver.password()))
+                .send()
+                .expect(204);
+
+        assertThat(ask(owner).header("If-None-Match", before).send().expect(200).text())
+                .contains("Cont șters")
+                .doesNotContain("Xenia");
+    }
+
     @Test
     void saysWhenItIsNotEverything() {
-        jdbc.sql("""
-                        INSERT INTO job_templates (id, shop_id, name, version, created_at, updated_at)
-                        SELECT gen_random_uuid(), ?, 'Lucrare ' || to_char(n, 'FM000'), 0, now(), now()
-                          FROM generate_series(1, 200) AS n""").param(owner.shopId()).update();
+        addTemplates(200);
 
         JsonNode copy = copy();
 
         assertThat(copy.get("complete").booleanValue()).isFalse();
         assertThat(copy.get("jobTemplates")).hasSize(200);
+    }
+
+    private void addTemplates(int howMany) {
+        jdbc.sql("""
+                        INSERT INTO job_templates (id, shop_id, name, version, created_at, updated_at)
+                        SELECT gen_random_uuid(), ?, 'Lucrare ' || to_char(n, 'FM000'), 0, now(), now()
+                          FROM generate_series(1, ?) AS n""").params(owner.shopId(), howMany).update();
     }
 
     private void assertNewCopyAfter(Runnable change) {
