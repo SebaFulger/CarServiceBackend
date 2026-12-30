@@ -8,5 +8,8 @@ source ci/check/tools.sh
 web="../car-service-frontend l"
 compose --file "$web/e2e/compose.yaml" up --detach --wait --no-deps api >/dev/null 2>&1 \
   || fail "the API does not start with the limits of the browser tests"
-E2E_URL=$SITE E2E_MAIL_URL=http://127.0.0.1:$MAIL_PORT npm --prefix "$web" run e2e || fail "a browser test"
+export E2E_URL=$SITE E2E_MAIL_URL=http://127.0.0.1:$MAIL_PORT
+npm --prefix "$web" run e2e || fail "a browser test"
+# There the first command leaves WebKit out, because it can crash a Mac.
+if [[ $(uname) == Darwin ]]; then npm --prefix "$web" run e2e:webkit || fail "a browser test in WebKit"; fi
 ok "people can work in Chromium and WebKit, on a phone and on a desktop"

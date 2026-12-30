@@ -18,7 +18,7 @@ for project in "$PROJECT" "$PROJECT-server"; do
 done
 
 if [[ ! -x "../car-service-frontend l/node_modules/.bin/playwright" ]]; then
-  echo "The browser tests need npm ci in the web app, and once: npx playwright install chromium webkit" >&2
+  echo "The browser tests need npm ci in the web app, and once: npx playwright install chromium, on Linux webkit too" >&2
   exit 1
 fi
 
