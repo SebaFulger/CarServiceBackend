@@ -4,3 +4,6 @@ defd32321ea42ceeaef44ea383a1e229e26ea6a8:src/main/java/com/Seba/CarService/secur
 0521ff167da5b733537d9612f1df9f7dbbcbd25b:src/test/java/com/carservice/auth/AuthIT.java:generic-api-key:61
 # A made-up password for a colleague in the stack that the check starts and removes.
 dfa14918ae6fe87403b5c869933eb2ff07f549f9:ci/check.sh:generic-api-key:128
+# Only the lines around a key. The tests make the keys themselves while they run.
+58be91b641d409a641001a29736f089b15a25ae8:src/test/java/com/carservice/support/PushServer.java:private-key:76
+58be91b641d409a641001a29736f089b15a25ae8:src/test/java/com/carservice/push/PushSendersTest.java:private-key:201
