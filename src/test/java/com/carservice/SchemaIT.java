@@ -18,6 +18,27 @@ class SchemaIT {
     private static final String MIGRATIONS = "classpath:db/migration";
     private static final String DEMO = "classpath:db/demo";
 
+    /** The migrations of the release that knew no customers, lines or files. */
+    private static final int FIRST_RELEASE = 2;
+
+    /** Each car with its customer and its mileage, and each job with its total, which its lines have to add up to. */
+    private static final String CARS = """
+            SELECT concat_ws(', ', license_plate, name, customers.phone, mileage_km)
+              FROM vehicles LEFT JOIN customers ON customers.id = customer_id ORDER BY license_plate""";
+
+    private static final String WORK = """
+            SELECT concat_ws(', ', id, mileage_km, total, (SELECT sum(line_total) FROM work_lines WHERE service_record_id = work.id))
+              FROM service_records work ORDER BY id""";
+
+    /** That release has the customer on the car, and no lines. The mileage of a car is the one of its last job. */
+    private static final String CARS_IN_THE_FIRST_RELEASE = """
+            SELECT concat_ws(', ', license_plate, customer_name, customer_phone,
+                             (SELECT mileage_km FROM service_records WHERE vehicle_id = car.id ORDER BY service_date DESC LIMIT 1))
+              FROM vehicles car ORDER BY license_plate""";
+
+    private static final String WORK_IN_THE_FIRST_RELEASE =
+            "SELECT concat_ws(', ', id, mileage_km, total, total) FROM service_records ORDER BY id";
+
     /** A rollback that forgets a function or an index stops the next migration. So does one that takes the history. */
     @Test
     void leavesNothingBehindAfterARollbackAndBuildsTheSameSchemaAgain() {
@@ -34,6 +55,38 @@ class SchemaIT {
         flyway.migrate();
         assertThat(migrated).hasSizeGreaterThan(80);
         assertThat(catalogue(database)).isEqualTo(migrated);
+    }
+
+    /** On empty tables a script passes that fails, or loses something it should not, as soon as there are rows. */
+    @Test
+    void keepsNamesPhonesTotalsAndMileagesThroughARollbackToTheFirstRelease() {
+        DataSource database = SharedPostgres.createDatabase("rollback_with_data");
+        Flyway flyway = migrate(database, MIGRATIONS);
+        run("db/demo/R__demo_data.sql", database);
+        run("db/rows-the-demo-lacks.sql", database);
+        assertThat(tables(database))
+                .hasSizeGreaterThan(20)
+                .allSatisfy(
+                        table -> assertThat(count(database, table)).as(table).isPositive());
+        List<String> cars = rows(database, CARS);
+        List<String> work = rows(database, WORK);
+        assertThat(cars).contains("CJ12STF, Ștefan Țurcan, 0700 000 101, 67104");
+
+        List<MigrationInfo> newestFirst = List.of(flyway.info().applied()).reversed();
+        List<MigrationInfo> sinceThen = newestFirst.subList(0, newestFirst.size() - FIRST_RELEASE);
+        sinceThen.forEach(migration -> run("db/rollback/" + migration.getScript(), database));
+        assertThat(rows(database, CARS_IN_THE_FIRST_RELEASE)).isEqualTo(cars);
+        assertThat(rows(database, WORK_IN_THE_FIRST_RELEASE)).isEqualTo(work);
+
+        flyway.migrate();
+        assertThat(rows(database, CARS)).isEqualTo(cars);
+        assertThat(rows(database, WORK)).isEqualTo(work);
+        assertThat(rows(database, "SELECT count(*) FROM shops WHERE status = 'SUSPENDED'"))
+                .as("shops that were closed and may not be open now")
+                .containsExactly("1");
+
+        newestFirst.forEach(migration -> run("db/rollback/" + migration.getScript(), database));
+        assertThat(tables(database)).isEmpty();
     }
 
     @Test
@@ -151,6 +204,16 @@ class SchemaIT {
                           FROM pg_collation WHERE collnamespace = 'public'::regnamespace
                           UNION ALL SELECT 'trigger ' || tgname FROM pg_trigger WHERE NOT tgisinternal
                         ) found WHERE line NOT LIKE '%flyway_schema_history%' ORDER BY line""").query(String.class).list();
+    }
+
+    private static List<String> tables(DataSource database) {
+        return rows(database, """
+                SELECT relname FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace
+                   AND relname <> 'flyway_schema_history' ORDER BY relname""");
+    }
+
+    private static List<String> rows(DataSource database, String query) {
+        return JdbcClient.create(database).sql(query).query(String.class).list();
     }
 
     private static long count(DataSource database, String table) {
