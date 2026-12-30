@@ -39,6 +39,7 @@ Nothing of this can be in the repository. The steps are in the two sections afte
 | For photos and documents, storage in the EU, see [Files](#files) | `APP_STORAGE_...`, `APP_SCANNER` in `api.env`, `WEB_FILES_ORIGIN` in `.env` |
 | If wanted, two Sentry projects | `API_SENTRY_DSN`, `WEB_SENTRY_DSN` in `.env` |
 | For the phone apps, accounts at Apple and Google and three keys, see [The phone apps](#the-phone-apps) | Secrets and variables in the API's repository, `WEB_APP_ID`, `WEB_APPLE_TEAM`, `WEB_ANDROID_CERTIFICATE` in `.env` |
+| If the apps should get notifications, one more key from each of the two, see [Notifications](#notifications) | `APP_PUSH_...` in `api.env` |
 
 Without `STAGING_HOST`, a release is published and a notice says that it was not deployed. Without a mail server nothing
 can be deployed. Without a storage everything works except uploads.
@@ -162,8 +163,7 @@ cat /opt/carservice/releases.log
 release before runs on the newer database, and nothing has to be undone there.
 
 The older release does not show what it does not know, and nothing of that is lost: after a second deploy of the newer one
-it is there again. **One exception:** if someone changes the total of a job in the release from before lines of work, its
-lines are replaced by a single one with the new total.
+it is there again.
 
 **Once the phone apps are in a store,** do not go back further than the release from which the newest ones were built. They
 may ask for things that an older API does not have, and nobody can take an app back from the phones. The list of runs of the
@@ -172,7 +172,8 @@ workflow Apps names that release.
 **Do not run the scripts in `src/main/resources/db/rollback` to go back.** They undo a migration on a developer's machine
 and delete what it brought. The one of migration 8, for example, deletes all lines of work, templates, states and
 warranties of every shop. Only the totals stay. The one of migration 9 forgets which files there are: they stay in the storage, nothing deletes them
-any more, and the bucket has to be emptied by hand. If there is ever no other way, save the database first and ask the
+any more, and the bucket has to be emptied by hand. The one of migration 16 forgets who has deleted their account, and the
+next restore would bring them back. If there is ever no other way, save the database first and ask the
 owner.
 
 **Going back further than one release, or after a migration that damaged data,** may need the backup from before the
@@ -245,10 +246,11 @@ It reads the whole file first, and refuses half a one. Then it stops the API, sa
 database, ends all sessions and starts the API again. **If it fails, run it again,** also with another file: until it says
 that the backup is in place, nobody knows what is in the database.
 
-**People and shops that were erased come back with an older backup, but not for long.** The script carries the list of who
+**People, accounts and shops that were erased come back with an older backup, but not for long.** The script carries the list of who
 was erased, the table `erasures`, over from the database it replaces. The API erases them again in the next night. To do
-that, it needs a release that knows the table. If the script stops because `erasures` does not exist, deploy a newer
-release and run it again.
+that, it needs a release that knows the table, and accounts in it. If the script stops because `erasures` does not exist
+or `ck_erasures_kind` is violated, deploy a newer release and run it again. In the morning after that night, look whether
+[a shop has no owner any more](#a-shop-has-no-owner-after-a-restore).
 
 **Shops keep the state they had last.** One that was closed or suspended after the backup is so again, with the same day on
 which everything is deleted, and one that was opened again stays open. The script says how many it has changed. If it says
@@ -278,6 +280,51 @@ same way.
 After a restore the extension `unaccent` belongs to `postgres` and no longer to `carservice`. The API does not notice.
 Migrations never alter or drop an extension; if that is ever needed, do it by hand as `postgres`.
 
+### A shop has no owner after a restore
+
+An owner can delete their account once there is another one. If the backup is from before the other one got the role, the
+API still erases the first one again, and nobody is left. Only the log says so, so look on the morning after a restore:
+
+```bash
+docker logs carservice-api-1 2>&1 | grep 'has no owner any more after a restore'
+```
+
+The team can go on working, but nobody can invite, change roles or close the shop. **`/admin` cannot repair this.** It shows
+the shop and how much it uses, can suspend it and open it again, and has no way to see its people or to give a role.
+That is only possible in the database, and only for somebody whom an owner from before the restore stands behind.
+
+1. Who were the owners? The restore has saved the database that it replaced. `<shop_id>` is in the line of the log. The
+   columns are id, shop, email, role, active and the time of removal. Owners of then have `OWNER`, `t` and `\N`:
+
+   ```bash
+   docker exec -i carservice-db-1 pg_restore --data-only --table users --file - \
+     < /opt/carservice/backups/<time>-restore.dump | grep -F '<shop_id>' | cut -f 1-3,6,7,11
+   ```
+
+2. Who is in the team now?
+
+   ```bash
+   docker exec -it carservice-db-1 psql -U postgres carservice
+   ```
+
+   ```sql
+   SELECT id, email, role, active FROM users WHERE shop_id = '<shop_id>' AND deleted_at IS NULL;
+   ```
+
+3. If an owner of then is in this list with the same id, give the role back. It has to say `UPDATE 1`. Then tell them to
+   sign in again:
+
+   ```sql
+   UPDATE users SET role = 'OWNER', active = true, version = version + 1, updated_at = now()
+    WHERE id = '<user_id>' AND shop_id = '<shop_id>' AND deleted_at IS NULL;
+   ```
+
+   If none of them is, because they joined after the backup, write to their addresses from step 1 and ask who of the team
+   of now shall get the role. That one can invite the others again on the page "Echipă". If the team of now is empty too,
+   there is no way that we have tried: ask the owner of the platform.
+
+Write down whom you gave the role and what proved it. The log of the shop does not have it.
+
 ### The server and its database are both lost
 
 What is left is the newest backup that someone has copied elsewhere, the two files with settings in the password manager,
@@ -293,7 +340,10 @@ and the bucket.
    Then deploy the release that ran last.
 2. Copy the backup to `/opt/carservice/backups/` and restore it as above.
 3. **People who were erased after this backup are back, and nothing here knows who they were.** Ask each owner whom they
-   have erased since then, and have them do it again. A shop that was closed or suspended since then is open again: ask, and
+   have erased since then, and have them do it again. Whoever has deleted their own account since then has it again, with
+   the old password, and has to delete it once more: ask the owners who that was.
+
+   A shop that was closed or suspended since then is open again: ask, and
    look at your emails.
 
    **A shop that was opened again since then is closed, and the job erases it for good as soon as its 30 days are over.** This
@@ -355,6 +405,7 @@ Change the file, then deploy the release that is running once more. Only what us
 | `GRAFANA_PASSWORD` | Nothing |
 | `SPRING_MAIL_PASSWORD` | Make a second password at the provider. Remove the old one after the deploy. An email that could not be sent is tried again for a day |
 | `APP_STORAGE_ACCESS_KEY`, `APP_STORAGE_SECRET_KEY` | Make a second key at the provider. Remove the old one after the deploy, but not in the first five minutes: addresses of files that were given out before stop working with it |
+| `APP_PUSH_APNS_KEY`, `APP_PUSH_FCM_CREDENTIALS` | Make a second key as in [Notifications](#notifications), for Apple with its new `APP_PUSH_APNS_KEY_ID`. Remove the old one at Apple or Google after the deploy. **If it has leaked,** remove it first: until the deploy phones get no notifications, and nothing else is missing |
 | `ANDROID_KEYSTORE`, `APPLE_API_KEY` | No deploy, see [If a key of the apps is lost or leaked](#if-a-key-of-the-apps-is-lost-or-leaked) |
 | The password of a platform admin | No deploy, see [Accounts for the platform](#accounts-for-the-platform) |
 | Deploy keys, SSH keys | Make the new one as above, replace the secret, then remove the old public half |
@@ -527,6 +578,61 @@ Both files have to be there. Apple's own copy, which the phones read, can be a d
 curl https://<domain>/.well-known/assetlinks.json https://<domain>/.well-known/apple-app-site-association
 curl https://app-site-association.cdn-apple.com/a/v1/<domain>
 ```
+
+### Notifications
+
+A mechanic gets one when somebody else gives them an open job. The API sends it straight to Apple and Google, with a key for
+each in `api.env`. Without the keys of a platform nothing is sent to its phones, and everything else works. **Not tried yet
+with Apple or Google.**
+
+**Apple.** This is not the key for App Store Connect, though both are `.p8` files.
+
+1. As Account Holder or Admin, open Certificates, Identifiers & Profiles on
+   [developer.apple.com](https://developer.apple.com/account), then Keys, and add one with Apple Push Notifications service.
+2. Under Configure choose **Production,** also for staging, because TestFlight uses it as well. Choose Topic Specific, with
+   the name of the app.
+3. Download it. **That works only once.** Fill in:
+
+   | Variable | What it is |
+   |---|---|
+   | `APP_PUSH_APNS_KEY` | What `tr -d '\n' <AuthKey_<id>.p8` prints |
+   | `APP_PUSH_APNS_KEY_ID` | The Key ID, on the page of the key |
+   | `APP_PUSH_APNS_TEAM_ID` | The Team ID, under Membership details |
+   | `APP_PUSH_APNS_TOPIC` | `ro.carservice.app`, on staging `ro.carservice.app.staging` |
+
+**Google.** It has to be the Firebase project that `google-services.json` is from.
+
+1. Open the project on [console.cloud.google.com](https://console.cloud.google.com/iam-admin/serviceaccounts), IAM & Admin,
+   Service Accounts, and create one with the role **Firebase Cloud Messaging API Admin** and no other. It is the smallest
+   ready-made role that can send. Not the account `firebase-adminsdk` that is already there: it may do far more.
+2. In the new account under Keys add one of the type JSON. The browser downloads it.
+3. Put the line that this prints in `api.env`, with its quotes:
+
+   ```bash
+   printf "APP_PUSH_FCM_CREDENTIALS='%s'\n" "$(tr -d '\n' <key.json)"
+   ```
+
+Keep both files in the password manager and delete them from the disk. Deploy the running release once more, and look:
+
+```bash
+docker logs carservice-api-1 2>&1 | grep -E 'Messages go to|messages:|a message'
+```
+
+At the start the API only reads the keys. Whether Apple and Google accept them shows with the first message: sign in on a
+phone, allow notifications, and have somebody else give you a job that is not done.
+
+| What the log says | What it means |
+|---|---|
+| `Messages go to phones of [IOS, ANDROID]` | At the start: there are keys for both. `nobody`, or only one: the variables of the other are missing |
+| `Set all of APP_PUSH_APNS_KEY, _KEY_ID, ...`, `A key for messages to phones cannot be read` or `APP_PUSH_FCM_CREDENTIALS is not a service account` | The API does not start. Correct the value, or put `#` before the variables of that platform, and deploy again |
+| `Apple did not take a message: 403 InvalidProviderToken` | The key, its ID and the Team ID do not belong together, or the key was revoked |
+| `Apple did not take a message: 403 BadEnvironmentKeyInToken` | The key is for Sandbox and not for Production |
+| `Apple did not take a message: 400 DeviceTokenNotForTopic` | `APP_PUSH_APNS_TOPIC` is not the name of the app on the phone |
+| `Apple did not take a message: 400 BadDeviceToken` | An app that was installed from Xcode. Those from TestFlight and the store work |
+| `Google gives no access to messages: 400` or `401` | The key or its account was deleted. `0`: Google did not answer |
+| `Google did not take a message: 403 PERMISSION_DENIED` | The account lacks the role, the Firebase Cloud Messaging API is off in the project, or the app was built with the `google-services.json` of another one |
+| `410 Unregistered` from Apple, `404 NOT_FOUND` from Google | Nothing is wrong: the app is gone from that phone, and the API forgets it |
+| `No answer to a message for a phone` | Apple or Google cannot be reached from the server. Nothing is sent again, and the job is in the list |
 
 ### End old versions of the apps
 
