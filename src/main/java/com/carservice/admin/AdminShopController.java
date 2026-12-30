@@ -24,12 +24,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping(path = "/api/v1/admin/shops", produces = MediaType.APPLICATION_JSON_VALUE)
 class AdminShopController {
 
-    private final AdminShops shops;
-    private final AdminShopService service;
+    private final AdminShopService shops;
 
-    AdminShopController(AdminShops shops, AdminShopService service) {
+    AdminShopController(AdminShopService shops) {
         this.shops = shops;
-        this.service = service;
     }
 
     @RolesAllowed(AdminAccounts.ROLE)
@@ -41,20 +39,20 @@ class AdminShopController {
             @RequestParam(defaultValue = Paging.DEFAULT_SIZE) @Min(1) @Max(Paging.MAX_SIZE) Integer size,
             @RequestParam(defaultValue = "CREATED_AT") AdminShopSort sort,
             @RequestParam(defaultValue = "DESC") SortDirection direction) {
-        return PageResponse.from(shops.findAll(q, state, page, size, sort, direction));
+        return shops.list(q, state, page, size, sort, direction);
     }
 
     @RolesAllowed(AdminAccounts.ROLE)
     @PostMapping("/{id}/suspend")
     @Refuses({404, 409})
     AdminShopResponse suspendShop(@PathVariable UUID id, @Valid @RequestBody ChangeShopStateRequest request) {
-        return TenantScope.inShop(id, () -> service.suspend(id, request));
+        return TenantScope.inShop(id, () -> shops.suspend(id, request));
     }
 
     @RolesAllowed(AdminAccounts.ROLE)
     @PostMapping("/{id}/reactivate")
     @Refuses({404, 409})
     AdminShopResponse reactivateShop(@PathVariable UUID id, @Valid @RequestBody ChangeShopStateRequest request) {
-        return TenantScope.inShop(id, () -> service.reactivate(id, request));
+        return TenantScope.inShop(id, () -> shops.reactivate(id, request));
     }
 }

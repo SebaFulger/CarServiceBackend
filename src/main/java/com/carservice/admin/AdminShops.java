@@ -16,13 +16,13 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Repository;
 
 /**
  * What the platform area reads about shops, all from the view shop_usage, and the two columns it changes (ADR 0009).
  * Nothing about a customer, a vehicle, a job or a person can come from here.
  */
-@Component
+@Repository
 class AdminShops {
 
     private static final String STATE = """

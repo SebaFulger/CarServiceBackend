@@ -5,7 +5,10 @@ import com.carservice.audit.AuditLog;
 import com.carservice.audit.AuditSubject;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
+import com.carservice.common.paging.PageResponse;
+import com.carservice.common.paging.SortDirection;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,6 +25,17 @@ class AdminShopService {
     AdminShopService(AdminShops shops, AuditLog auditLog) {
         this.shops = shops;
         this.auditLog = auditLog;
+    }
+
+    @Transactional(readOnly = true)
+    PageResponse<AdminShopResponse> list(
+            @Nullable String text,
+            @Nullable ShopState state,
+            int page,
+            int size,
+            AdminShopSort sort,
+            SortDirection direction) {
+        return PageResponse.from(shops.findAll(text, state, page, size, sort, direction));
     }
 
     /** A closed shop stays closed. */

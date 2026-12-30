@@ -19,11 +19,9 @@ import org.springframework.web.bind.annotation.RestController;
 class AdminSessionController {
 
     private final AdminSignInService signIns;
-    private final AdminAccounts accounts;
 
-    AdminSessionController(AdminSignInService signIns, AdminAccounts accounts) {
+    AdminSessionController(AdminSignInService signIns) {
         this.signIns = signIns;
-        this.accounts = accounts;
     }
 
     @PermitAll
@@ -38,6 +36,6 @@ class AdminSessionController {
     @DeleteMapping("/current")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void signOutAdmin(@AuthenticationPrincipal PlatformAdmin me) {
-        accounts.endSession(me);
+        signIns.signOut(me);
     }
 }

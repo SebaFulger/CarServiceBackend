@@ -45,6 +45,10 @@ class AdminSignInService {
         return session;
     }
 
+    void signOut(PlatformAdmin me) {
+        accounts.endSession(me);
+    }
+
     private static boolean fits(String password) {
         return password.getBytes(StandardCharsets.UTF_8).length <= LONGEST_PASSWORD_BYTES;
     }

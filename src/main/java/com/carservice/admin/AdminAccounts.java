@@ -15,13 +15,13 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthenticationToken;
-import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Repository;
 
 /**
  * The accounts of platform admins and their sessions. A script on the server creates them, and nothing here does. In
  * native SQL, because these tables belong to no shop.
  */
-@Component
+@Repository
 class AdminAccounts {
 
     static final String ROLE = "PLATFORM_ADMIN";
