@@ -1,0 +1,112 @@
+package com.carservice;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.carservice.support.IntegrationTest;
+import com.carservice.support.RegisteredEndpoints;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+/**
+ * Why no request can take more memory the more data a shop has. All shops share the memory of the API, and at 600 requests a
+ * minute one person writes hundreds of thousands of rows in a day.
+ *
+ * <p>This list proves nothing by itself. It is here so that whoever adds an endpoint has to give a reason, and whoever
+ * reviews it can doubt it. {@link LargeDataIT} and GiverRepositoryIT try the ones that were wrong once.
+ */
+@IntegrationTest
+class GrowingDataIT {
+
+    /** What it reads or changes in the memory of the API. What the database does by itself can take time, not memory. */
+    private static final String REASONS = """
+            POST /auth/register                  | a fixed few rows
+            POST /auth/register/lookup           | a fixed few rows
+            POST /auth/register/confirm          | a fixed few rows
+            POST /auth/password-reset            | a fixed few rows
+            POST /auth/password-reset/confirm    | sessions end in one statement
+            POST /auth/email-change/lookup       | a fixed few rows
+            POST /auth/email-change/confirm      | a fixed few rows
+            POST /auth/invitations/lookup        | a fixed few rows
+            POST /auth/invitations/accept        | a fixed few rows
+            GET /auth/csrf                       | a fixed few rows
+            POST /auth/login                     | a fixed few rows
+            POST /auth/mobile/login              | a fixed few rows
+            POST /auth/refresh                   | a fixed few rows
+            POST /auth/logout                    | a fixed few rows
+            POST /auth/mobile/refresh            | a fixed few rows
+            POST /auth/mobile/logout             | a fixed few rows
+            GET /users/me                        | a fixed few rows
+            PUT /users/me                        | a fixed few rows
+            POST /users/me/email-change          | a fixed few rows
+            PUT /users/me/password               | sessions end in one statement
+            GET /users                           | a page
+            GET /users/{id}                      | a fixed few rows
+            PUT /users/{id}                      | sessions end in one statement, and a shop sends 20 invitations a day
+            DELETE /users/{id}                   | sessions end in one statement, and a shop sends 20 invitations a day
+            GET /invitations                     | a page
+            POST /invitations                    | a fixed few rows
+            DELETE /invitations/{id}             | a fixed few rows
+            GET /shop                            | a fixed few rows
+            PUT /shop                            | a fixed few rows
+            POST /shop/closure                   | sessions end in one statement, and only owners get an email
+            DELETE /shop/logo                    | a fixed few rows
+            PUT /uploads/logo                    | the database adds up the sizes
+            POST /uploads/attachments            | the database adds up the sizes
+            GET /attachments                     | a page
+            DELETE /attachments/{id}             | a fixed few rows
+            GET /customers                       | a page
+            POST /customers                      | a fixed few rows
+            GET /customers/{id}                  | a fixed few rows
+            PUT /customers/{id}                  | a fixed few rows
+            POST /customers/{id}/archive         | a fixed few rows
+            POST /customers/{id}/restore         | a fixed few rows
+            GET /customers/{id}/erasure          | the database counts
+            POST /customers/{id}/erasure         | the database counts and erases, and only owners get an email
+            GET /customers/{id}/export           | written while it is read, 100 jobs at a time
+            GET /vehicles                        | a page
+            POST /vehicles                       | a fixed few rows
+            GET /vehicles/{id}                   | a fixed few rows
+            PUT /vehicles/{id}                   | a fixed few rows
+            DELETE /vehicles/{id}                | files, links and jobs go in one statement each
+            POST /vehicles/vin-check             | a fixed few rows
+            PUT /vehicles/{id}/customer          | links and past work change in one statement each
+            GET /service-records                 | a page
+            POST /service-records                | one with at most 50 lines
+            GET /service-records/{id}            | one with at most 50 lines
+            PUT /service-records/{id}            | one with at most 50 lines
+            DELETE /service-records/{id}         | files and links go in one statement each
+            GET /vehicles/{id}/report.pdf        | the 500 newest jobs
+            GET /service-records/{id}/report.pdf | one with at most 50 lines
+            GET /job-templates                   | a page of those with at most 50 lines
+            POST /job-templates                  | one with at most 50 lines
+            GET /job-templates/{id}              | one with at most 50 lines
+            PUT /job-templates/{id}              | one with at most 50 lines
+            DELETE /job-templates/{id}           | one with at most 50 lines
+            GET /share-links                     | a page
+            POST /share-links                    | a fixed few rows
+            DELETE /share-links/{id}             | a fixed few rows
+            POST /share/report                   | the 500 newest jobs
+            POST /share/report.pdf               | the 500 newest jobs
+            GET /exports/customers.csv           | written while it is read, 500 rows at a time
+            GET /exports/vehicles.csv            | written while it is read, 500 rows at a time
+            GET /exports/service-records.csv     | written while it is read, 500 rows at a time
+            GET /search                          | the first five of each kind
+            GET /audit-log                       | a page
+            POST /admin/sessions                 | a fixed few rows
+            DELETE /admin/sessions/current       | a fixed few rows
+            GET /admin/shops                     | a page
+            GET /admin/shops/{id}                | the database counts
+            POST /admin/shops/{id}/suspend       | sessions end in one statement
+            POST /admin/shops/{id}/reactivate    | a fixed few rows
+            """;
+
+    @Autowired
+    private RegisteredEndpoints endpoints;
+
+    @Test
+    void hasAReasonForEveryEndpoint() {
+        assertThat(REASONS.lines().map(line -> line.split(" *\\| ")[0]))
+                .containsExactlyInAnyOrderElementsOf(endpoints.names());
+        assertThat(REASONS.lines()).allMatch(line -> line.matches(".+ \\| .+"));
+    }
+}
