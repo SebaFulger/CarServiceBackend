@@ -123,7 +123,7 @@ class VehicleServiceTest {
     void leavesPastWorkWithTheOwnerWhoSoldTheVehicle() {
         serviceAt(BEFORE_MIDNIGHT).changeCustomer(ME, ownedVehicle(), givenTo(CUSTOMER, CustomerChangeMode.TRANSFER));
 
-        verify(events).publishEvent(new VehicleTransferred(ME, ID));
+        verify(events).publishEvent(new VehicleTransferred(ID));
         verifyNoMoreInteractions(events);
         verifyLogged(AuditAction.CUSTOMER_CHANGED);
     }

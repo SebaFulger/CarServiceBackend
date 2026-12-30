@@ -2,7 +2,6 @@ package com.carservice.document;
 
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -33,10 +32,6 @@ interface ShareLinkRepository extends Repository<ShareLink, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select l from ShareLink l where l.id = :id")
     Optional<ShareLink> findAndLock(UUID id);
-
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select l from ShareLink l where l.vehicleId = :vehicleId order by l.id")
-    List<ShareLink> findAndLockAllOfVehicle(UUID vehicleId);
 
     @Modifying
     @Query("delete from ShareLink l where l.id = :id")

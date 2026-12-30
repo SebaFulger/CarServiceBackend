@@ -181,6 +181,12 @@ class ShareLinkIT {
                 .as(mechanic)
                 .send()
                 .expect(204));
+        assertThat(api.get("/audit-log?action=DELETED")
+                        .as(owner)
+                        .send()
+                        .expect(200)
+                        .items("subject"))
+                .containsExactly("SHARE_LINK");
     }
 
     @Test
@@ -211,7 +217,8 @@ class ShareLinkIT {
                         .send()
                         .expect(200)
                         .items("subject"))
-                .containsExactly("SHARE_LINK");
+                .as("the entry about the new owner stands for the links")
+                .isEmpty();
     }
 
     @Test

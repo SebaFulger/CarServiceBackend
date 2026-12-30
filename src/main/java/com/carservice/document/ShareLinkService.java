@@ -77,7 +77,7 @@ public class ShareLinkService {
     @Transactional
     void delete(SignedInUser me, UUID id) {
         ShareLink link = links.findAndLock(id).orElseThrow(() -> new ApiException(ErrorCode.SHARE_LINK_NOT_FOUND));
-        logDeletion(me, link);
+        auditLog.recordChange(me.userId(), AuditAction.DELETED, AuditSubject.SHARE_LINK, id, link.details(), null);
         links.deleteById(id);
     }
 
@@ -87,10 +87,12 @@ public class ShareLinkService {
         return links.deleteExpired(clock.instant());
     }
 
-    /** Whoever had the car before must not see what is done to it from now on. */
+    /**
+     * Whoever had the car before must not see what is done to it from now on. The entry about the new owner stands for all
+     * links that end with it, however many there are.
+     */
     @EventListener
     void deleteAllOf(VehicleTransferred event) {
-        links.findAndLockAllOfVehicle(event.vehicleId()).forEach(link -> logDeletion(event.by(), link));
         links.deleteAllOfVehicle(event.vehicleId());
     }
 
@@ -102,10 +104,5 @@ public class ShareLinkService {
     @EventListener
     void deleteAllOf(ServiceRecordDeleted event) {
         links.deleteAllOfRecord(event.serviceRecordId());
-    }
-
-    private void logDeletion(SignedInUser me, ShareLink link) {
-        auditLog.recordChange(
-                me.userId(), AuditAction.DELETED, AuditSubject.SHARE_LINK, link.getId(), link.details(), null);
     }
 }

@@ -120,7 +120,7 @@ class VehicleService {
         vehicle.giveTo(request.customerId());
         vehicles.saveAndFlush(vehicle);
         if (!correction && !Objects.equals(before.customerId(), request.customerId())) {
-            events.publishEvent(new VehicleTransferred(me, id));
+            events.publishEvent(new VehicleTransferred(id));
         }
         AuditAction action = correction ? AuditAction.CUSTOMER_CORRECTED : AuditAction.CUSTOMER_CHANGED;
         logChange(me, action, id, before, vehicle.details());

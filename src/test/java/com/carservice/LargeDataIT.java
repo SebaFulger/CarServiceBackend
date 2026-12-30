@@ -1,0 +1,81 @@
+package com.carservice;
+
+import static com.carservice.support.Bodies.ownerChange;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.carservice.support.RunningJar;
+import com.carservice.support.Session;
+import java.io.IOException;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+
+/**
+ * What one shop can pile up must not end the API for all others. All of them share its memory, which is small here, so
+ * whatever is read as a whole ends the jar.
+ */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class LargeDataIT {
+
+    /** More than there are parameters in a statement of PostgreSQL. */
+    private static final int MANY = 100_000;
+
+    private RunningJar jar;
+    private Session owner;
+    private UUID car;
+
+    @BeforeAll
+    void startWithLittleMemory() throws IOException {
+        jar = new RunningJar("large_data", Map.of("JDK_JAVA_OPTIONS", "-Xmx160m -XX:+ExitOnOutOfMemoryError"));
+        owner = jar.shops().registerOwner();
+    }
+
+    @BeforeEach
+    void addACar() {
+        car = jar.shops().addVehicle(owner, jar.shops().addCustomer(owner, "Ana Pop"));
+    }
+
+    @AfterAll
+    void stop() {
+        jar.close();
+    }
+
+    @Test
+    void givesAwayAVehicleWithManyShareLinks() {
+        insert("""
+                INSERT INTO share_links (id, shop_id, vehicle_id, token_hash, created_by, created_at, expires_at)
+                SELECT gen_random_uuid(), :shop, :car, md5('link ' || n), :user, now(), now() + interval '30 days'
+                  FROM generate_series(1, :many) AS n""");
+        UUID buyer = jar.shops().addCustomer(owner, "Dan Rus");
+
+        jar.api()
+                .put("/vehicles/" + car + "/customer")
+                .as(owner)
+                .json(ownerChange(buyer, "TRANSFER", 0))
+                .send()
+                .expect(200);
+
+        assertThat(count("share_links")).isZero();
+        assertThat(count("audit_log WHERE action = 'CUSTOMER_CHANGED'")).isOne();
+        assertThat(count("audit_log WHERE subject_type = 'SHARE_LINK'")).isZero();
+    }
+
+    /** @param statement for the car of the shop, with :shop, :car, :user and :many */
+    private void insert(String statement) {
+        jar.jdbc()
+                .sql(statement)
+                .param("shop", owner.shopId())
+                .param("car", car)
+                .param("user", owner.userId())
+                .param("many", MANY)
+                .update();
+    }
+
+    private long count(String table) {
+        return jar.jdbc().sql("SELECT count(*) FROM " + table).query(Long.class).single();
+    }
+}

@@ -121,19 +121,18 @@ class ShareLinkServiceTest {
         service.delete(ME, id);
 
         verify(links).deleteById(id);
-        verifyLoggedDeletion(link);
+        verify(auditLog)
+                .recordChange(ME.userId(), AuditAction.DELETED, AuditSubject.SHARE_LINK, id, link.details(), null);
         assertRefused(ErrorCode.SHARE_LINK_NOT_FOUND, () -> service.delete(ME, UUID.randomUUID()));
     }
 
+    /** There can be any number of them, and the entry about the new owner says enough. */
     @Test
-    void stopsAllLinksOfACarThatGetsAnotherOwner() {
-        ShareLink link = link();
-        when(links.findAndLockAllOfVehicle(CAR)).thenReturn(List.of(link));
-
-        service.deleteAllOf(new VehicleTransferred(ME, CAR));
+    void stopsAllLinksOfACarThatGetsAnotherOwnerWithoutAnEntryForEach() {
+        service.deleteAllOf(new VehicleTransferred(CAR));
 
         verify(links).deleteAllOfVehicle(CAR);
-        verifyLoggedDeletion(link);
+        verifyNoInteractions(auditLog);
     }
 
     @Test
@@ -157,12 +156,6 @@ class ShareLinkServiceTest {
 
     private static ShareLink link() {
         return new ShareLink(new ShareLinkDetails(CAR, WORK, NOW), "hash", ME.userId(), NOW);
-    }
-
-    private void verifyLoggedDeletion(ShareLink link) {
-        verify(auditLog)
-                .recordChange(
-                        ME.userId(), AuditAction.DELETED, AuditSubject.SHARE_LINK, link.getId(), link.details(), null);
     }
 
     private static void assertRefused(ErrorCode code, Executable call) {
