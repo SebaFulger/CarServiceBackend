@@ -36,7 +36,7 @@ class AdminShopServiceTest {
 
     @BeforeEach
     void answerWithTheShop() {
-        when(shops.get(SHOP)).thenReturn(ANSWER);
+        when(shops.find(SHOP)).thenReturn(Optional.of(ANSWER));
     }
 
     @Test
@@ -78,6 +78,16 @@ class AdminShopServiceTest {
         when(shops.findAndLock(SHOP)).thenReturn(Optional.empty());
         assertRefused(ErrorCode.SHOP_NOT_FOUND);
         assertNothingChanged();
+    }
+
+    @Test
+    void showsAShopOrSaysThatThereIsNone() {
+        assertThat(service.get(SHOP)).isEqualTo(ANSWER);
+
+        assertThatExceptionOfType(ApiException.class)
+                .isThrownBy(() -> service.get(UUID.randomUUID()))
+                .extracting(ApiException::code)
+                .isEqualTo(ErrorCode.SHOP_NOT_FOUND);
     }
 
     private void store(State state) {

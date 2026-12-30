@@ -43,6 +43,13 @@ class AdminShopController {
     }
 
     @RolesAllowed(AdminAccounts.ROLE)
+    @GetMapping("/{id}")
+    @Refuses(404)
+    AdminShopResponse getAdminShop(@PathVariable UUID id) {
+        return shops.get(id);
+    }
+
+    @RolesAllowed(AdminAccounts.ROLE)
     @PostMapping("/{id}/suspend")
     @Refuses({404, 409})
     AdminShopResponse suspendShop(@PathVariable UUID id, @Valid @RequestBody ChangeShopStateRequest request) {

@@ -38,6 +38,11 @@ class AdminShopService {
         return PageResponse.from(shops.findAll(text, state, page, size, sort, direction));
     }
 
+    @Transactional(readOnly = true)
+    AdminShopResponse get(UUID id) {
+        return shops.find(id).orElseThrow(AdminShopService::notFound);
+    }
+
     /** A closed shop stays closed. */
     @Transactional
     AdminShopResponse suspend(UUID id, ChangeShopStateRequest request) {
@@ -45,7 +50,7 @@ class AdminShopService {
             shops.suspend(id);
             auditLog.recordByPlatformAdmin(AuditAction.SUSPENDED, AuditSubject.SHOP, id, request.reason());
         }
-        return shops.get(id);
+        return get(id);
     }
 
     @Transactional
@@ -54,14 +59,18 @@ class AdminShopService {
             shops.reactivate(id);
             auditLog.recordByPlatformAdmin(AuditAction.REACTIVATED, AuditSubject.SHOP, id, request.reason());
         }
-        return shops.get(id);
+        return get(id);
     }
 
     private AdminShops.State lock(UUID id, ChangeShopStateRequest request) {
-        AdminShops.State shop = shops.findAndLock(id).orElseThrow(() -> new ApiException(ErrorCode.SHOP_NOT_FOUND));
+        AdminShops.State shop = shops.findAndLock(id).orElseThrow(AdminShopService::notFound);
         if (shop.version() != request.version()) {
             throw new ApiException(ErrorCode.STALE_VERSION);
         }
         return shop;
+    }
+
+    private static ApiException notFound() {
+        return new ApiException(ErrorCode.SHOP_NOT_FOUND);
     }
 }

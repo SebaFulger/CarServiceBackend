@@ -93,7 +93,7 @@ class AdminIT {
         List<String> area = endpoints.names().stream()
                 .filter(name -> name.contains(" /admin/") && !isPublic(name))
                 .toList();
-        assertThat(area).hasSize(4);
+        assertThat(area).hasSize(5);
 
         for (String endpoint : area) {
             call(endpoint).send().expectError(401, "UNAUTHENTICATED");
@@ -225,6 +225,20 @@ class AdminIT {
         assertThat(shop.get("vehicles").intValue()).isEqualTo(1);
         assertThat(shop.get("serviceRecords").intValue()).isEqualTo(1);
         assertThat(shop.get("storedBytes").intValue()).isPositive();
+        // The page of the one shop says the same, whatever has happened to it.
+        assertThat(as(token, api.get("/admin/shops/" + owner.shopId()))
+                        .send()
+                        .expect(200)
+                        .json())
+                .isEqualTo(shop);
+        close(owner);
+        JsonNode closed = as(token, api.get("/admin/shops/" + owner.shopId()))
+                .send()
+                .expect(200)
+                .json();
+        assertThat(closed.get("state").stringValue()).isEqualTo("CLOSED");
+        assertThat(closed.has("closedAt")).isTrue();
+        as(token, api.get("/admin/shops/" + UUID.randomUUID())).send().expectError(404, "SHOP_NOT_FOUND");
     }
 
     @Test

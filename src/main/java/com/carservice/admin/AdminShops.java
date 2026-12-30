@@ -72,11 +72,11 @@ class AdminShops {
         return new PageImpl<>(shops, PageRequest.of(page, size), total);
     }
 
-    AdminShopResponse get(UUID id) {
+    Optional<AdminShopResponse> find(UUID id) {
         return jdbc.sql("SELECT * FROM shop_usage WHERE id = :id")
                 .param("id", id)
                 .query(AdminShops::read)
-                .single();
+                .optional();
     }
 
     /** Sign-ins, a closure and the job that erases closed shops wait for this lock, or this waits for them. */

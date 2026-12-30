@@ -142,6 +142,7 @@ class RolesIT {
             POST /admin/sessions          | 201 201 201 201
             DELETE /admin/sessions/current | 401 401 401 401
             GET /admin/shops              | 401 401 401 401
+            GET /admin/shops/{id}         | 401 401 401 401
             POST /admin/shops/{id}/suspend | 401 401 401 401
             POST /admin/shops/{id}/reactivate | 401 401 401 401
             """;
@@ -303,6 +304,8 @@ class RolesIT {
             case "POST /admin/sessions" -> api.post(pathOf(cell)).json(signIn(admins.create(), TestAdmins.PASSWORD));
             case "DELETE /admin/sessions/current" -> api.delete(pathOf(cell));
             case "GET /admin/shops" -> api.get(pathOf(cell));
+            case "GET /admin/shops/{id}" ->
+                api.get("/admin/shops/" + team.owner().shopId());
             case "POST /admin/shops/{id}/suspend", "POST /admin/shops/{id}/reactivate" ->
                 api.post(pathOf(cell).replace("{id}", team.owner().shopId().toString()))
                         .json(Map.of("reason", "Trimite spam", "version", versionOfTheShop()));

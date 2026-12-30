@@ -1635,6 +1635,24 @@ paths:
               schema: { $ref: "#/components/schemas/AdminShopPage" }
         default: { $ref: "#/components/responses/Error" }
 
+  /admin/shops/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [admin]
+      operationId: getAdminShop
+      summary: One shop and how much it uses
+      security:
+        - adminToken: []
+      responses:
+        "200":
+          description: Shop
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminShop" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
   /admin/shops/{id}/suspend:
     parameters:
       - $ref: "#/components/parameters/Id"
