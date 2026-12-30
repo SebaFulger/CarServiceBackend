@@ -1,7 +1,6 @@
 package com.carservice.document;
 
 import com.carservice.vehicle.Vehicle;
-import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -38,12 +37,6 @@ interface ReportRepository extends Repository<Vehicle, UUID> {
             where r.vehicleId = :vehicleId and r.status in (DONE, INVOICED)
             order by r.serviceDate desc, r.id desc""")
     List<ReportJob> findFinishedJobs(UUID vehicleId, Limit limit);
-
-    @Query("""
-            select new com.carservice.document.ReportLine(
-                l.serviceRecordId, l.kind, l.description, l.quantity, l.unitPrice, l.lineTotal)
-            from WorkLine l where l.serviceRecordId in :serviceRecordIds order by l.serviceRecordId, l.position""")
-    List<ReportLine> findLines(Collection<UUID> serviceRecordIds);
 
     String JOB = """
             select new com.carservice.document.ReportJob(

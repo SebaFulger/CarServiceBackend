@@ -1,9 +1,5 @@
 package com.carservice.document;
 
-import static java.util.stream.Collectors.groupingBy;
-import static java.util.stream.Collectors.mapping;
-import static java.util.stream.Collectors.toList;
-
 import com.carservice.audit.AuditAction;
 import com.carservice.audit.AuditLog;
 import com.carservice.audit.AuditSubject;
@@ -12,14 +8,12 @@ import com.carservice.common.error.ErrorCode;
 import com.carservice.customer.Customer;
 import com.carservice.customer.CustomerRepository;
 import com.carservice.customer.CustomerResponse;
-import com.carservice.servicerecord.ServiceRecordItem;
 import com.carservice.servicerecord.ServiceRecordResponse;
-import com.carservice.servicerecord.WorkLineResponse;
+import com.carservice.servicerecord.WorkLines;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.SignedInUser;
 import com.carservice.vehicle.VehicleResponse;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
@@ -40,19 +34,19 @@ class CustomerExportReader {
 
     private final CustomerRepository customers;
     private final CustomerExportRepository rows;
-    private final ReportRepository reports;
+    private final WorkLines lines;
     private final ShopRepository shops;
     private final AuditLog auditLog;
 
     CustomerExportReader(
             CustomerRepository customers,
             CustomerExportRepository rows,
-            ReportRepository reports,
+            WorkLines lines,
             ShopRepository shops,
             AuditLog auditLog) {
         this.customers = customers;
         this.rows = rows;
-        this.reports = reports;
+        this.lines = lines;
         this.shops = shops;
         this.auditLog = auditLog;
     }
@@ -84,13 +78,7 @@ class CustomerExportReader {
     /** With one view of the database, so that no total is from before a change and its lines from after it. */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     List<ServiceRecordResponse> readServiceRecords(UUID customerId, List<UUID> ids) {
-        List<ServiceRecordItem> work = rows.readWork(customerId, ids);
-        Map<UUID, List<WorkLineResponse>> lines =
-                reports.findLines(work.stream().map(ServiceRecordItem::id).toList()).stream()
-                        .collect(groupingBy(ReportLine::serviceRecordId, mapping(ReportLine::line, toList())));
-        return work.stream()
-                .map(job -> ServiceRecordResponse.from(job, lines.getOrDefault(job.id(), List.of())))
-                .toList();
+        return lines.addTo(rows.readWork(customerId, ids));
     }
 
     @Transactional(readOnly = true)

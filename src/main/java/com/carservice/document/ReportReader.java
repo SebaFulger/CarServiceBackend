@@ -3,6 +3,7 @@ package com.carservice.document;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.servicerecord.WorkLineResponse;
+import com.carservice.servicerecord.WorkLines;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.ShopToken;
@@ -10,7 +11,6 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
@@ -28,12 +28,15 @@ class ReportReader {
     private static final int MOST_JOBS = 500;
 
     private final ReportRepository reports;
+    private final WorkLines lines;
     private final ShareLinkRepository links;
     private final ShopRepository shops;
     private final Clock clock;
 
-    ReportReader(ReportRepository reports, ShareLinkRepository links, ShopRepository shops, Clock clock) {
+    ReportReader(
+            ReportRepository reports, WorkLines lines, ShareLinkRepository links, ShopRepository shops, Clock clock) {
         this.reports = reports;
+        this.lines = lines;
         this.links = links;
         this.shops = shops;
         this.clock = clock;
@@ -110,13 +113,10 @@ class ReportReader {
     }
 
     private List<Report.Job> withLines(List<ReportJob> jobs) {
-        Map<UUID, List<WorkLineResponse>> lines = reports
-                .findLines(jobs.stream().map(ReportJob::id).toList())
-                .stream()
-                .collect(Collectors.groupingBy(
-                        ReportLine::serviceRecordId, Collectors.mapping(ReportLine::line, Collectors.toList())));
+        Map<UUID, List<WorkLineResponse>> linesOf =
+                lines.of(jobs.stream().map(ReportJob::id).toList());
         return jobs.stream()
-                .map(job -> job.with(lines.getOrDefault(job.id(), List.of())))
+                .map(job -> job.with(linesOf.getOrDefault(job.id(), List.of())))
                 .toList();
     }
 }

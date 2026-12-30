@@ -1,4 +1,4 @@
-package com.carservice.document;
+package com.carservice.common.stream;
 
 import java.util.AbstractCollection;
 import java.util.Collections;
@@ -11,14 +11,14 @@ import java.util.function.Function;
  * Rows that are read while somebody goes through them, some at a time, and forgotten afterwards. So an answer can have
  * any number of them in the memory of a few.
  */
-final class Parts<T> extends AbstractCollection<T> {
+public final class Parts<T> extends AbstractCollection<T> {
 
     private final List<UUID> ids;
     private final int atOnce;
     private final Function<List<UUID>, List<T>> read;
 
     /** @param read keeps the order of the ids, and leaves out what is no longer there */
-    Parts(List<UUID> ids, int atOnce, Function<List<UUID>, List<T>> read) {
+    public Parts(List<UUID> ids, int atOnce, Function<List<UUID>, List<T>> read) {
         this.ids = ids;
         this.atOnce = atOnce;
         this.read = read;

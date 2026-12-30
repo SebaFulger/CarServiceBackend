@@ -1,15 +1,14 @@
-package com.carservice.document;
+package com.carservice.servicerecord;
 
 import com.carservice.jobtemplate.WorkLineKind;
-import com.carservice.servicerecord.WorkLineResponse;
 import java.math.BigDecimal;
 import java.util.UUID;
 
 /** A line, and the job it belongs to. */
-record ReportLine(UUID serviceRecordId, WorkLineResponse line) {
+record LineOfRecord(UUID serviceRecordId, WorkLineResponse line) {
 
     /** For the query. */
-    ReportLine(
+    LineOfRecord(
             UUID serviceRecordId,
             WorkLineKind kind,
             String description,

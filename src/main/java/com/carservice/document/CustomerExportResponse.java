@@ -1,5 +1,6 @@
 package com.carservice.document;
 
+import com.carservice.common.stream.Parts;
 import com.carservice.customer.CustomerResponse;
 import com.carservice.servicerecord.ServiceRecordResponse;
 import com.carservice.vehicle.VehicleResponse;

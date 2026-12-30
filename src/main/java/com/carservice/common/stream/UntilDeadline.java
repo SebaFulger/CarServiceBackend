@@ -1,4 +1,4 @@
-package com.carservice.document;
+package com.carservice.common.stream;
 
 import java.io.EOFException;
 import java.io.FilterOutputStream;
@@ -8,12 +8,12 @@ import java.time.Clock;
 import java.time.Instant;
 
 /** Stops writing to a client that reads for too long. Never closes the answer: half of it would look like all of it. */
-final class UntilDeadline extends FilterOutputStream {
+public final class UntilDeadline extends FilterOutputStream {
 
     private final Clock clock;
     private final Instant deadline;
 
-    UntilDeadline(OutputStream file, Clock clock, Instant deadline) {
+    public UntilDeadline(OutputStream file, Clock clock, Instant deadline) {
         super(file);
         this.clock = clock;
         this.deadline = deadline;

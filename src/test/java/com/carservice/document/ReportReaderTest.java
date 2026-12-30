@@ -12,6 +12,8 @@ import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.jobtemplate.WorkLineKind;
 import com.carservice.servicerecord.ServiceRecordStatus;
+import com.carservice.servicerecord.WorkLineResponse;
+import com.carservice.servicerecord.WorkLines;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.ShopToken;
@@ -21,6 +23,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -43,9 +46,11 @@ class ReportReaderTest {
     private static final Report.Owner OF_THEN = new Report.Owner("Ana Pop", null);
 
     private final ReportRepository reports = mock();
+    private final WorkLines lines = mock();
     private final ShareLinkRepository links = mock();
     private final ShopRepository shops = mock();
-    private final ReportReader reader = new ReportReader(reports, links, shops, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final ReportReader reader =
+            new ReportReader(reports, lines, links, shops, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @BeforeEach
     void storeACar() {
@@ -61,8 +66,9 @@ class ReportReaderTest {
         ReportJob brakes = job(ServiceRecordStatus.INVOICED);
         ReportJob look = job(ServiceRecordStatus.DONE);
         when(reports.findFinishedJobs(eq(CAR), any())).thenReturn(List.of(oil, brakes, look));
-        when(reports.findLines(List.of(oil.id(), brakes.id(), look.id())))
-                .thenReturn(List.of(line(brakes, "Plăcuțe"), line(brakes, "Discuri"), line(oil, "Ulei")));
+        when(lines.of(List.of(oil.id(), brakes.id(), look.id())))
+                .thenReturn(Map.of(
+                        brakes.id(), List.of(line("Plăcuțe"), line("Discuri")), oil.id(), List.of(line("Ulei"))));
 
         Report history = reader.history(SHOP, CAR);
 
@@ -148,8 +154,8 @@ class ReportReaderTest {
                 UUID.randomUUID(), CAR, LocalDate.of(2026, 1, 15), 1000, "Vlad", "Work", status, null, BigDecimal.TEN);
     }
 
-    private static ReportLine line(ReportJob job, String description) {
-        return new ReportLine(job.id(), WorkLineKind.PART, description, BigDecimal.ONE, BigDecimal.TEN, BigDecimal.TEN);
+    private static WorkLineResponse line(String description) {
+        return new WorkLineResponse(WorkLineKind.PART, description, BigDecimal.ONE, BigDecimal.TEN, BigDecimal.TEN);
     }
 
     private static void assertRefused(ErrorCode code, Executable call) {
