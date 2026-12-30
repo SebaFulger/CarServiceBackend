@@ -426,6 +426,11 @@ class TenantIsolationIT {
                         "CUSTOMER_NOT_FOUND",
                         their -> api.get("/customers/" + their.customer() + "/export")),
                 new Borrowing(
+                        "GET /customers/{id}/erasure",
+                        "id",
+                        "CUSTOMER_NOT_FOUND",
+                        their -> api.get("/customers/" + their.customer() + "/erasure")),
+                new Borrowing(
                         "POST /customers/{id}/erasure",
                         "id",
                         "CUSTOMER_NOT_FOUND",

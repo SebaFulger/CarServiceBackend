@@ -141,6 +141,50 @@ class CustomerErasureIT {
     }
 
     @Test
+    void saysBeforehandHowMuchWillGo() {
+        UUID other = shops.addCustomer(owner, "Dan Rus");
+        UUID othersCar = shops.addVehicle(owner, other);
+        shops.addWork(owner, othersCar);
+        shops.addFile(owner, othersCar);
+        UUID sold = shops.addVehicle(owner, customer);
+        shops.addWork(owner, sold);
+        api.put("/vehicles/" + sold + "/customer")
+                .as(owner)
+                .json(ownerChange(other, "TRANSFER", 0))
+                .send()
+                .expect(200);
+        assertThat(sizeOf(customer)).isEqualTo("{\"vehicles\":0,\"serviceRecords\":0,\"attachments\":0}");
+        UUID car = shops.addVehicle(owner, customer);
+        shops.addVehicle(owner, customer);
+        addFileOf(shops.addWork(owner, car), car);
+        shops.addWork(owner, car);
+        shops.addWork(owner, car);
+        shops.addFile(owner, car);
+        List<Long> before = List.of(count("vehicles"), count("service_records"), count("attachments"));
+
+        assertThat(sizeOf(customer)).isEqualTo("{\"vehicles\":2,\"serviceRecords\":3,\"attachments\":2}");
+        erase(customer).expect(204);
+
+        assertThat(List.of(count("vehicles"), count("service_records"), count("attachments")))
+                .containsExactly(before.get(0) - 2, before.get(1) - 3, before.get(2) - 2);
+        api.get("/customers/" + customer + "/erasure").as(owner).send().expectError(404, "CUSTOMER_NOT_FOUND");
+    }
+
+    /** It is gone from the lists, so its numbers would only confuse. It goes with the customer all the same. */
+    @Test
+    void doesNotCountWhatTheShopHasDeletedAlready() {
+        UUID car = shops.addVehicle(owner, customer);
+        shops.addWork(owner, car);
+        shops.addFile(owner, car);
+        api.delete("/vehicles/" + car).as(owner).send().expect(204);
+
+        assertThat(sizeOf(customer)).isEqualTo("{\"vehicles\":0,\"serviceRecords\":0,\"attachments\":0}");
+        erase(customer).expect(204);
+
+        assertNothingLeftOf(car);
+    }
+
+    @Test
     void keepsAllOthersAndAVehicleThatWasSoldBefore() {
         UUID other = shops.addCustomer(owner, "Dan Rus");
         UUID othersCar = shops.addVehicle(owner, other);
@@ -388,6 +432,14 @@ class CustomerErasureIT {
         assertThat(count("vehicles")).isZero();
         assertThat(count("service_records")).isZero();
         assertThat(count("work_lines")).isZero();
+    }
+
+    private String sizeOf(UUID id) {
+        return api.get("/customers/" + id + "/erasure")
+                .as(owner)
+                .send()
+                .expect(200)
+                .text();
     }
 
     private ApiResponse erase(UUID id) {

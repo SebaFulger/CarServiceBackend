@@ -39,18 +39,31 @@ class CustomerErasingServiceTest {
 
     private final ProvenOwner provenOwner = mock();
     private final CustomerRepository customers = mock();
+    private final CustomerErasureRepository counts = mock();
     private final Erasures erasures = mock();
     private final OwnersToTell owners = mock();
     private final EmailQueue emails = mock();
     private final AuditLog auditLog = mock();
     private final CustomerErasingService service = new CustomerErasingService(
-            provenOwner, customers, erasures, new ErasureProperties(5), owners, emails, auditLog);
+            provenOwner, customers, counts, erasures, new ErasureProperties(5), owners, emails, auditLog);
 
     @BeforeEach
     void proveTheOwner() {
         when(provenOwner.lockShop(ME, "hash")).thenReturn(Optional.of(mock(Shop.class)));
         when(erasures.waitForNextCustomer(ME.shopId(), 5)).thenReturn(Optional.empty());
         when(owners.findEmails()).thenReturn(List.of("ana@nord.test", "dan@nord.test"));
+    }
+
+    @Test
+    void saysHowMuchWouldGoOrThatThereIsNobody() {
+        var answer = new CustomerErasureResponse(2, 3, 1);
+        when(counts.count(CUSTOMER)).thenReturn(Optional.of(answer));
+
+        assertThat(service.preview(CUSTOMER)).isEqualTo(answer);
+        assertThatExceptionOfType(ApiException.class)
+                .isThrownBy(() -> service.preview(UUID.randomUUID()))
+                .extracting(ApiException::code)
+                .isEqualTo(ErrorCode.CUSTOMER_NOT_FOUND);
     }
 
     @Test

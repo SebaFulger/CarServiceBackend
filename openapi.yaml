@@ -740,6 +740,19 @@ paths:
   /customers/{id}/erasure:
     parameters:
       - $ref: "#/components/parameters/Id"
+    get:
+      tags: [customers]
+      operationId: getCustomerErasure
+      summary: How much would go with a customer
+      description: "Roles: OWNER. Erases nothing. What the shop has deleted already goes too, and is not counted here."
+      responses:
+        "200":
+          description: What `eraseCustomer` would take with it
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomerErasure" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
     post:
       tags: [customers]
       operationId: eraseCustomer
@@ -2258,6 +2271,14 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         phone: { type: string }
+
+    CustomerErasure:
+      type: object
+      required: [vehicles, serviceRecords, attachments]
+      properties:
+        vehicles: { type: integer, format: int32 }
+        serviceRecords: { type: integer, format: int32 }
+        attachments: { type: integer, format: int32 }
 
     EraseCustomerRequest:
       type: object

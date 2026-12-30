@@ -23,6 +23,7 @@ public class CustomerErasingService {
 
     private final ProvenOwner provenOwner;
     private final CustomerRepository customers;
+    private final CustomerErasureRepository counts;
     private final Erasures erasures;
     private final ErasureProperties limits;
     private final OwnersToTell owners;
@@ -32,6 +33,7 @@ public class CustomerErasingService {
     CustomerErasingService(
             ProvenOwner provenOwner,
             CustomerRepository customers,
+            CustomerErasureRepository counts,
             Erasures erasures,
             ErasureProperties limits,
             OwnersToTell owners,
@@ -39,11 +41,18 @@ public class CustomerErasingService {
             AuditLog auditLog) {
         this.provenOwner = provenOwner;
         this.customers = customers;
+        this.counts = counts;
         this.erasures = erasures;
         this.limits = limits;
         this.owners = owners;
         this.emails = emails;
         this.auditLog = auditLog;
+    }
+
+    /** For the question before an erasure. */
+    @Transactional(readOnly = true)
+    public CustomerErasureResponse preview(UUID id) {
+        return counts.count(id).orElseThrow(CustomerErasingService::notFound);
     }
 
     /**
@@ -62,7 +71,7 @@ public class CustomerErasingService {
         erasures.waitForNextCustomer(me.shopId(), limits.customersPerDay()).ifPresent(wait -> {
             throw ApiException.tryAgainAfter(ErrorCode.RATE_LIMITED, wait);
         });
-        customers.findAndLock(id).orElseThrow(() -> new ApiException(ErrorCode.CUSTOMER_NOT_FOUND));
+        customers.findAndLock(id).orElseThrow(CustomerErasingService::notFound);
         erasures.eraseCustomer(me.shopId(), id);
         auditLog.record(me.userId(), AuditAction.ERASED, AuditSubject.CUSTOMER, id);
         owners.findEmails().forEach(email -> emails.add(EmailKind.CUSTOMER_ERASED, email, me.shopId(), null));
@@ -82,5 +91,9 @@ public class CustomerErasingService {
             auditLog.recordBySystem(AuditAction.ERASED, AuditSubject.CUSTOMER, id);
         }
         return found;
+    }
+
+    private static ApiException notFound() {
+        return new ApiException(ErrorCode.CUSTOMER_NOT_FOUND);
     }
 }

@@ -108,6 +108,7 @@ class RolesIT {
             PUT /customers/{id}           | 200 200 403 401
             POST /customers/{id}/archive  | 200 200 403 401
             POST /customers/{id}/restore  | 200 200 403 401
+            GET /customers/{id}/erasure   | 200 403 403 401
             POST /customers/{id}/erasure  | 204 403 403 401
             GET /customers/{id}/export    | 200 403 403 401
             GET /vehicles                 | 200 200 200 401
@@ -312,6 +313,7 @@ class RolesIT {
             case "POST /customers" -> api.post("/customers").json(newCustomer());
             case "GET /customers/{id}" -> api.get("/customers/" + addCustomer());
             case "PUT /customers/{id}" -> api.put("/customers/" + addCustomer()).json(customerChange(0));
+            case "GET /customers/{id}/erasure" -> api.get("/customers/" + addCustomer() + "/erasure");
             case "POST /customers/{id}/erasure" ->
                 api.post(pathOf(cell).replace("{id}", addCustomer().toString())).json(erasure(caller.password()));
             case "GET /customers/{id}/export" -> api.get("/customers/" + addCustomer() + "/export");
