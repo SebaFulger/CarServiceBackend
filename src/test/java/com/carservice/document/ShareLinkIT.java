@@ -24,9 +24,12 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.JsonNode;
@@ -242,23 +245,22 @@ class ShareLinkIT {
         assertThat(list().get("totalItems").intValue()).isEqualTo(1);
     }
 
-    /** In both orders. Whoever makes the link first loses it, and whoever comes later shares the car of the new owner. */
-    @Test
-    void leavesNoLinkFromBeforeATransferThatHappensMeanwhile() {
+    /** Whoever makes the link first loses it, and whoever comes later shares the car of the new owner. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void leavesNoLinkFromBeforeATransferThatHappensMeanwhile(boolean linkFirst) {
         UUID buyer = shops.addCustomer(owner, "Dan Rus");
+        Supplier<ApiResponse> link =
+                () -> api.post("/share-links").as(owner).json(newShareLink(car)).send();
+        Supplier<ApiResponse> transfer = () -> changeOwner(buyer, "TRANSFER", 0);
 
-        List<ApiResponse> answers = queue.at(
-                "vehicles",
-                car,
-                List.of(
-                        () -> api.post("/share-links")
-                                .as(owner)
-                                .json(newShareLink(car))
-                                .send(),
-                        () -> changeOwner(buyer, "TRANSFER", 0)));
+        List<ApiResponse> answers =
+                queue.at("vehicles", car, linkFirst ? List.of(link, transfer) : List.of(transfer, link));
 
-        answers.getFirst().expect(201);
-        assertThat(linksInTheDatabase()).isZero();
+        String token = tokenOf(answers.get(linkFirst ? 0 : 1).expect(201).json());
+        answers.get(linkFirst ? 1 : 0).expect(200);
+        assertThat(linksInTheDatabase()).isEqualTo(linkFirst ? 0 : 1);
+        open(token).expect(linkFirst ? 404 : 200);
     }
 
     private void assertStops(Runnable event) {
