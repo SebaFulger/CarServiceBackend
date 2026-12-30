@@ -1,5 +1,6 @@
 package com.carservice.push;
 
+import static com.carservice.support.Bodies.closure;
 import static com.carservice.support.Bodies.colleagueChange;
 import static com.carservice.support.Bodies.newWork;
 import static com.carservice.support.Bodies.passwordChange;
@@ -145,7 +146,7 @@ class PushIT {
 
     /** Nothing has to be taken back, whoever ends the session. */
     @ParameterizedTest
-    @ValueSource(strings = {"signing out", "removal", "deactivation", "another password"})
+    @ValueSource(strings = {"signing out", "removal", "deactivation", "another password", "a stolen token", "closure"})
     void forgetsThePhoneWithItsSession(String end) {
         switch (end) {
             case "signing out" ->
@@ -161,6 +162,26 @@ class PushIT {
                         .json(with(colleagueChange(0), "active", false))
                         .send()
                         .expect(200);
+            case "a stolen token" -> {
+                String next = api.post("/auth/mobile/refresh")
+                        .json(refresh(phone.refreshToken()))
+                        .send()
+                        .expect(200)
+                        .json()
+                        .get("refreshToken")
+                        .stringValue();
+                api.post("/auth/mobile/refresh").json(refresh(next)).send().expect(200);
+                api.post("/auth/mobile/refresh")
+                        .json(refresh(phone.refreshToken()))
+                        .send()
+                        .expect(401);
+            }
+            case "closure" ->
+                api.post("/shop/closure")
+                        .as(owner)
+                        .json(closure(owner.password()))
+                        .send()
+                        .expect(200);
             default ->
                 api.put("/users/me/password")
                         .as(mechanic)
@@ -170,6 +191,47 @@ class PushIT {
         }
 
         assertThat(rowsOf(address)).isZero();
+    }
+
+    /** On both of theirs, and with nothing in it about the car, its owner or the work. */
+    @Test
+    void tellsEveryPhoneOfThePersonAndNothingAboutAnyone() {
+        String second = newAddress();
+        register(shops.signInOnMobile(mechanic.email(), mechanic.password()), "IOS", second);
+        car = shops.addVehicle(owner, shops.addCustomer(owner, "Pătrașcu Aurel"));
+        String plate = api.get("/vehicles/" + car)
+                .as(owner)
+                .send()
+                .json()
+                .get("licensePlate")
+                .stringValue();
+
+        addWork(owner, mechanic, "DRAFT");
+
+        for (String phoneOfTheirs : List.of(address, second)) {
+            await().untilAsserted(() -> assertThat(server.messagesTo(phoneOfTheirs))
+                    .hasSize(1)
+                    .allSatisfy(message -> assertThat(message.headers() + message.text())
+                            .doesNotContain(plate, "Pătrașcu", "Aurel", "distribuția", "Ioana", "Atelier")));
+        }
+    }
+
+    @Test
+    void tellsNobodyOfAChangeThatWasRefused() {
+        UUID work = addWork(owner, owner, "DRAFT");
+        Map<String, Object> change = with(workChange(mechanic.userId(), 0), "status", "DRAFT");
+        api.put("/service-records/" + work)
+                .as(owner)
+                .json(with(change, "version", 5))
+                .send()
+                .expectError(409, "STALE_VERSION");
+        api.put("/service-records/" + work)
+                .as(owner)
+                .json(with(change, "description", ""))
+                .send()
+                .expect(400);
+
+        assertMessagesAfterOneMoreJob(1);
     }
 
     /** The trigger has not seen this one: it was registering while its session ended. */
