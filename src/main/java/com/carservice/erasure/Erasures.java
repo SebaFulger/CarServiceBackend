@@ -18,11 +18,8 @@ import org.springframework.stereotype.Component;
 @Component
 class Erasures {
 
-    /** An erased customer who is in the database again. */
-    record ReturnedCustomer(UUID shopId, UUID id) {}
-
-    /** Someone who has deleted their account and is in the database again. */
-    record ReturnedUser(UUID shopId, UUID id) {}
+    /** A customer who was erased, or someone who has deleted their account, and who is in the database again. */
+    record Returned(UUID shopId, UUID id) {}
 
     record ErasedCustomer(UUID id, Instant erasedAt) {}
 
@@ -90,17 +87,17 @@ class Erasures {
     }
 
     /** By the address that erase_user() gives them. */
-    List<ReturnedUser> findReturnedUsers() {
+    List<Returned> findReturnedUsers() {
         return jdbc.sql("""
                         SELECT u.shop_id, u.id FROM erasures e
                           JOIN users u ON u.shop_id = e.shop_id AND u.id = e.subject
-                         WHERE e.kind = 'USER' AND u.email <> u.id || '@deleted.invalid'""").query(ReturnedUser.class).list();
+                         WHERE e.kind = 'USER' AND u.email <> u.id || '@deleted.invalid'""").query(Returned.class).list();
     }
 
-    List<ReturnedCustomer> findReturnedCustomers() {
+    List<Returned> findReturnedCustomers() {
         return jdbc.sql("""
                         SELECT c.shop_id, c.id FROM erasures e
                           JOIN customers c ON c.shop_id = e.shop_id AND c.id = e.subject
-                         WHERE e.kind = 'CUSTOMER'""").query(ReturnedCustomer.class).list();
+                         WHERE e.kind = 'CUSTOMER'""").query(Returned.class).list();
     }
 }

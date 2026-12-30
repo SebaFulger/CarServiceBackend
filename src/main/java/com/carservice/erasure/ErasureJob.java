@@ -1,7 +1,6 @@
 package com.carservice.erasure;
 
-import com.carservice.erasure.Erasures.ReturnedCustomer;
-import com.carservice.erasure.Erasures.ReturnedUser;
+import com.carservice.erasure.Erasures.Returned;
 import com.carservice.tenancy.TenantScope;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -35,14 +34,14 @@ class ErasureJob {
         for (UUID shop : erasures.findShopsToPurge()) {
             attempt("shop", shop, () -> erasures.purgeShop(shop));
         }
-        for (ReturnedCustomer customer : erasures.findReturnedCustomers()) {
+        for (Returned customer : erasures.findReturnedCustomers()) {
             attempt(
                     "customer",
                     customer.id(),
                     () -> TenantScope.inShop(
                             customer.shopId(), () -> customers.eraseAgain(customer.shopId(), customer.id())));
         }
-        for (ReturnedUser user : erasures.findReturnedUsers()) {
+        for (Returned user : erasures.findReturnedUsers()) {
             attempt(
                     "account",
                     user.id(),
