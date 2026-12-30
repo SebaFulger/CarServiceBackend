@@ -64,6 +64,20 @@ for origin in capacitor://localhost https://localhost; do
 done
 ok "the apps can ask before an upload, send one, and read every refusal"
 
+# All shops share the copies that the API sends at once, so one address must not keep them all.
+attack copies 5 capacitor://localhost >"$ANSWERS/copies" &
+sleep 4
+expect_status 200 "the copy for a phone at another address, meanwhile" ask "$SITE/api/v1/offline-copy" "${signed_in[@]}"
+wait $!
+read -r _ held _ refused _ other <"$ANSWERS/copies"
+[[ $held == 10 && $refused == 20 ]] || fail "of 30 copies for one address, $held are held and $refused refused, instead of 10 and 20"
+[[ $other == 204 ]] || fail "an address that waits for copies gets $other for everything else"
+sed 1d "$ANSWERS/copies" | tee "$ANSWERS/head" >"$ANSWERS/body"
+expect_code "too many copies for one address" RATE_LIMITED
+expect_header "too many copies for one address" Retry-After 1
+expect_readable_for capacitor://localhost "too many copies for one address"
+ok "one address holds 10 copies for phones, and the others get theirs"
+
 for origin in https://evil.example http://localhost https://localhost:8443 capacitor://localhost.evil.example null; do
   ask "$SITE/api/v1/auth/csrf" --header "Origin: $origin" >/dev/null
   expect_readable_for "" "an answer for $origin"

@@ -36,6 +36,23 @@ const attacks = {
     console.log(refused[0]?.answer);
   },
 
+  // 30 requests for the copy of a phone that never finish. Prints how many nginx keeps, what the same address gets for
+  // another request in the meantime, and the answer to one that was refused.
+  async copies(seconds, origin) {
+    const copies = Array.from({ length: 30 }, () => connect('web', 8080));
+    for (const copy of copies) {
+      copy.write(`GET /api/v1/offline-copy HTTP/1.1\r\nHost: web\r\nOrigin: ${origin}\r\nContent-Length: 60000\r\n\r\n{`);
+    }
+    setInterval(() => copies.forEach((copy) => copy.destroyed || copy.answer || copy.write('x')), 3000);
+    await wait(2);
+    const other = await fetch('http://web:8080/api/v1/auth/csrf');
+    await wait(seconds);
+    const kept = copies.filter((copy) => !copy.answer && !copy.destroyed);
+    const refused = copies.filter((copy) => copy.answer.startsWith('HTTP/1.1 429'));
+    console.log('held', kept.length, 'refused', refused.length, 'other', other.status);
+    console.log(refused[0]?.answer);
+  },
+
   // 18 uploads that send most of their 10 MB and then one byte a second. Prints how many nginx keeps.
   async uploads(seconds, token) {
     const files = Array.from({ length: 18 }, () => connect('web', 8080));
