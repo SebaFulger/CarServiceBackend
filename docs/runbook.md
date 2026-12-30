@@ -279,8 +279,8 @@ and the bucket.
    ran last.
 2. Copy the backup to `/opt/carservice/backups/` and restore it as above.
 3. **People who were erased after this backup are back, and nothing here knows who they were.** Ask each owner whom they
-   have erased since then, and have them do it again. A shop that was closed or suspended since then is open again, and one that was opened is
-   closed: ask the owners, and look at your emails.
+   have erased since then, and have them do it again. A shop that was closed or suspended since then is open again, and
+   one that was opened is closed: ask the owners, and look at your emails.
 4. Files that were sent after the backup are in the bucket, but no page shows them and nothing will ever delete them. The
    key of the API cannot list the bucket. So make another one at the provider that can only list it. On your own computer,
    write it in a file `bucket.env`:
@@ -479,26 +479,51 @@ suspension, but nothing of what you did in the database.
 When an owner closes a shop, all owners get an email with the day on which everything is deleted, 30 days later. It says that
 they can write to `APP_MAIL_SUPPORT` before that day. **After it nothing can be brought back.**
 
-1. The email has to come from the address of an owner, and its headers have to say `pass` for `dkim` or `spf`. This shows the
-   owners of the shop, and who closed it:
+1. The headers of the email have to say `pass` for `dkim` or `spf`. This shows everyone who is or was in the team, who closed
+   the shop, and who lost the role of owner or the account in the 30 days before that:
 
    ```bash
    docker exec -it carservice-db-1 psql -U postgres carservice
    ```
 
    ```sql
-   SELECT s.id AS shop_id, s.name, s.closed_at, u.id AS user_id, u.email, u.active, u.deleted_at,
-          EXISTS (SELECT FROM audit_log a WHERE a.shop_id = s.id AND a.user_id = u.id AND a.action = 'CLOSED') AS closed_it
+   SELECT s.id AS shop_id, s.name, s.closed_at, u.id AS user_id, u.email, u.role, u.active, u.deleted_at,
+          EXISTS (SELECT FROM audit_log a WHERE a.shop_id = s.id AND a.user_id = u.id AND a.action = 'CLOSED') AS closed_it,
+          (SELECT max(a.occurred_at) FROM audit_log a
+            WHERE a.shop_id = s.id AND a.subject = u.id AND a.action IN ('UPDATED', 'DELETED')
+              AND a.changes @> '[{"field": "role", "before": "OWNER"}]'
+              AND a.occurred_at > s.closed_at - interval '30 days') AS lost_it_at
      FROM shops s JOIN users u ON u.shop_id = s.id
-    WHERE s.closed_at IS NOT NULL AND u.role = 'OWNER'
-      AND s.id IN (SELECT shop_id FROM users WHERE email = lower('<address of the sender>'));
+    WHERE s.closed_at IS NOT NULL AND
+          s.id IN (SELECT shop_id FROM users WHERE email = lower('<address of the sender>'))
+    ORDER BY u.role = 'OWNER' AND u.deleted_at IS NULL DESC, u.email;
    ```
 
-   If the sender is not in this list, or has a `deleted_at`, do not go on.
-2. **Did none of them close it?** Then a stranger knows a password. Leave the shop closed, and have every owner choose a new
-   one with "Ai uitat parola?", which works in a closed shop. Look at the team as in step 3 of
-   [An owner has lost the account](#an-owner-has-lost-the-account). If the address of an owner was changed, follow that
-   section from its beginning.
+   - **The sender is an owner now** (`role` is `OWNER`, `deleted_at` is empty): go on with step 2.
+   - **The sender has a date in `lost_it_at`:** they got our email because a thief removes the others first. But it can also
+     be a partner who has left for good. **Their word alone opens nothing and gives nobody a role.** Leave the shop closed,
+     and write to the address of every owner of now: "[name of the shop] was closed on [day]. A former owner asks us to open
+     it again. Did you close it, and do you agree?" The shop stays as it is for 30 days, so there is time.
+     - An owner of now says that it was not them, or agrees: go on with step 2, as a request of that owner. Once the shop is
+       open they can invite the other one again or give the role back, on the page "Echipă".
+     - An owner of now says that they closed it, or two of them say different things: it stays closed. They have to settle it
+       between them, and we take no side.
+     - Nobody answers within 7 days: ask the sender for a recent extract from the trade register (certificat constatator)
+       that names them as administrator of the company with the name and tax id of the shop. Without it stop. With it, and
+       with the yes of the owner of the platform, do step 2, and give them the account back while the shop is still closed. If
+       their address belongs to another account by now, this fails: stop.
+
+       ```sql
+       UPDATE users SET role = 'OWNER', active = true, deleted_at = NULL, version = version + 1, updated_at = now()
+        WHERE id = '<user_id>' AND shop_id = '<shop_id>';
+       ```
+
+       They choose a new password with "Ai uitat parola?" before you open the shop.
+   - **Anyone else:** do not go on.
+2. **Did none of them close it, or did somebody remove other owners shortly before?** Then a stranger knows a password.
+   Leave the shop closed, and have every owner choose a new one with "Ai uitat parola?", which works in a closed shop.
+   Look at the team as in step 3 of [An owner has lost the account](#an-owner-has-lost-the-account). If the address of an
+   owner was changed, follow that section from its beginning.
 3. In `/admin` search for the shop and choose "Redeschide contul închis". The reason is for the owners. Everyone has to
    sign in again, and links that customers have work again.
 
@@ -507,9 +532,10 @@ they can write to `APP_MAIL_SUPPORT` before that day. **After it nothing can be 
 An owner can erase five customers in 24 hours, so that a stolen password cannot empty a shop. The page of the web app names
 this address for more. **First ask them to go on tomorrow:** five a day are 150 in the month that the GDPR gives them.
 
-If that is not enough, check that the email comes from an owner, as in step 1 of
-[A shop wants to be opened again](#a-shop-wants-to-be-opened-again), but without the condition on `closed_at`. Then add a
-line to `/opt/carservice/api.env` and deploy the release that is running once more:
+If that is not enough, check that the email comes from an owner of now, as in step 1 of
+[A shop wants to be opened again](#a-shop-wants-to-be-opened-again). This shop is open, so leave out
+`s.closed_at IS NOT NULL AND`, and write `now()` in the place of `s.closed_at - interval`, that is `now() - interval`. Then
+add a line to `/opt/carservice/api.env` and deploy the release that is running once more:
 
 ```text
 APP_ERASURE_CUSTOMERSPERDAY=50
@@ -517,11 +543,19 @@ APP_ERASURE_CUSTOMERSPERDAY=50
 
 It holds for all shops. So take the line out on the next day and deploy again.
 
+Only an owner of now can ask for this, never somebody with `lost_it_at`. One erasure can also be too much alone, if the
+customer got vehicles from many others in the last 30 days. Ask the owner whether these vehicles are really that customer's,
+because everything about them goes. The variable helps then too.
+
 ## Customers were erased by a thief
 
 Whenever a customer is erased, all owners get an email that names `APP_MAIL_SUPPORT`. If none of them did it, somebody knows a
 password: first suspend the shop and follow [An owner has lost the account](#an-owner-has-lost-the-account) from step 1, or
 from step 4 if no address was changed.
+
+Former owners get this email too. If one of them writes, ask the owners of now first, as in step 1 of
+[A shop wants to be opened again](#a-shop-wants-to-be-opened-again). Do not suspend a shop because of the word of somebody
+who has left.
 
 Erasing is meant to be final. **The only way back is a backup, and it takes all shops back to that time:** what any of them
 has entered since then is lost. Ask the owner of the platform first. Photos and documents of these customers do not come
