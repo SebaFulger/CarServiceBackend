@@ -16,8 +16,8 @@ tests them together and publishes them. A server is one machine with Docker. Eve
 
 **Tried on a test server on 2026-12-29:** deploying, going back, backups, restoring, replacing the signing key and the
 database passwords, renewing certificates, and Prometheus with Grafana, but these two by themselves and not as part of a
-deploy. **Not tried yet,** because it needs accounts or a real server: everything on GitHub, `docker login`, Let's
-Encrypt itself, and the tunnel to Grafana. `ci/check.sh` tries the nightly backup, `restore.sh`,
+deploy. **Not tried yet,** because it needs accounts or a real server: everything on GitHub, the stores of Apple and
+Google, `docker login`, Let's Encrypt itself, and the tunnel to Grafana. `ci/check.sh` tries the nightly backup, `restore.sh`,
 `discard-unknown-files.sh`, `create-admin.sh`, the deletion of old backups and emails over TLS in every run, but they
 have not run on a server yet.
 
@@ -38,6 +38,7 @@ Nothing of this can be in the repository. The steps are in the two sections afte
 | A mailbox that someone reads every day, see [An owner has lost the account](#an-owner-has-lost-the-account) | `APP_MAIL_SUPPORT` in `api.env` |
 | For photos and documents, storage in the EU, see [Files](#files) | `APP_STORAGE_...`, `APP_SCANNER` in `api.env`, `WEB_FILES_ORIGIN` in `.env` |
 | If wanted, two Sentry projects | `API_SENTRY_DSN`, `WEB_SENTRY_DSN` in `.env` |
+| For the phone apps, accounts at Apple and Google and three keys, see [The phone apps](#the-phone-apps) | Secrets and variables in the API's repository, `WEB_APP_ID`, `WEB_APPLE_TEAM`, `WEB_ANDROID_CERTIFICATE` in `.env` |
 
 Without `STAGING_HOST`, a release is published and a notice says that it was not deployed. Without a mail server nothing
 can be deployed. Without a storage everything works except uploads.
@@ -163,6 +164,10 @@ release before runs on the newer database, and nothing has to be undone there.
 The older release does not show what it does not know, and nothing of that is lost: after a second deploy of the newer one
 it is there again. **One exception:** if someone changes the total of a job in the release from before lines of work, its
 lines are replaced by a single one with the new total.
+
+**Once the phone apps are in a store,** do not go back further than the release from which the newest ones were built. They
+may ask for things that an older API does not have, and nobody can take an app back from the phones. The list of runs of the
+workflow Apps names that release.
 
 **Do not run the scripts in `src/main/resources/db/rollback` to go back.** They undo a migration on a developer's machine
 and delete what it brought. The one of migration 8, for example, deletes all lines of work, templates, states and
@@ -350,6 +355,7 @@ Change the file, then deploy the release that is running once more. Only what us
 | `GRAFANA_PASSWORD` | Nothing |
 | `SPRING_MAIL_PASSWORD` | Make a second password at the provider. Remove the old one after the deploy. An email that could not be sent is tried again for a day |
 | `APP_STORAGE_ACCESS_KEY`, `APP_STORAGE_SECRET_KEY` | Make a second key at the provider. Remove the old one after the deploy, but not in the first five minutes: addresses of files that were given out before stop working with it |
+| `ANDROID_KEYSTORE`, `APPLE_API_KEY` | No deploy, see [If a key of the apps is lost or leaked](#if-a-key-of-the-apps-is-lost-or-leaked) |
 | The password of a platform admin | No deploy, see [Accounts for the platform](#accounts-for-the-platform) |
 | Deploy keys, SSH keys | Make the new one as above, replace the secret, then remove the old public half |
 
@@ -417,6 +423,106 @@ Once the mail server works again, this sends at once what waits:
 docker exec carservice-db-1 psql -U postgres carservice \
   -c "UPDATE outgoing_emails SET due_at = now() WHERE sent_at IS NULL"
 ```
+
+## The phone apps
+
+The workflow **Apps** builds both apps from the commit of the web app in a release, for one server. **An app cannot be moved
+to another server later,** and its version has to rise with every upload to a store. Without the keys below it builds
+unsigned apps, which prove that they build and cannot go into a store. **Nothing of this has run on GitHub or in a store yet.**
+
+**What it costs.** GitHub's free plan has 12 USD a month for private repositories. A minute of macOS costs 0.062 USD, and
+building and signing the iPhone app takes about fifteen: close to one dollar for each run. Android is a few cents.
+
+### Once: accounts and keys
+
+**The name `ro.carservice.app` cannot change after the first upload.** Decide about it before.
+
+| What | Where to get it | Where it goes in the API's repository |
+|---|---|---|
+| Addresses of the server | `https://` and `SITE_DOMAIN`, and `WEB_FILES_ORIGIN`, from its `.env` | Variables `STAGING_ORIGIN`, `STAGING_FILES_ORIGIN`, `PRODUCTION_ORIGIN`, `PRODUCTION_FILES_ORIGIN` |
+| Key for uploads to Google Play | Made below | Secrets `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD` |
+| Team ID of Apple | [developer.apple.com](https://developer.apple.com/account), Membership details | Variable `APPLE_TEAM` |
+| Key for App Store Connect, with the role Admin | App Store Connect, Users and Access, Integrations, Team Keys. The file can be downloaded once | Secrets `APPLE_API_KEY` (the whole text of the file), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` |
+| If Android should get notifications, `google-services.json` | Firebase, project settings, with an app for `ro.carservice.app` and one for `ro.carservice.app.staging` | Secret `GOOGLE_SERVICES_JSON` (the whole text) |
+| If wanted, a Sentry project for the apps | | Variable `APP_SENTRY_DSN` |
+| The number of the app in the App Store, once it has one | App Store Connect, App Information, Apple ID | Variable `APP_STORE_ID` |
+
+The key for Google is made once, on your own computer, with Java:
+
+```bash
+keytool -genkeypair -keystore upload.p12 -storetype PKCS12 -alias upload -keyalg RSA -keysize 4096 \
+  -validity 10000 -dname CN=CarService
+base64 <upload.p12 | tr -d '\n' >upload.txt
+```
+
+It asks for a password, which is `ANDROID_KEYSTORE_PASSWORD`. The text in `upload.txt` is `ANDROID_KEYSTORE`. Keep
+`upload.p12`, its password and Apple's key in the password manager, then delete the files.
+
+Then add the app by hand at both. For staging it is an app of its own, with `.staging` at the end of the name:
+
+- **Apple:** first under Certificates, Identifiers & Profiles an identifier for `ro.carservice.app`, with the capabilities
+  Associated Domains and Push Notifications. Xcode makes the certificate and the profile, but not this. Then the app in App
+  Store Connect, under Apps.
+- **Google:** in the Play Console, Create app. The first upload tells it the name and the key.
+
+### Build and publish a version
+
+1. Deploy a release to production. The workflow asks the server which one runs, and stops if it is another.
+2. In the API's repository open Actions, Apps, Run workflow. Give it the tag of that release, the new version, such as
+   `1.4.0`, and the server.
+3. The files are at the bottom of the page of the run, for 14 days. The free plan keeps 500 MB for everything, and a run
+   takes a good part of it. If a job says that the storage is full, delete the files of older runs on their pages:
+
+   | File | What to do with it |
+   |---|---|
+   | `android-1.4.0-signed` | Play Console, Test and release, Internal testing, Create new release. From there it can be promoted to production |
+   | `ios-1.4.0-signed` | Open the `.ipa` in Apple's app Transporter on a Mac, and deliver it. After some minutes it is in TestFlight |
+   | `android-1.4.0-unsigned` | Has `CarService-debug.apk`, which runs on any Android phone without a store |
+   | `ios-1.4.0-unsigned` | The archive before signing. No phone takes it |
+
+4. Try it on a phone of each kind, then hand it in for review.
+
+If a job that signs fails, repair the key and choose "Re-run failed jobs": the apps are not built again.
+
+### Links in emails that open the apps
+
+Put these in `.env` on the server and deploy the running release once more. Until then the links open the web app, which
+has the same pages:
+
+| Variable | What it is |
+|---|---|
+| `WEB_APP_ID` | `ro.carservice.app`, on staging `ro.carservice.app.staging` |
+| `WEB_APPLE_TEAM` | The Team ID |
+| `WEB_ANDROID_CERTIFICATE` | The SHA-256 fingerprint of the certificate **with which Google signs the app,** from the Play Console under App signing. It is not that of `upload.p12` |
+
+Both files have to be there. Apple's own copy, which the phones read, can be a day old:
+
+```bash
+curl https://<domain>/.well-known/assetlinks.json https://<domain>/.well-known/apple-app-site-association
+curl https://app-site-association.cdn-apple.com/a/v1/<domain>
+```
+
+### End old versions of the apps
+
+`APP_CLIENTS_MINIMUM` in `api.env` is the oldest version that is let in. **Raise it only for a security problem or when the
+API can no longer serve an old version,** because everyone below it has to update before they can go on. What they have
+written without a signal stays on the phone and is sent after the update.
+
+1. The new version has to be in **both** stores, for two weeks if it is not urgent.
+2. See which versions still ask. The log goes back to the last deploy at most:
+
+   ```bash
+   docker logs carservice-web-1 2>/dev/null | grep -o '"client":"[^"][^"]*"' | sort | uniq -c
+   ```
+
+3. Change the variable and deploy the running release once more. To take it back, do the same with the old number.
+
+### If a key of the apps is lost or leaked
+
+| Key | What to do |
+|---|---|
+| `upload.p12` or its password | Make a new one as above. The owner of the account asks for it in the Play Console under App signing, "Request upload key reset", which takes about two days. Phones notice nothing, because Google signs with a key of its own |
+| Key for App Store Connect | Revoke it there under Integrations, make a new one, and replace the three secrets. Apps in the store go on working |
 
 ## An owner has lost the account
 
