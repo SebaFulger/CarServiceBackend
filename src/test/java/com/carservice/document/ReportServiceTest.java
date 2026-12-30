@@ -62,11 +62,16 @@ class ReportServiceTest {
         assertThat(PdfFile.of(service.history(ME, CAR, Language.EN)).text()).contains("Service history");
     }
 
+    /** Also one from before, which is still the file that somebody sent. */
     @Test
-    void goesWithoutALogoThatIsMissingOrBroken() {
+    void goesWithoutALogoThatIsMissingBrokenOrNotOurs() {
         assertThat(PdfFile.of(service.history(ME, CAR, null)).pictures()).isZero();
 
         when(files.read(LOGO, ONE_MEGABYTE, LOGO_TIMEOUT)).thenReturn(Optional.of(TestFiles.text("<svg/>")));
+        assertThat(PdfFile.of(service.history(ME, CAR, null)).pictures()).isZero();
+
+        when(files.read(LOGO, ONE_MEGABYTE, LOGO_TIMEOUT))
+                .thenReturn(Optional.of(TestFiles.picture("png", 2000, 2000)));
         assertThat(PdfFile.of(service.history(ME, CAR, null)).pictures()).isZero();
 
         when(files.read(LOGO, ONE_MEGABYTE, LOGO_TIMEOUT)).thenReturn(Optional.of(TestFiles.png()));

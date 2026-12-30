@@ -1,6 +1,7 @@
 package com.carservice.document;
 
 import com.carservice.common.Language;
+import com.carservice.common.Turns;
 import com.carservice.storage.FileStorage;
 import com.carservice.tenancy.SignedInUser;
 import java.awt.image.BufferedImage;

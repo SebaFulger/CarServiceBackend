@@ -3,7 +3,9 @@ package com.carservice.storage;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -56,7 +58,21 @@ class FileStorageTest {
         order.verify(scanner).requireClean(photo);
         order.verify(deletions)
                 .schedule(List.of(new DiscardedFile(stored.key(), SHOP, null, photo.size())), Duration.ofHours(1));
-        order.verify(objects).put(stored.key(), photo, FileType.JPEG);
+        order.verify(objects).put(eq(stored.key()), any(), eq(photo.size()), eq(FileType.JPEG));
+    }
+
+    /** What was sent has been scanned by then, and nothing but its pixels is in ours. */
+    @Test
+    void storesOurOwnFileWithoutAnotherScan() throws Exception {
+        byte[] logo = TestFiles.png();
+
+        StoredFile stored = storage(SETTINGS).storeOwn(SHOP, logo, FileType.PNG);
+
+        verify(scanner, never()).requireClean(any());
+        var order = inOrder(deletions, objects);
+        order.verify(deletions)
+                .schedule(List.of(new DiscardedFile(stored.key(), SHOP, null, logo.length)), Duration.ofHours(1));
+        order.verify(objects).put(eq(stored.key()), any(), eq(logo.length), eq(FileType.PNG));
     }
 
     @Test
@@ -86,7 +102,7 @@ class FileStorageTest {
     /** The deletion stays planned, because the storage may have it after all. */
     @Test
     void reportsAStorageThatFails() throws Exception {
-        doThrow(new TimeoutException()).when(objects).put(anyString(), any(), any());
+        doThrow(new TimeoutException()).when(objects).put(anyString(), any(), anyInt(), any());
 
         assertRefused(ErrorCode.UPLOADS_UNAVAILABLE, () -> storage(SETTINGS).store(SHOP, photo, FileType.JPEG));
 

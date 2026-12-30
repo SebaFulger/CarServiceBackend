@@ -1,4 +1,4 @@
-package com.carservice.document;
+package com.carservice.common;
 
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
@@ -11,9 +11,9 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Lets only a few do something expensive at the same time, and of those only some for one shop. The others wait for a
- * while, in the order they came, so that a rush makes documents slow and nothing else.
+ * while, in the order they came, so that a rush makes this one thing slow and nothing else.
  */
-final class Turns {
+public final class Turns {
 
     private static final Duration COME_BACK_AFTER = Duration.ofSeconds(10);
 
@@ -23,14 +23,14 @@ final class Turns {
     /** Whoever holds a turn keeps the one of the shop in here. After that nobody needs it any more. */
     private final LoadingCache<UUID, Semaphore> shops;
 
-    Turns(int atOnce, int perShop, Duration timeout) {
+    public Turns(int atOnce, int perShop, Duration timeout) {
         this.all = new Semaphore(atOnce, true);
         this.timeout = timeout;
         this.shops = Caffeine.newBuilder().weakValues().build(shop -> new Semaphore(perShop, true));
     }
 
     /** @throws ApiException with RATE_LIMITED if nobody finishes in time. Otherwise end it, or it is never free again. */
-    Turn take(UUID shopId) {
+    public Turn take(UUID shopId) {
         Semaphore ofShop = shops.get(shopId);
         waitFor(ofShop);
         try {
@@ -56,7 +56,7 @@ final class Turns {
         throw ApiException.tryAgainAfter(ErrorCode.RATE_LIMITED, COME_BACK_AFTER);
     }
 
-    interface Turn extends AutoCloseable {
+    public interface Turn extends AutoCloseable {
         @Override
         void close();
     }

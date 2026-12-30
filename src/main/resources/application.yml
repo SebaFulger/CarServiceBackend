@@ -166,7 +166,8 @@ app:
     # For each shop, in 24 hours. What the job erases again after a restore is not limited.
     customers-per-day: 5
   # What looks for viruses comes from APP_SCANNER and APP_SCANNER_HOST. Unless someone decides, uploads are off.
-  # Together with the storage it has to take less than the 30 seconds that nginx waits.
+  # Together with the storage it has to take less than the 30 seconds that nginx waits, and for a logo five more: two to
+  # wait for a turn and three to open it.
   scanner-port: 3310
   scanner-timeout: 10s
   attachments:
@@ -174,6 +175,7 @@ app:
   logo:
     max-size: 1MB
     max-pixels: 2000
+    open-timeout: 3s
   documents:
     # Drawing one takes up to a second of a processor and some 30 MB. Others wait for their turn, then come back later.
     pdfs-at-once: 4

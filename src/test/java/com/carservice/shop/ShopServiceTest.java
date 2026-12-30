@@ -17,6 +17,7 @@ import com.carservice.storage.StoredFile;
 import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,7 +34,8 @@ class ShopServiceTest {
     private static final SignedInUser ME =
             new SignedInUser(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), Role.OWNER);
 
-    private static final LogoProperties LOGOS = new LogoProperties(DataSize.ofMegabytes(1), 2000);
+    private static final LogoProperties LOGOS =
+            new LogoProperties(DataSize.ofMegabytes(1), 2000, Duration.ofSeconds(3));
 
     private final ShopRepository shops = mock();
     private final Shop shop = new Shop(ME.shopId(), "Atelier Nord", Language.RO);

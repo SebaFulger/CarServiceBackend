@@ -10,16 +10,18 @@ import com.carservice.storage.StoredFile;
 import com.carservice.tenancy.SignedInUser;
 import org.springframework.stereotype.Service;
 
-/** Checks a logo before it is stored. Unlike other pictures it is opened by the API itself, for reports. */
+/** Opens a logo once, when it is uploaded, and stores only the small picture that is drawn from it. */
 @Service
 class LogoUploadService {
 
     private final FileStorage files;
+    private final LogoOpener opener;
     private final ShopService shops;
     private final LogoProperties settings;
 
-    LogoUploadService(FileStorage files, ShopService shops, LogoProperties settings) {
+    LogoUploadService(FileStorage files, LogoOpener opener, ShopService shops, LogoProperties settings) {
         this.files = files;
+        this.opener = opener;
         this.shops = shops;
         this.settings = settings;
     }
@@ -30,9 +32,13 @@ class LogoUploadService {
             throw new ApiException(ErrorCode.PAYLOAD_TOO_LARGE);
         }
         FileType type = FileType.of(file);
-        PictureSize.of(file, type).filter(this::fits).orElseThrow(() -> new ApiException(ErrorCode.FILE_NOT_ACCEPTED));
-        StoredFile logo = files.store(me.shopId(), file, type);
-        return shops.changeLogo(me, logo);
+        PictureSize size = PictureSize.of(file, type)
+                .filter(this::fits)
+                .orElseThrow(() -> new ApiException(ErrorCode.FILE_NOT_ACCEPTED));
+        files.requireAcceptable(me.shopId(), file);
+        byte[] logo = opener.open(me.shopId(), file, type, size);
+        StoredFile stored = files.storeOwn(me.shopId(), logo, FileType.PNG);
+        return shops.changeLogo(me, stored);
     }
 
     private boolean fits(PictureSize picture) {

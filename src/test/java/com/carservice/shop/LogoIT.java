@@ -13,7 +13,14 @@ import com.carservice.support.SharedStorage;
 import com.carservice.support.ShopRows;
 import com.carservice.support.TestFiles;
 import com.carservice.support.TestShops;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,15 +53,15 @@ class LogoIT {
 
     @Test
     void showsTheLogoWithTheShopUntilItIsRemoved() {
-        byte[] logo = TestFiles.picture("png", 2000, 100);
-
-        JsonNode shop = upload("image/png", logo).expect(200).json();
+        JsonNode shop = upload("image/png", TestFiles.picture("png", 2000, 100))
+                .expect(200)
+                .json();
 
         assertThat(shop.get("version").intValue()).isEqualTo(1);
         Download shown = Download.from(shop.get("logoUrl").stringValue());
         assertThat(shown.status()).isEqualTo(200);
         assertThat(shown.contentType()).isEqualTo("image/png");
-        assertThat(shown.content()).isEqualTo(logo);
+        assertThat(sizeOf(shown)).isEqualTo("625 x 31");
         JsonNode changed = api.put("/shop")
                 .as(owner)
                 .json(Bodies.shopChange(1))
@@ -87,6 +94,38 @@ class LogoIT {
                 .get("items");
         assertThat(entries.valueStream().map(entry -> entry.get("changes").toString()))
                 .containsExactly("[{\"field\":\"logo\"}]", "[{\"field\":\"logo\"}]");
+    }
+
+    /** A file of the largest size, with what a camera writes into it. */
+    @Test
+    void storesOnlyASmallPngOfWhateverWasSent() {
+        byte[] photo = TestFiles.withExif(TestFiles.picture("jpg", 2000, 2000), "foto Dan Rus, Strada Horea 5");
+
+        Download shown = Download.from(
+                upload("image/jpeg", photo).expect(200).json().get("logoUrl").stringValue());
+
+        assertThat(SharedStorage.objectsOf(owner.shopId())).hasSize(1);
+        assertThat(shown.contentType()).isEqualTo("image/png");
+        assertThat(sizeOf(shown)).isEqualTo("250 x 250");
+        assertThat(new String(shown.content(), StandardCharsets.ISO_8859_1)).doesNotContain("Exif", "Dan Rus");
+    }
+
+    /** Its header is fine, so only opening it shows that there is nothing behind it. */
+    @Test
+    void keepsTheLogoFromBeforeWhenANewOneCannotBeOpened() {
+        upload("image/png", TestFiles.png()).expect(200);
+        List<String> before = rows.of(owner.shopId());
+        byte[] headerOnly = Arrays.copyOf(TestFiles.picture("png", 2000, 2000), 45);
+
+        upload("image/png", headerOnly).expectError(400, "FILE_NOT_ACCEPTED");
+
+        assertThat(rows.of(owner.shopId())).isEqualTo(before);
+        assertThat(SharedStorage.objectsOf(owner.shopId())).hasSize(1);
+        // More often than there are turns, so none of them is lost.
+        for (int i = 0; i < 3; i++) {
+            upload("image/png", headerOnly).expectError(400, "FILE_NOT_ACCEPTED");
+        }
+        upload("image/png", TestFiles.png()).expect(200);
     }
 
     @Test
@@ -134,6 +173,15 @@ class LogoIT {
 
     private ApiResponse upload(String contentType, byte[] content) {
         return api.put("/uploads/logo").as(owner).file(contentType, content).send();
+    }
+
+    private static String sizeOf(Download logo) {
+        try {
+            BufferedImage picture = ImageIO.read(new ByteArrayInputStream(logo.content()));
+            return picture.getWidth() + " x " + picture.getHeight();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private void removeLogo() {

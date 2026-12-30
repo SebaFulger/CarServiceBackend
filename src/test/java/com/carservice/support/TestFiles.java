@@ -4,6 +4,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import javax.imageio.ImageIO;
@@ -27,9 +28,29 @@ public final class TestFiles {
 
     /** @param format jpg or png */
     public static byte[] picture(String format, int width, int height) {
+        return write(new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), format);
+    }
+
+    public static byte[] png(BufferedImage picture) {
+        return write(picture, "png");
+    }
+
+    /** With a part that says what a camera notes about a photo. */
+    public static byte[] withExif(byte[] jpeg, String note) {
+        byte[] exif = ("Exif\0\0" + note).getBytes(StandardCharsets.ISO_8859_1);
+        return ByteBuffer.allocate(jpeg.length + exif.length + 4)
+                .put(jpeg, 0, 2)
+                .putShort((short) 0xFFE1)
+                .putShort((short) (exif.length + 2))
+                .put(exif)
+                .put(jpeg, 2, jpeg.length - 2)
+                .array();
+    }
+
+    private static byte[] write(BufferedImage picture, String format) {
         var bytes = new ByteArrayOutputStream();
         try {
-            ImageIO.write(new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), format, bytes);
+            ImageIO.write(picture, format, bytes);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

@@ -1,9 +1,10 @@
 package com.carservice.storage;
 
-import com.carservice.common.web.SentFile;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.time.Duration;
+import java.util.function.Supplier;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
@@ -32,8 +33,8 @@ class ObjectStore {
         this.signer = settings.isConfigured() ? signer(settings) : null;
     }
 
-    void put(String key, SentFile file, FileType type) throws Exception {
-        var content = RequestBody.fromContentProvider(file::open, file.size(), type.contentType());
+    void put(String key, Supplier<InputStream> file, int size, FileType type) throws Exception {
+        var content = RequestBody.fromContentProvider(file::get, size, type.contentType());
         TimeLimit.within(
                 settings.timeout(),
                 () -> client.putObject(

@@ -4,12 +4,15 @@ import com.carservice.common.Ids;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.web.SentFile;
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -53,22 +56,48 @@ public class FileStorage {
     }
 
     /**
-     * Scans a file and then stores it. Its deletion is scheduled first, so nothing is left behind wherever this breaks
-     * off. Never inside a transaction, which would hold a connection and its locks while others answer.
+     * Asks whether the shop has room and whether the file is clean, for a file that is not stored as it is. Never inside
+     * a transaction, for the same reason as {@link #store}.
+     *
+     * @throws ApiException with STORAGE_FULL, FILE_NOT_ACCEPTED or UPLOADS_UNAVAILABLE
+     */
+    @Transactional(propagation = Propagation.NEVER)
+    public void requireAcceptable(UUID shopId, SentFile file) {
+        requireOpen();
+        requireRoomForDeletedOnes(shopId, file.size());
+        scanner.requireClean(file);
+    }
+
+    /**
+     * Scans a file and then stores it. Never inside a transaction, which would hold a connection and its locks while
+     * others answer.
      *
      * @throws ApiException with STORAGE_FULL, FILE_NOT_ACCEPTED or UPLOADS_UNAVAILABLE
      */
     @Transactional(propagation = Propagation.NEVER)
     public StoredFile store(UUID shopId, SentFile file, FileType type) {
-        requireOpen();
-        requireRoomForDeletedOnes(shopId, file.size());
-        scanner.requireClean(file);
+        requireAcceptable(shopId, file);
+        return put(shopId, file::open, file.size(), type);
+    }
+
+    /**
+     * Stores what the API has made itself, without a scan. Never what somebody sent. Not inside a transaction either.
+     *
+     * @throws ApiException with UPLOADS_UNAVAILABLE
+     */
+    @Transactional(propagation = Propagation.NEVER)
+    public StoredFile storeOwn(UUID shopId, byte[] content, FileType type) {
+        return put(shopId, () -> new ByteArrayInputStream(content), content.length, type);
+    }
+
+    /** Schedules the deletion first, so nothing is left behind wherever this breaks off. */
+    private StoredFile put(UUID shopId, Supplier<InputStream> content, int size, FileType type) {
         UUID id = Ids.next();
         String key = keyOf(shopId, id);
         Instant deletedAt =
-                deletions.schedule(List.of(new DiscardedFile(key, shopId, null, file.size())), settings.unsavedAfter());
+                deletions.schedule(List.of(new DiscardedFile(key, shopId, null, size)), settings.unsavedAfter());
         try {
-            objects.put(key, file, type);
+            objects.put(key, content, size, type);
         } catch (Exception e) {
             log.warn("The storage did not take a file: {}", e.toString());
             throw new ApiException(ErrorCode.UPLOADS_UNAVAILABLE);

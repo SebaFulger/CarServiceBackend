@@ -1304,7 +1304,9 @@ paths:
       summary: Set the shop's logo
       description: |
         Roles: OWNER. Replaces the one before. At most 1 MB (413) and 2000 by 2000 pixels, otherwise 400
-        `FILE_NOT_ACCEPTED`. The other rules and answers are those of `uploadAttachment`.
+        `FILE_NOT_ACCEPTED`. The API opens the picture and keeps only a PNG of at most 625 by 250 pixels, drawn from it.
+        One that cannot be opened within 3 seconds is a 400 `FILE_NOT_ACCEPTED` too, and the one before stays. 429
+        `RATE_LIMITED` while other logos are being opened. The other rules and answers are those of `uploadAttachment`.
       requestBody:
         required: true
         content:
@@ -1319,6 +1321,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Shop" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "503": { $ref: "#/components/responses/Unavailable" }
         default: { $ref: "#/components/responses/Error" }
 

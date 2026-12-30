@@ -4,9 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
-import com.carservice.support.SentFiles;
 import com.carservice.support.SilentServer;
 import com.carservice.support.TestFiles;
+import java.io.ByteArrayInputStream;
 import java.time.Duration;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
@@ -26,7 +26,10 @@ class ObjectStoreTest {
             assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
                 assertThatExceptionOfType(TimeoutException.class)
                         .isThrownBy(() -> store.put(
-                                "shop/file", SentFiles.of("image/jpeg", TestFiles.jpegOf(LARGE)), FileType.JPEG));
+                                "shop/file",
+                                () -> new ByteArrayInputStream(TestFiles.jpegOf(LARGE)),
+                                LARGE,
+                                FileType.JPEG));
                 assertThatExceptionOfType(TimeoutException.class).isThrownBy(() -> store.delete("shop/file"));
                 assertThatExceptionOfType(TimeoutException.class)
                         .isThrownBy(() -> store.get("shop/file", LARGE, Duration.ofMillis(100)));

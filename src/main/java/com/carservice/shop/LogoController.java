@@ -31,7 +31,7 @@ class LogoController {
     @PutMapping(
             path = "/uploads/logo",
             consumes = {MediaType.IMAGE_JPEG_VALUE, MediaType.IMAGE_PNG_VALUE})
-    @Refuses({409, 503})
+    @Refuses({409, 429, 503})
     ShopResponse uploadShopLogo(@AuthenticationPrincipal SignedInUser me, @RequestAttribute SentFile sentFile) {
         return uploads.upload(me, sentFile);
     }

@@ -140,15 +140,16 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.request.max-body-size` | `64KB` | Larger requests are refused |
 | `app.request.max-file-size` | `10MB` | The same for files, under `/uploads/`. nginx has both limits too |
 | `app.attachments.per-shop` | `5GB` | All files of a shop together, without deleted ones |
-| `app.logo.max-size`, `app.logo.max-pixels` | `1MB`, `2000` | The logo of a shop, and each side of it |
+| `app.logo.max-size`, `app.logo.max-pixels` | `1MB`, `2000` | The logo that a shop sends, and each side of it. Stored is a PNG of at most 625 by 250 pixels that is drawn from it |
+| `app.logo.open-timeout` | `3s` | A logo that cannot be opened in this time is refused |
 | `app.documents.pdfs-at-once` | `4` | PDFs that are drawn at the same time, for all shops together |
 | `app.documents.pdfs-per-shop` | `2` | How many of those one shop can have |
 | `app.documents.exports-at-once`, `app.documents.exports-per-shop` | `12`, `3` | The same for CSV files, and for the export of a customer |
 | `app.documents.longest-export` | `5m` | After this, a client that is still reading a CSV file is cut off |
 | `app.documents.turn-timeout` | `5s` | How long the next one waits for its turn. Then 429 `RATE_LIMITED` |
 | `app.documents.logo-timeout` | `2s` | After this, a PDF is made without the logo |
-| `app.documents.max-logo-size` | `1MB` | A larger file in the storage is not opened. Not less than `app.logo.max-size` |
-| `app.storage.timeout`, `app.scanner-timeout` | `10s` each | Then an upload is refused. Together less than the 30 seconds that nginx waits |
+| `app.documents.max-logo-size` | `1MB` | A larger file in the storage is not opened |
+| `app.storage.timeout`, `app.scanner-timeout` | `10s` each | Then an upload is refused. Together, and with five more for a logo, less than the 30 seconds that nginx waits |
 | `app.scanner-port` | `3310` | Of clamd |
 | `app.storage.address-lifetime` | `5m` | How long the address of a file works |
 | `app.storage.unsaved-after` | `1h` | When a file is deleted whose upload broke off after it was stored |
