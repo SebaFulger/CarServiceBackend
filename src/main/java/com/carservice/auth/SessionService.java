@@ -185,9 +185,13 @@ class SessionService {
         return user.isPresent();
     }
 
+    /**
+     * Links go a day later than they stop working. One that waits for its email gets a new hour when that is sent, and the
+     * queue tries for a day.
+     */
     @Transactional
     int deleteEnded() {
-        links.deleteExpired(clock.instant());
+        links.deleteExpiredBefore(clock.instant().minus(Duration.ofDays(1)));
         return sessions.deleteEnded(clock.instant());
     }
 

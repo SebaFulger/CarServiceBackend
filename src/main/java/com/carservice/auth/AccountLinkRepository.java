@@ -33,6 +33,6 @@ interface AccountLinkRepository extends Repository<AccountLink, UUID> {
     void deleteAll(UUID userId);
 
     @Modifying
-    @Query("delete from AccountLink l where l.expiresAt <= :now")
-    int deleteExpired(Instant now);
+    @Query("delete from AccountLink l where l.expiresAt <= :time")
+    int deleteExpiredBefore(Instant time);
 }

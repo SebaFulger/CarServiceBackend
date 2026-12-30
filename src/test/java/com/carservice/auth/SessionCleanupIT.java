@@ -6,6 +6,7 @@ import com.carservice.common.Sha256;
 import com.carservice.support.ApiClient;
 import com.carservice.support.Bodies;
 import com.carservice.support.IntegrationTest;
+import com.carservice.support.Mailbox;
 import com.carservice.support.Session;
 import com.carservice.support.TestClock;
 import com.carservice.support.TestShops;
@@ -28,6 +29,9 @@ class SessionCleanupIT {
 
     @Autowired
     private TestShops shops;
+
+    @Autowired
+    private Mailbox mailbox;
 
     @Autowired
     private TestClock clock;
@@ -90,6 +94,41 @@ class SessionCleanupIT {
         assertThat(countersOf(email)).isZero();
     }
 
+    /** The mail server is away for longer than a link lives, and the nightly cleanup falls into that time. */
+    @Test
+    void keepsALinkWhoseEmailIsStillWaiting() {
+        Session owner = shops.registerOwner();
+        String newAddress = Bodies.newEmail();
+        api.post("/users/me/email-change")
+                .as(owner)
+                .json(Bodies.emailChange(newAddress, owner.password()))
+                .send()
+                .expect(202);
+        clock.advance(Duration.ofHours(2));
+
+        cleanup.deleteEnded();
+
+        api.post("/auth/email-change/confirm")
+                .json(Bodies.emailConfirmation(mailbox.nextToken(newAddress), owner.password()))
+                .send()
+                .expect(204);
+        shops.signIn(newAddress, owner.password());
+    }
+
+    @Test
+    void deletesLinksThatNobodyHasUsedADayAfterTheyExpired() {
+        Session owner = shops.registerOwner();
+        shops.askForNewPassword(owner.email());
+
+        clock.advance(Duration.ofHours(24));
+        cleanup.deleteEnded();
+        assertThat(linksOf(owner.shopId())).isEqualTo(1);
+
+        clock.advance(Duration.ofHours(1));
+        cleanup.deleteEnded();
+        assertThat(linksOf(owner.shopId())).isZero();
+    }
+
     @Test
     void deletesShareLinksThatNoLongerWork() {
         Session owner = shops.registerOwner();
@@ -102,6 +141,10 @@ class SessionCleanupIT {
 
         assertThat(count("SELECT count(*) FROM share_links WHERE shop_id = ?", owner.shopId()))
                 .isEqualTo(1);
+    }
+
+    private long linksOf(UUID shop) {
+        return count("SELECT count(*) FROM account_links WHERE shop_id = ?", shop);
     }
 
     private long sessionsOf(UUID shop) {
