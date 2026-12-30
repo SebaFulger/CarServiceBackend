@@ -270,17 +270,45 @@ docker exec carservice-db-1 psql -U postgres carservice -c "SELECT (SELECT count
 If the database is gone altogether, or on a new server, deploy first, which makes an empty one, and then restore the
 same way.
 
+After a restore the extension `unaccent` belongs to `postgres` and no longer to `carservice`. The API does not notice.
+Migrations never alter or drop an extension; if that is ever needed, do it by hand as `postgres`.
+
 ### The server and its database are both lost
 
 What is left is the newest backup that someone has copied elsewhere, the two files with settings in the password manager,
 and the bucket.
 
-1. Set up a new server, see [Once: a server](#once-a-server), with the old `.env` and `api.env`. Deploy the release that
-   ran last.
+1. Set up a new server, see [Once: a server](#once-a-server), with the old `.env` and `api.env`. **Before the first deploy
+   add this line to `api.env`.** It holds the job that erases every night at 00:30 UTC, until step 3 is done:
+
+   ```text
+   APP_ERASURE_CRON=-
+   ```
+
+   Then deploy the release that ran last.
 2. Copy the backup to `/opt/carservice/backups/` and restore it as above.
 3. **People who were erased after this backup are back, and nothing here knows who they were.** Ask each owner whom they
-   have erased since then, and have them do it again. A shop that was closed or suspended since then is open again, and
-   one that was opened is closed: ask the owners, and look at your emails.
+   have erased since then, and have them do it again. A shop that was closed or suspended since then is open again: ask, and
+   look at your emails.
+
+   **A shop that was opened again since then is closed, and the job erases it for good as soon as its 30 days are over.** This
+   lists every closed shop, the most urgent first:
+
+   ```bash
+   docker exec -it carservice-db-1 psql -U postgres carservice
+   ```
+
+   ```sql
+   SELECT s.id, s.name, s.closed_at, s.closed_at <= now() - interval '30 days' AS erased_in_the_next_night,
+          (SELECT string_agg(u.email, ', ') FROM users u
+            WHERE u.shop_id = s.id AND u.role = 'OWNER' AND u.deleted_at IS NULL) AS owners
+     FROM shops s WHERE s.closed_at IS NOT NULL ORDER BY s.closed_at;
+   ```
+
+   Whoever wanted a shop back has written to `APP_MAIL_SUPPORT`, so look there first, then ask the owners. Open in
+   `/admin` those that were open. **Only then take the line out of `api.env` and deploy the same release again.** Do not
+   wait for longer than a week: until then nobody is erased whose time has come. If the line was forgotten in step 1, all
+   of this has to be done before 00:30 UTC, or add it now and deploy again.
 4. Files that were sent after the backup are in the bucket, but no page shows them and nothing will ever delete them. The
    key of the API cannot list the bucket. So make another one at the provider that can only list it. On your own computer,
    write it in a file `bucket.env`:
@@ -308,9 +336,6 @@ and the bucket.
    It says how many of the files the database does not know. **There should be few of them,** those from the days between
    the backup and the loss. They are deleted 30 days later. If it is most of them, the wrong backup was restored: restore
    the right one within these 30 days, and its files stay. Then run the script again, with the same list.
-
-After a restore the extension `unaccent` belongs to `postgres` and no longer to `carservice`. The API does not notice.
-Migrations never alter or drop an extension; if that is ever needed, do it by hand as `postgres`.
 
 ## Replace a secret
 
@@ -444,10 +469,7 @@ UPDATE user_sessions SET revoked_at = now() WHERE user_id = '<user_id>' AND revo
 DELETE FROM account_links WHERE user_id = '<user_id>';
 DELETE FROM invitations WHERE invited_by = '<user_id>';
 COMMIT;
-SELECT password_hash FROM users WHERE id = '<user_id>';
 ```
-
-Keep what the last line shows until step 4. It is the hash of the password that the thief knows.
 
 Then look at the team. An owner who came after the change can be the thief's second account. Ask about each of them, and
 deactivate those that nobody knows:
@@ -461,9 +483,15 @@ DELETE FROM invitations WHERE invited_by = '<id>';
 ```
 
 **4. A new password, while the shop is still suspended.** The thief knows the old one, and it works again as soon as the shop
-is open. Tell the owner to choose another with "Ai uitat parola?" on the sign-in page: the link arrives at the old address
-now, and works in a suspended shop. Signing in does not work yet. Wait until the owner says that it is done, and look for
-yourself. This has to be `t`:
+is open. First note its hash:
+
+```sql
+SELECT password_hash FROM users WHERE id = '<user_id>';
+```
+
+Only then tell the owner to choose another password with "Ai uitat parola?" on the sign-in page. The link arrives at the
+address that the account has now, and works in a suspended shop. Signing in does not work yet. Wait until the owner says that
+it is done, and look for yourself. `<hash>` is what you have noted, and this has to be `t`:
 
 ```sql
 SELECT password_hash <> '<hash>' AS changed FROM users WHERE id = '<user_id>';
@@ -551,7 +579,16 @@ because everything about them goes. The variable helps then too.
 
 Whenever a customer is erased, all owners get an email that names `APP_MAIL_SUPPORT`. If none of them did it, somebody knows a
 password: first suspend the shop and follow [An owner has lost the account](#an-owner-has-lost-the-account) from step 1, or
-from step 4 if no address was changed.
+from step 4 if no address was changed. This shows whose account it was, which is the `<user_id>` there:
+
+```sql
+SELECT a.user_id, u.email, count(*) AS erased, min(a.occurred_at) AS first_time, max(a.occurred_at) AS last_time
+  FROM audit_log a JOIN users u ON u.id = a.user_id
+ WHERE a.shop_id = '<shop_id>' AND a.action = 'ERASED' AND a.occurred_at > now() - interval '30 days'
+ GROUP BY a.user_id, u.email;
+```
+
+Note the times too. After a restore this log no longer has them.
 
 Former owners get this email too. If one of them writes, ask the owners of now first, as in step 1 of
 [A shop wants to be opened again](#a-shop-wants-to-be-opened-again). Do not suspend a shop because of the word of somebody
@@ -563,7 +600,9 @@ back at all, because they were deleted at once. A customer who was erased by mis
 
 1. Restore the newest backup from before the theft, see [Back up and restore](#back-up-and-restore).
 2. The restore carries over who was erased, and **at 00:30 UTC the API erases them again.** Take the entries of the thief out
-   before that, and nobody else's: the others wanted to be erased. Times are in UTC:
+   before that, and nobody else's: the others wanted to be erased. If you need longer, first hold the job with
+   `APP_ERASURE_CRON=-`, as in [The server and its database are both lost](#the-server-and-its-database-are-both-lost).
+   Times are in UTC:
 
    ```bash
    docker exec -it carservice-db-1 psql -U postgres carservice
