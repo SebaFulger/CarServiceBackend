@@ -1,5 +1,7 @@
 package com.carservice.erasure;
 
+import com.carservice.common.error.ApiException;
+import com.carservice.common.error.ErrorCode;
 import com.carservice.erasure.Erasures.ErasedCustomer;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
@@ -28,7 +30,7 @@ class ErasureLimit {
     private static final Duration LATELY = Duration.ofDays(30);
 
     /** @param retryAfter how long until it would work if nothing else changes */
-    record Refusal(ErasureRefusal reason, Duration retryAfter) {}
+    private record Refusal(ErasureRefusal reason, Duration retryAfter) {}
 
     private record Earlier(Instant erasedAt, int weight) {}
 
@@ -37,7 +39,10 @@ class ErasureLimit {
     private final ErasureProperties settings;
     private final Clock clock;
 
-    /** Of erased customers. Finding out takes a look at the whole month, and nothing can change it any more. */
+    /**
+     * Of erased customers. Nothing can change it any more, and finding it out afterwards takes a look at the whole month.
+     * Without it, such as after a restart, that is done once.
+     */
     private final Cache<UUID, Integer> weights =
             Caffeine.newBuilder().expireAfterWrite(DAY).maximumSize(10_000).build();
 
@@ -49,13 +54,32 @@ class ErasureLimit {
     }
 
     /**
-     * Exact only if the caller has locked the shop, against other erasures, and the customer, against vehicles that are
-     * given to them meanwhile.
+     * Right before the erasure. The caller has locked the shop, against other erasures, and the customer, against vehicles
+     * that are given to them meanwhile.
+     *
+     * @throws ApiException with RATE_LIMITED and the time to wait
      */
-    Optional<Refusal> check(UUID shopId, UUID customerId) {
+    void require(UUID shopId, UUID customerId) {
         Instant now = clock.instant();
-        // As many as this are too much whatever the others did, so older gifts change neither the answer nor the wait.
-        List<Instant> gifts = givers.findLastGifts(customerId, now.minus(LATELY), Limit.of(settings.customersPerDay()));
+        List<Instant> gifts = findGifts(customerId, now);
+        refuse(shopId, gifts, now).ifPresent(refusal -> {
+            throw ApiException.tryAgainAfter(ErrorCode.RATE_LIMITED, refusal.retryAfter());
+        });
+        weights.put(customerId, 1 + gifts.size());
+    }
+
+    /** Without locks, so only what it would be if nothing else happened. */
+    Optional<ErasureRefusal> preview(UUID shopId, UUID customerId) {
+        Instant now = clock.instant();
+        return refuse(shopId, findGifts(customerId, now), now).map(Refusal::reason);
+    }
+
+    /** As many as the limit are too much whatever the others did, so older ones change neither the answer nor the wait. */
+    private List<Instant> findGifts(UUID customerId, Instant now) {
+        return givers.findLastGifts(customerId, now.minus(LATELY), Limit.of(settings.customersPerDay()));
+    }
+
+    private Optional<Refusal> refuse(UUID shopId, List<Instant> gifts, Instant now) {
         List<Earlier> earlier = erasures.findErasedCustomers(shopId, now.minus(DAY)).stream()
                 .map(this::weigh)
                 .toList();

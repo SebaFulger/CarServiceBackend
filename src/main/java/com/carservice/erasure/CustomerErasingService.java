@@ -6,7 +6,6 @@ import com.carservice.audit.AuditSubject;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.customer.CustomerRepository;
-import com.carservice.erasure.ErasureLimit.Refusal;
 import com.carservice.mail.EmailKind;
 import com.carservice.mail.EmailQueue;
 import com.carservice.tenancy.SignedInUser;
@@ -54,8 +53,7 @@ public class CustomerErasingService {
     @Transactional(readOnly = true)
     public CustomerErasureResponse preview(SignedInUser me, UUID id) {
         ErasureSize size = counts.count(id).orElseThrow(CustomerErasingService::notFound);
-        return CustomerErasureResponse.from(
-                size, limit.check(me.shopId(), id).map(Refusal::reason).orElse(null));
+        return CustomerErasureResponse.from(size, limit.preview(me.shopId(), id).orElse(null));
     }
 
     /**
@@ -73,9 +71,7 @@ public class CustomerErasingService {
         }
         // And whoever gives this customer a vehicle waits here, so it is counted or stays where it was.
         customers.findAndLock(id).orElseThrow(CustomerErasingService::notFound);
-        limit.check(me.shopId(), id).ifPresent(refusal -> {
-            throw ApiException.tryAgainAfter(ErrorCode.RATE_LIMITED, refusal.retryAfter());
-        });
+        limit.require(me.shopId(), id);
         erasures.eraseCustomer(me.shopId(), id);
         auditLog.record(me.userId(), AuditAction.ERASED, AuditSubject.CUSTOMER, id);
         owners.findEmails().forEach(email -> emails.add(EmailKind.CUSTOMER_ERASED, email, me.shopId(), null));

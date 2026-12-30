@@ -107,6 +107,22 @@ class GiverRepositoryIT {
         }
     }
 
+    /** The ids are random, so nobody ever asks for the customer of another shop. If they did, there is nothing. */
+    @Test
+    void readsOnlyTheLogOfTheShop() {
+        UUID ana = shops.addCustomer(owner, "Ana Pop");
+        UUID car = shops.addVehicle(owner, ana);
+        write(new Change(car, null, ana, since.plusSeconds(1)));
+        UUID stranger = shops.registerOwner().shopId();
+
+        assertThat(inShop(() -> givers.countGiversTo(ana, since))).isOne();
+        assertThat(inShop(() -> givers.findLastGifts(ana, since, Limit.of(5)))).hasSize(1);
+        assertThat(TenantScope.inShop(stranger, () -> givers.countGiversTo(ana, since)))
+                .isZero();
+        assertThat(TenantScope.inShop(stranger, () -> givers.findLastGifts(ana, since, Limit.of(5))))
+                .isEmpty();
+    }
+
     /** All shops share the memory. As lists, these entries took some hundred megabytes. */
     @Test
     void readsALargeLogWithoutLoadingIt() {

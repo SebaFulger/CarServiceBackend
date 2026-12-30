@@ -3,6 +3,7 @@ package com.carservice.erasure;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -17,14 +18,12 @@ import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.customer.Customer;
 import com.carservice.customer.CustomerRepository;
-import com.carservice.erasure.ErasureLimit.Refusal;
 import com.carservice.mail.EmailKind;
 import com.carservice.mail.EmailQueue;
 import com.carservice.shop.Shop;
 import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
 import com.carservice.user.OwnersToTell;
-import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -36,7 +35,6 @@ class CustomerErasingServiceTest {
     private static final SignedInUser ME =
             new SignedInUser(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), Role.OWNER);
     private static final UUID CUSTOMER = UUID.randomUUID();
-    private static final Refusal REFUSED = new Refusal(ErasureRefusal.VEHICLES_MOVED, Duration.ofHours(3));
 
     private final ProvenOwner provenOwner = mock();
     private final CustomerRepository customers = mock();
@@ -52,7 +50,7 @@ class CustomerErasingServiceTest {
     @BeforeEach
     void proveTheOwner() {
         when(provenOwner.lockShop(ME, "hash")).thenReturn(Optional.of(mock(Shop.class)));
-        when(limit.check(any(), any())).thenReturn(Optional.empty());
+        when(limit.preview(any(), any())).thenReturn(Optional.empty());
         when(owners.findEmails()).thenReturn(List.of("ana@nord.test", "dan@nord.test"));
     }
 
@@ -61,7 +59,7 @@ class CustomerErasingServiceTest {
         when(counts.count(CUSTOMER)).thenReturn(Optional.of(new ErasureSize(2, 3, 1)));
         assertThat(service.preview(ME, CUSTOMER)).isEqualTo(new CustomerErasureResponse(2, 3, 1, null));
 
-        when(limit.check(ME.shopId(), CUSTOMER)).thenReturn(Optional.of(REFUSED));
+        when(limit.preview(ME.shopId(), CUSTOMER)).thenReturn(Optional.of(ErasureRefusal.VEHICLES_MOVED));
         assertThat(service.preview(ME, CUSTOMER))
                 .isEqualTo(new CustomerErasureResponse(2, 3, 1, ErasureRefusal.VEHICLES_MOVED));
         assertThatExceptionOfType(ApiException.class)
@@ -79,7 +77,7 @@ class CustomerErasingServiceTest {
         var order = inOrder(provenOwner, customers, limit, erasures);
         order.verify(provenOwner).lockShop(ME, "hash");
         order.verify(customers).findAndLock(CUSTOMER);
-        order.verify(limit).check(ME.shopId(), CUSTOMER);
+        order.verify(limit).require(ME.shopId(), CUSTOMER);
         order.verify(erasures).eraseCustomer(ME.shopId(), CUSTOMER);
         verify(auditLog).record(ME.userId(), AuditAction.ERASED, AuditSubject.CUSTOMER, CUSTOMER);
         verify(emails).add(EmailKind.CUSTOMER_ERASED, "ana@nord.test", ME.shopId(), null);
@@ -96,16 +94,14 @@ class CustomerErasingServiceTest {
     }
 
     @Test
-    void refusesMoreThanAShopCanEraseInADayAndSaysWhenToComeBack() {
+    void erasesNobodyBeyondTheLimit() {
         when(customers.findAndLock(CUSTOMER)).thenReturn(Optional.of(mock(Customer.class)));
-        when(limit.check(ME.shopId(), CUSTOMER)).thenReturn(Optional.of(REFUSED));
+        doThrow(new ApiException(ErrorCode.RATE_LIMITED)).when(limit).require(ME.shopId(), CUSTOMER);
 
         assertThatExceptionOfType(ApiException.class)
                 .isThrownBy(() -> service.erase(ME, "hash", CUSTOMER))
-                .satisfies(refusal -> {
-                    assertThat(refusal.code()).isEqualTo(ErrorCode.RATE_LIMITED);
-                    assertThat(refusal.retryAfter()).contains("10800");
-                });
+                .extracting(ApiException::code)
+                .isEqualTo(ErrorCode.RATE_LIMITED);
 
         verifyNoInteractions(erasures, emails, auditLog);
     }
