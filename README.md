@@ -102,7 +102,7 @@ Without the `local` profile, these have no default and come from the environment
 | `APP_JWT_KEYS_0_SECRET` | At least 256 random bits in Base64: `openssl rand -base64 32` |
 | `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | The mail server. It has to offer STARTTLS, usually on port 587 |
 | `APP_MAIL_FROM` | The sender, such as `CarService <no-reply@example.ro>` |
-| `APP_MAIL_SUPPORT` | Whom people write to who cannot get back into their account by themselves, such as `ajutor@example.ro`. Named in the email about a changed address. Somebody has to read it, and `docs/runbook.md` says what to do then |
+| `APP_MAIL_SUPPORT` | Whom owners write to, such as `ajutor@example.ro`, when they have lost their account, want a closed shop back or did not erase a customer themselves. Named in the emails about a changed address, a closed shop and an erased customer. Somebody has to read it, and `docs/runbook.md` says what to do then |
 | `APP_SITE_URL` | The address of the web app, such as `https://example.ro`, without a slash at the end. Every link in an email starts with it |
 
 Two more decide about files. Without them the API starts, and refuses uploads with 503:
