@@ -29,6 +29,11 @@ trap finish EXIT
 
 # Reads the file to its end, so that half a file is noticed while the database is still there.
 in_database pg_restore --file /dev/null <"$file"
+# The first deploy saves the database before the API has made its tables.
+if ! grep -q ' TABLE public shops ' <<<"$(in_database pg_restore --list <"$file")"; then
+  echo "This backup was made before there were any shops, so there is nothing in it to restore." >&2
+  exit 1
+fi
 
 changed=yes
 # Without the second one, half a database could be saved as the backup of this night.

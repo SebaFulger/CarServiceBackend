@@ -90,6 +90,8 @@ services:
     user: ${DEPLOY_USER:?}
     depends_on:
       db: { condition: service_healthy }
+      # It makes the tables. A backup from before that would have nothing in it.
+      api: { condition: service_healthy }
     networks: [data]
     environment:
       PGHOST: db

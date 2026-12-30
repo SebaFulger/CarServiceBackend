@@ -66,9 +66,8 @@ if discard; then fail "without any shop in the database, all files of the bucket
 
 look || fail "a new server has no backup: $(cat "$ANSWERS/look")"
 # As on a new server, where the database that is replaced has nothing in it.
-server exec -T db pg_dump --username postgres --format custom carservice >"$backups/empty.dump"
-restore "$backups/empty.dump" || { cat "$ANSWERS/restore" >&2; fail "restore.sh does not work on an empty database"; }
-rm "$backups"/*-restore.dump "$backups/empty.dump"
+restore "$(find "$backups" -name '*Z-nightly.dump')" || { cat "$ANSWERS/restore" >&2; fail "restore.sh does not work on an empty database"; }
+rm "$backups"/*-restore.dump
 sql "INSERT INTO shops (id, name, logo_key, currency, time_zone, status, version, created_at, updated_at)
      VALUES ('$shop', 'Before', '$logo', 'RON', 'Europe/Bucharest', 'ACTIVE', 0, now(), now());
      INSERT INTO users (id, shop_id, email, full_name, password_hash, role, active, version, created_at, updated_at)
@@ -112,7 +111,11 @@ attach "$new_photo"
 
 if restore "$backups/half.dump"; then fail "restore.sh accepts half a file"; fi
 [[ $(sql "SELECT name FROM shops WHERE id = '$shop'") == After ]] || fail "restore.sh changed the database before it had read the whole file"
-[[ $(server ps --services --status running | grep -cx api) == 1 ]] || fail "restore.sh stopped the API for half a file"
+server exec -T db pg_dump --username postgres --format custom postgres >"$backups/empty.dump"
+if restore "$backups/empty.dump"; then fail "restore.sh accepts a backup without tables"; fi
+grep -q 'nothing in it to restore' "$ANSWERS/restore" || fail "restore.sh does not say that a backup is empty: $(cat "$ANSWERS/restore")"
+[[ $(sql "SELECT name FROM shops WHERE id = '$shop'") == After ]] || fail "restore.sh changed the database for an empty backup"
+[[ $(server ps --services --status running | grep -cx api) == 1 ]] || fail "restore.sh stopped the API for a backup that it refuses"
 
 restore "$good" || { cat "$ANSWERS/restore" >&2; fail "restore.sh did not work"; }
 [[ $(sql "SELECT name FROM shops WHERE id = '$shop'") == Before ]] || fail "restore.sh did not bring the data back"

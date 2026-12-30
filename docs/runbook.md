@@ -181,7 +181,7 @@ just before it changes anything. The names have the time in UTC:
 | File | When | Kept |
 |---|---|---|
 | `<time>-nightly.dump` | Every night, and as soon as a new server starts | 30 days |
-| `<time>-before-r42-1.dump` | `r42-1` arrives, also when it comes back after another release | The last five |
+| `<time>-before-r42-1.dump` | `r42-1` arrives, also when it comes back after another release. The one from the first deploy of a server is empty, and `restore.sh` refuses it | The last five |
 | `<time>-again-r42-1.dump` | `r42-1` is deployed again right after itself, for example after a failure | The last five |
 | `<time>-restore.dump` | A restore, see below | The last five |
 
