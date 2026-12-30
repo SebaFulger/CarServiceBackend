@@ -11,10 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -33,20 +29,10 @@ class NewWorkMessages {
 
     private static final String APP = "CarService";
     private static final int THREADS = 2;
-    private static final int MOST_WAITING = 1_000;
 
     private final Texts<PushText> texts = new Texts<>("push", PushText.class);
 
-    /** What does not fit any more is dropped: it would come too late anyway. */
-    private final ExecutorService deliveries = new ThreadPoolExecutor(
-            THREADS,
-            THREADS,
-            0,
-            TimeUnit.SECONDS,
-            new ArrayBlockingQueue<>(MOST_WAITING),
-            Thread.ofPlatform().daemon().name("push-", 1).factory(),
-            new ThreadPoolExecutor.DiscardPolicy());
-
+    private final ShopTurns turns = new ShopTurns(THREADS);
     private final PushDevices devices;
     private final OpenSessionRepository sessions;
     private final ShopRepository shops;
@@ -69,7 +55,7 @@ class NewWorkMessages {
     @TransactionalEventListener
     void tell(WorkAssigned event) {
         if (!services.isEmpty()) {
-            deliveries.execute(() -> TenantScope.inShop(event.shopId(), () -> deliver(event)));
+            turns.add(event.shopId(), () -> TenantScope.inShop(event.shopId(), () -> deliver(event)));
         }
     }
 
@@ -106,6 +92,6 @@ class NewWorkMessages {
 
     @PreDestroy
     void stop() {
-        deliveries.shutdown();
+        turns.stop();
     }
 }
