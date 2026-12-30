@@ -13,19 +13,12 @@ import com.carservice.support.Session;
 import com.carservice.support.TestShops;
 import java.util.List;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-/**
- * For one release a trigger makes a line of a total that has none, and would repair a mistake of ours without a word. So
- * it is switched off here. The class goes with the trigger.
- */
+/** Nothing in the database repairs a total that is not the sum of its lines, and nobody would be told. */
 @IntegrationTest
-@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class WorkTotalsIT {
 
     @Autowired
@@ -37,20 +30,8 @@ class WorkTotalsIT {
     @Autowired
     private JdbcClient jdbc;
 
-    @BeforeAll
-    void switchTheTriggerOff() {
-        jdbc.sql("ALTER TABLE service_records DISABLE TRIGGER tr_service_records_legacy_total")
-                .update();
-    }
-
-    @AfterAll
-    void switchTheTriggerOn() {
-        jdbc.sql("ALTER TABLE service_records ENABLE TRIGGER tr_service_records_legacy_total")
-                .update();
-    }
-
     @Test
-    void keepsEveryTotalTheSumOfItsLinesByItself() {
+    void keepsEveryTotalTheSumOfItsLines() {
         Session owner = shops.registerOwner();
         UUID vehicle = shops.addVehicle(owner);
 

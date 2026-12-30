@@ -200,9 +200,9 @@ class ShareLinkIT {
         assertThat(linksInTheDatabase()).isZero();
     }
 
-    /** The release before this one knows no links. */
+    /** An early release knew no links, and left them behind when it deleted a vehicle. */
     @Test
-    void stopsWhenTheReleaseBeforeDeletesTheVehicle() {
+    void stopsWhenTheVehicleIsDeletedWithoutItsLinks() {
         assertStops(() -> jdbc.sql("UPDATE vehicles SET deleted_at = now() WHERE id = ?")
                 .param(car)
                 .update());

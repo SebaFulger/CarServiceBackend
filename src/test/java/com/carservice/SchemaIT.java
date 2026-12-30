@@ -1,17 +1,23 @@
 package com.carservice;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carservice.support.SharedPostgres;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import javax.sql.DataSource;
 import org.assertj.core.api.SoftAssertions;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
+import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
 class SchemaIT {
 
@@ -41,18 +47,29 @@ class SchemaIT {
 
     /** A rollback that forgets a function or an index stops the next migration. So does one that takes the history. */
     @Test
-    void leavesNothingBehindAfterARollbackAndBuildsTheSameSchemaAgain() {
+    void leavesTheSchemaFromBeforeEachMigrationWithItsRollbackAndBuildsTheSameAgain() {
         DataSource database = SharedPostgres.createDatabase("rollback");
-        Flyway flyway = migrate(database, MIGRATIONS);
+        List<MigrationInfo> migrations =
+                List.of(configure(database, MIGRATIONS).load().info().all());
+        Map<MigrationInfo, List<String>> before = new HashMap<>();
+        for (MigrationInfo migration : migrations) {
+            before.put(migration, catalogue(database));
+            configure(database, MIGRATIONS)
+                    .target(migration.getVersion())
+                    .load()
+                    .migrate();
+        }
         List<String> migrated = catalogue(database);
 
-        for (MigrationInfo migration : List.of(flyway.info().applied()).reversed()) {
+        for (MigrationInfo migration : migrations.reversed()) {
             run("db/rollback/" + migration.getScript(), database);
+            assertThat(catalogue(database))
+                    .as("after the rollback of %s", migration.getScript())
+                    .isEqualTo(before.get(migration));
         }
-        assertThat(catalogue(database)).isEqualTo(catalogue(SharedPostgres.createDatabase("empty")));
         assertThat(count(database, "flyway_schema_history")).isZero();
 
-        flyway.migrate();
+        migrate(database, MIGRATIONS);
         assertThat(migrated).hasSizeGreaterThan(80);
         assertThat(catalogue(database)).isEqualTo(migrated);
     }
@@ -114,7 +131,6 @@ class SchemaIT {
         assertThat(count(database, "customers")).isPositive().isEqualTo(customers);
         assertThat(count(database, "vehicles")).isPositive().isEqualTo(vehicles);
         assertThat(count(database, "service_records")).isPositive().isEqualTo(records);
-        // A trigger would make one line of each total, if the lines did not add up to it.
         assertThat(count(database, "work_lines")).isGreaterThan(2 * records).isEqualTo(lines);
         assertThat(count(database, "job_templates")).isPositive().isEqualTo(templates);
     }
@@ -170,14 +186,22 @@ class SchemaIT {
     }
 
     private static Flyway migrate(DataSource database, String... locations) {
-        Flyway flyway =
-                Flyway.configure().dataSource(database).locations(locations).load();
+        Flyway flyway = configure(database, locations).load();
         flyway.migrate();
         return flyway;
     }
 
+    private static FluentConfiguration configure(DataSource database, String... locations) {
+        return Flyway.configure().dataSource(database).locations(locations);
+    }
+
+    /** As a whole. Split at each semicolon, a function would fall apart. */
     private static void run(String script, DataSource database) {
-        new ResourceDatabasePopulator(new ClassPathResource(script)).execute(database);
+        try {
+            new JdbcTemplate(database).execute(new ClassPathResource(script).getContentAsString(UTF_8));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     /**
@@ -197,12 +221,12 @@ class SchemaIT {
                                  || pg_get_constraintdef(oid)
                           FROM pg_constraint WHERE connamespace = 'public'::regnamespace
                           UNION ALL SELECT 'index ' || indexdef FROM pg_indexes WHERE schemaname = 'public'
-                          UNION ALL SELECT 'function ' || oid::regprocedure
+                          UNION ALL SELECT 'function ' || pg_get_functiondef(oid)
                           FROM pg_proc f WHERE pronamespace = 'public'::regnamespace
                             AND NOT EXISTS (SELECT FROM pg_depend WHERE objid = f.oid AND deptype = 'e')
                           UNION ALL SELECT 'collation ' || collname
                           FROM pg_collation WHERE collnamespace = 'public'::regnamespace
-                          UNION ALL SELECT 'trigger ' || tgname FROM pg_trigger WHERE NOT tgisinternal
+                          UNION ALL SELECT 'trigger ' || pg_get_triggerdef(oid) FROM pg_trigger WHERE NOT tgisinternal
                         ) found WHERE line NOT LIKE '%flyway_schema_history%' ORDER BY line""").query(String.class).list();
     }
 

@@ -26,7 +26,7 @@ interface AttachmentRepository extends Repository<Attachment, UUID> {
     @Query(ITEM + "where a.id = :id")
     AttachmentItem getItem(UUID id);
 
-    /** Newest first. The vehicle has to be there: the release before this one deletes it and leaves its files. */
+    /** Newest first. The vehicle has to be there: an early release deleted it and left its files. */
     @Query(
             value = ITEM + "join Vehicle v on v.id = a.vehicleId " + MATCHING + "order by a.createdAt desc, a.id desc",
             countQuery = "select count(a) from Attachment a join Vehicle v on v.id = a.vehicleId " + MATCHING)

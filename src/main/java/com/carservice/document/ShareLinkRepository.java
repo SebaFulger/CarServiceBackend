@@ -17,7 +17,7 @@ interface ShareLinkRepository extends Repository<ShareLink, UUID> {
 
     /**
      * Everything that can stop a link is asked in this one query, so that no answer takes longer than another and tells
-     * why. The vehicle and the job have to be there: the release before this one deletes them and leaves their links.
+     * why. The vehicle and the job have to be there: an early release deleted them and left their links.
      */
     @Query("select l " + WORKING + " and l.tokenHash = :tokenHash and s.status = ACTIVE")
     Optional<ShareLink> findWorking(String tokenHash, Instant now);
