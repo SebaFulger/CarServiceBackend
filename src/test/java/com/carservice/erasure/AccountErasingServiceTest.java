@@ -107,6 +107,18 @@ class AccountErasingServiceTest {
         assertThat(log).contains("Shop " + SHOP + " has no owner any more").doesNotContain(EMAIL);
     }
 
+    /** Of two instances one waits at the shop until the other has finished. */
+    @Test
+    void doesNotEraseAgainWhatSomebodyElseHasErasedByNow() {
+        signIn(Role.MECHANIC, Language.RO);
+        when(users.findIncludingFormer(ME))
+                .thenReturn(Optional.of(new User(ME + "@deleted.invalid", "Cont șters", "-", Role.MECHANIC)));
+
+        assertThat(service.eraseAgain(SHOP, ME)).isFalse();
+
+        verifyNoInteractions(erasures, emails, auditLog);
+    }
+
     private SignedInUser signIn(Role role, Language language) {
         var user = new User(EMAIL, "Ana Pop", HASH, role);
         when(shops.findAndLock(SHOP)).thenReturn(Optional.of(new Shop(SHOP, "Atelier Nord", language)));

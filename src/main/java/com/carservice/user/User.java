@@ -83,6 +83,11 @@ public class User extends BusinessEntity {
         return active;
     }
 
+    /** By the address that erase_user() leaves. */
+    public boolean isErased() {
+        return email.endsWith("@deleted.invalid");
+    }
+
     boolean isActiveOwner() {
         return active && role == Role.OWNER;
     }

@@ -11,6 +11,7 @@ import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
+import com.carservice.user.User;
 import com.carservice.user.UserRepository;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -74,20 +75,23 @@ public class AccountErasingService {
     /**
      * After a restore, which may have brought back a time when this was the only owner. They are gone all the same, and
      * somebody has to look after the shop. The caller has opened its scope.
+     *
+     * @return false if somebody else was faster
      */
     @Transactional
     boolean eraseAgain(UUID shopId, UUID id) {
-        return shops.findAndLock(shopId)
-                .map(shop -> {
-                    users.findIncludingFormer(id).ifPresent(user -> emails.forgetPerson(id, user.getEmail()));
-                    erase(shop, id);
-                    auditLog.recordBySystem(AuditAction.ERASED, AuditSubject.USER, id);
-                    if (shop.isActive() && users.countActiveOwners() == 0) {
-                        log.warn("Shop {} has no owner any more after a restore", shopId);
-                    }
-                    return true;
-                })
-                .orElse(false);
+        Shop shop = shops.findAndLock(shopId).orElse(null);
+        User returned = users.findIncludingFormer(id).orElse(null);
+        if (shop == null || returned == null || returned.isErased()) {
+            return false;
+        }
+        emails.forgetPerson(id, returned.getEmail());
+        erase(shop, id);
+        auditLog.recordBySystem(AuditAction.ERASED, AuditSubject.USER, id);
+        if (shop.isActive() && users.countActiveOwners() == 0) {
+            log.warn("Shop {} has no owner any more after a restore", shopId);
+        }
+        return true;
     }
 
     private void erase(Shop shop, UUID id) {
