@@ -25,13 +25,18 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** Someone deletes their own account: the person goes, the work stays (ADR 0021). */
 @IntegrationTest
+@ExtendWith(OutputCaptureExtension.class)
 class AccountDeletionIT {
 
     private static final String NAME = "Zenobia Vrânceanu";
@@ -166,6 +171,100 @@ class AccountDeletionIT {
                         .get("fullName")
                         .stringValue())
                 .isEqualTo("Deleted account");
+    }
+
+    /** The log knows that there was a change, and must not know of what. An email that still waits names them too. */
+    @Test
+    void erasesEveryNameTheyHaveHadAndTheEmailsThatStillWait(CapturedOutput log) {
+        Session leaver = shops.addColleague(owner, "OWNER", NAME);
+        api.put("/users/me")
+                .as(leaver)
+                .json(with(Bodies.ownChange(0), "fullName", "Yolanda Vrânceanu"))
+                .send()
+                .expect(200);
+        api.put("/users/" + leaver.userId())
+                .as(owner)
+                .json(with(with(colleagueChange(1), "fullName", "Wanda Vrânceanu"), "role", "OWNER"))
+                .send()
+                .expect(200);
+        String newEmail = Bodies.newEmail();
+        api.post("/auth/password-reset")
+                .json(Bodies.registration(leaver.email()))
+                .send()
+                .expect(202);
+        api.post("/users/me/email-change")
+                .as(leaver)
+                .json(Bodies.emailChange(newEmail, leaver.password()))
+                .send()
+                .expect(202);
+
+        delete(leaver).expect(204);
+
+        assertThat(SharedPostgres.dump()).doesNotContain("Vrânceanu", leaver.email(), newEmail);
+        assertThat(log).doesNotContain("Vrânceanu", leaver.email(), newEmail);
+    }
+
+    /** Whichever comes first, nothing may write the person back. */
+    @ParameterizedTest
+    @CsvSource({"rename, true", "rename, false", "new address, true", "sign-in, true", "sign-in, false"})
+    void staysErasedWhateverHappensAtTheSameMoment(String other, boolean leavesFirst) {
+        Session leaver = shops.addColleague(owner, "MECHANIC", NAME);
+        String newEmail = Bodies.newEmail();
+        Supplier<ApiResponse> request = switch (other) {
+            case "rename" ->
+                () -> api.put("/users/" + leaver.userId())
+                        .as(owner)
+                        .json(with(colleagueChange(0), "fullName", "Wanda Vrânceanu"))
+                        .send();
+            case "new address" -> {
+                String link = shops.askForNewEmail(leaver, newEmail);
+                yield () -> api.post("/auth/email-change/confirm")
+                        .json(Bodies.emailConfirmation(link, leaver.password()))
+                        .send();
+            }
+            default ->
+                () -> api.post("/auth/mobile/login")
+                        .json(signIn(leaver.email(), leaver.password()))
+                        .send();
+        };
+        Supplier<ApiResponse> leave = () -> delete(leaver).expect(204);
+
+        List<ApiResponse> answers =
+                queue.at("users", leaver.userId(), leavesFirst ? List.of(leave, request) : List.of(request, leave));
+
+        assertThat(answers).extracting(ApiResponse::status).allMatch(status -> status < 500);
+        assertThat(SharedPostgres.dump()).doesNotContain("Vrânceanu", leaver.email(), newEmail);
+        assertThat(jdbc.sql("SELECT count(*) FROM user_sessions WHERE user_id = ?")
+                        .param(leaver.userId())
+                        .query(Long.class)
+                        .single())
+                .isZero();
+    }
+
+    /** Its row in the list of erasures is all that is left of the shop. */
+    @Test
+    void erasesOthersAgainAfterTheShopOfAnErasedAccountHasGone() {
+        delete(shops.addColleague(owner, "MECHANIC")).expect(204);
+        Session neighbour = shops.registerOwner();
+        Session back = shops.addColleague(neighbour, "MECHANIC");
+        delete(back).expect(204);
+        api.post("/shop/closure")
+                .as(owner)
+                .json(closure(owner.password()))
+                .send()
+                .expect(200);
+        jdbc.sql("UPDATE shops SET closed_at = closed_at - interval '31 days' WHERE id = ?")
+                .param(owner.shopId())
+                .update();
+        job.eraseDue();
+        assertThat(rows.of(owner.shopId())).allMatch(row -> row.startsWith("erasures "));
+        jdbc.sql("UPDATE users SET email = ?, active = true, deleted_at = NULL WHERE id = ?")
+                .params(back.email(), back.userId())
+                .update();
+
+        job.eraseDue();
+
+        assertThat(SharedPostgres.dump()).doesNotContain(back.email());
     }
 
     @Test
