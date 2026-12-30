@@ -143,6 +143,32 @@ class SessionCleanupIT {
                 .isEqualTo(1);
     }
 
+    /** A link works for 7 days, and the owner sees for 30 more that nobody has answered. */
+    @Test
+    void forgetsWhoHasNotAnsweredAnInvitationThirtyDaysAfterItExpiredInEveryShop() {
+        Session one = shops.registerOwner();
+        Session other = shops.registerOwner();
+        shops.invite(one, Bodies.newEmail(), "MECHANIC");
+        shops.invite(other, Bodies.newEmail(), "MECHANIC");
+
+        clock.advance(Duration.ofDays(37).minusMinutes(1));
+        String stillOpen = Bodies.newEmail();
+        one = shops.signIn(one.email(), one.password());
+        shops.invite(one, stillOpen, "MECHANIC");
+        cleanup.deleteEnded();
+        assertThat(api.get("/invitations").as(one).send().expect(200).items("email"))
+                .hasSize(2);
+        assertThat(invitationsOf(other.shopId())).isEqualTo(1);
+
+        clock.advance(Duration.ofMinutes(2));
+        cleanup.deleteEnded();
+        assertThat(api.get("/invitations").as(one).send().expect(200).items("email"))
+                .hasSize(1)
+                .first()
+                .hasToString(stillOpen);
+        assertThat(invitationsOf(other.shopId())).isZero();
+    }
+
     /** For as long as a phone may still repeat them. */
     @Test
     void forgetsTheKeysOfRequestsAfterThirtyDaysInEveryShop() {
@@ -173,6 +199,10 @@ class SessionCleanupIT {
 
     private long keysOf(UUID shop) {
         return count("SELECT count(*) FROM request_keys WHERE shop_id = ?", shop);
+    }
+
+    private long invitationsOf(UUID shop) {
+        return count("SELECT count(*) FROM invitations WHERE shop_id = ?", shop);
     }
 
     private long linksOf(UUID shop) {

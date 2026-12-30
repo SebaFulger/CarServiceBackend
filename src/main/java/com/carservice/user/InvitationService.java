@@ -25,10 +25,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Asks people to join the team. The caller has already opened the shop's tenant scope. */
 @Service
-class InvitationService {
+public class InvitationService {
 
     /** The email says so too. */
     private static final Duration LIFETIME = Duration.ofDays(7);
+
+    /** So that an owner sees who has not answered, and the address of someone who never joined does not stay for ever. */
+    private static final Duration KEPT_AFTER_EXPIRY = Duration.ofDays(30);
 
     private final InvitationRepository invitations;
     private final UserRepository users;
@@ -100,6 +103,12 @@ class InvitationService {
             invitations.delete(invitation);
             logChange(me, AuditAction.DELETED, invitation.getId(), invitation.details(), null);
         }
+    }
+
+    /** In every shop, if the caller has opened the system scope. */
+    @Transactional
+    public int deleteExpired() {
+        return invitations.deleteExpiredBefore(clock.instant().minus(KEPT_AFTER_EXPIRY));
     }
 
     /** @return the token for the email, or empty if the invitation has been withdrawn or replaced in the meantime */

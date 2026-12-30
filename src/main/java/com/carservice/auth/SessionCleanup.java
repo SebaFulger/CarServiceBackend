@@ -4,6 +4,7 @@ import com.carservice.common.security.LoginThrottle;
 import com.carservice.document.ShareLinkService;
 import com.carservice.requestkey.RequestKeys;
 import com.carservice.tenancy.TenantScope;
+import com.carservice.user.InvitationService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -18,6 +19,7 @@ class SessionCleanup {
     private final SessionService sessions;
     private final LoginThrottle throttle;
     private final Registrations registrations;
+    private final InvitationService invitations;
     private final ShareLinkService shareLinks;
     private final RequestKeys requestKeys;
 
@@ -25,11 +27,13 @@ class SessionCleanup {
             SessionService sessions,
             LoginThrottle throttle,
             Registrations registrations,
+            InvitationService invitations,
             ShareLinkService shareLinks,
             RequestKeys requestKeys) {
         this.sessions = sessions;
         this.throttle = throttle;
         this.registrations = registrations;
+        this.invitations = invitations;
         this.shareLinks = shareLinks;
         this.requestKeys = requestKeys;
     }
@@ -39,14 +43,16 @@ class SessionCleanup {
         int endedSessions = TenantScope.inSystem(sessions::deleteEnded);
         int endedLocks = throttle.deleteExpired();
         int unconfirmed = registrations.deleteExpired();
+        int unanswered = TenantScope.inSystem(invitations::deleteExpired);
         int expiredShares = TenantScope.inSystem(shareLinks::deleteExpired);
         int oldKeys = TenantScope.inSystem(requestKeys::deleteOld);
         log.info(
-                "Deleted {} ended sessions, {} expired sign-in counters, {} unconfirmed registrations, {} expired share"
-                        + " links and {} old keys of requests",
+                "Deleted {} ended sessions, {} expired sign-in counters, {} unconfirmed registrations, {} old"
+                        + " invitations, {} expired share links and {} old keys of requests",
                 endedSessions,
                 endedLocks,
                 unconfirmed,
+                unanswered,
                 expiredShares,
                 oldKeys);
     }

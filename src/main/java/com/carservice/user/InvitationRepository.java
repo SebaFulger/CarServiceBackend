@@ -1,6 +1,7 @@
 package com.carservice.user;
 
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -38,4 +39,8 @@ interface InvitationRepository extends Repository<Invitation, UUID> {
     @Modifying
     @Query("delete from Invitation i where i.email = :email")
     void deleteByEmail(String email);
+
+    @Modifying
+    @Query("delete from Invitation i where i.expiresAt <= :time")
+    int deleteExpiredBefore(Instant time);
 }

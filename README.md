@@ -137,7 +137,7 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.session.max-age` | `90d` | Ends every session |
 | `app.session.refresh-retry-window` | `30s` | How long a browser can repeat a refresh after a lost response. A phone can until the new token is used |
 | `app.session.secure-cookies` | `true` | Cookies only over HTTPS. Off in `local` |
-| `app.session.cleanup-cron` | `0 30 3 * * *` | When ended sessions are deleted, and keys of requests that are older than 30 days |
+| `app.session.cleanup-cron` | `0 30 3 * * *` | When ended sessions are deleted, invitations that expired 30 days ago without an answer, and keys of requests that are older than 30 days |
 | `app.login-throttle.max-attempts` | `5` | Wrong passwords before an email is locked |
 | `app.login-throttle.lock-duration` | `15m` | How long the lock lasts |
 | `app.breached-passwords.enabled` | `true` | Refuses passwords from known leaks. Sends five characters of a hash to `app.breached-passwords.url` |
