@@ -418,13 +418,16 @@ docker exec -i carservice-db-1 pg_restore --data-only --table users --file - \
 
 If neither knows the address, do not go on.
 
-**2. Stop everything in the shop,** so that nobody changes more. All sessions stop working at once:
+**2. Stop everything in the shop,** so that nobody changes more. Look up its name:
 
 ```sql
-SELECT s.id AS shop_id, s.name, u.email AS address_now, u.role FROM users u JOIN shops s ON s.id = u.shop_id
+SELECT s.id AS shop_id, s.name, s.created_at, u.email AS address_now, u.role FROM users u JOIN shops s ON s.id = u.shop_id
  WHERE u.id = '<user_id>';
-UPDATE shops SET status = 'SUSPENDED', version = version + 1, updated_at = now() WHERE id = '<shop_id>';
 ```
+
+Then sign in at `https://<domain>/admin`, see [Accounts for the platform](#accounts-for-the-platform), search for it and
+choose "Suspendă accesul". If two shops have the same name, compare when they were created. All sessions end at once. The
+owners will read the reason in their log, and perhaps the thief too: write only that the account is being checked.
 
 **3. Give the account back.** Type the whole block. Without `COMMIT` nothing has happened, and `ROLLBACK` undoes it. If
 the old address belongs to another account by now, the first line fails: roll back and stop.
@@ -436,7 +439,10 @@ UPDATE user_sessions SET revoked_at = now() WHERE user_id = '<user_id>' AND revo
 DELETE FROM account_links WHERE user_id = '<user_id>';
 DELETE FROM invitations WHERE invited_by = '<user_id>';
 COMMIT;
+SELECT password_hash FROM users WHERE id = '<user_id>';
 ```
+
+Keep what the last line shows until step 4. It is the hash of the password that the thief knows.
 
 Then look at the team. An owner who came after the change can be the thief's second account. Ask about each of them, and
 deactivate those that nobody knows:
@@ -449,15 +455,93 @@ UPDATE user_sessions SET revoked_at = now() WHERE user_id = '<id>' AND revoked_a
 DELETE FROM invitations WHERE invited_by = '<id>';
 ```
 
-**4. Open the shop again,** and tell the owner to choose a new password with "Ai uitat parola?" on the sign-in page. Nobody
-knows it until then, and the old one may be known to the thief, so they should do it at once:
+**4. A new password, while the shop is still suspended.** The thief knows the old one, and it works again as soon as the shop
+is open. Tell the owner to choose another with "Ai uitat parola?" on the sign-in page: the link arrives at the old address
+now, and works in a suspended shop. Signing in does not work yet. Wait until the owner says that it is done, and look for
+yourself. This has to be `t`:
 
 ```sql
-UPDATE shops SET status = 'ACTIVE', version = version + 1, updated_at = now() WHERE id = '<shop_id>';
+SELECT password_hash <> '<hash>' AS changed FROM users WHERE id = '<user_id>';
 ```
 
-Write down who asked, when, what proved it and what you changed. It is in no log: the one of the shop only has what people do
-in the app.
+**5. Only now open the shop again,** in `/admin` with "Redeschide accesul".
+
+Write down who asked, when, what proved it and what you changed. The log of the shop has the
+suspension, but nothing of what you did in the database.
+
+## A shop wants to be opened again
+
+When an owner closes a shop, all owners get an email with the day on which everything is deleted, 30 days later. It says that
+they can write to `APP_MAIL_SUPPORT` before that day. **After it nothing can be brought back.**
+
+1. The email has to come from the address of an owner, and its headers have to say `pass` for `dkim` or `spf`. This shows the
+   owners of the shop, and who closed it:
+
+   ```bash
+   docker exec -it carservice-db-1 psql -U postgres carservice
+   ```
+
+   ```sql
+   SELECT s.id AS shop_id, s.name, s.closed_at, u.id AS user_id, u.email, u.active, u.deleted_at,
+          EXISTS (SELECT FROM audit_log a WHERE a.shop_id = s.id AND a.user_id = u.id AND a.action = 'CLOSED') AS closed_it
+     FROM shops s JOIN users u ON u.shop_id = s.id
+    WHERE s.closed_at IS NOT NULL AND u.role = 'OWNER'
+      AND s.id IN (SELECT shop_id FROM users WHERE email = lower('<address of the sender>'));
+   ```
+
+   If the sender is not in this list, or has a `deleted_at`, do not go on.
+2. **Did none of them close it?** Then a stranger knows a password. Leave the shop closed, and have every owner choose a new
+   one with "Ai uitat parola?", which works in a closed shop. Look at the team as in step 3 of
+   [An owner has lost the account](#an-owner-has-lost-the-account). If the address of an owner was changed, follow that
+   section from its beginning.
+3. In `/admin` search for the shop and choose "Redeschide contul închis". The reason is for the owners. Everyone has to
+   sign in again, and links that customers have work again.
+
+## A shop has to erase more than five customers a day
+
+An owner can erase five customers in 24 hours, so that a stolen password cannot empty a shop. The page of the web app names
+this address for more. **First ask them to go on tomorrow:** five a day are 150 in the month that the GDPR gives them.
+
+If that is not enough, check that the email comes from an owner, as in step 1 of
+[A shop wants to be opened again](#a-shop-wants-to-be-opened-again), but without the condition on `closed_at`. Then add a
+line to `/opt/carservice/api.env` and deploy the release that is running once more:
+
+```text
+APP_ERASURE_CUSTOMERSPERDAY=50
+```
+
+It holds for all shops. So take the line out on the next day and deploy again.
+
+## Customers were erased by a thief
+
+Whenever a customer is erased, all owners get an email that names `APP_MAIL_SUPPORT`. If none of them did it, somebody knows a
+password: first suspend the shop and follow [An owner has lost the account](#an-owner-has-lost-the-account) from step 1, or
+from step 4 if no address was changed.
+
+Erasing is meant to be final. **The only way back is a backup, and it takes all shops back to that time:** what any of them
+has entered since then is lost. Ask the owner of the platform first. Photos and documents of these customers do not come
+back at all, because they were deleted at once. A customer who was erased by mistake can only come back in the same way.
+
+1. Restore the newest backup from before the theft, see [Back up and restore](#back-up-and-restore).
+2. The restore carries over who was erased, and **at 00:30 UTC the API erases them again.** Take the entries of the thief out
+   before that, and nobody else's: the others wanted to be erased. Times are in UTC:
+
+   ```bash
+   docker exec -it carservice-db-1 psql -U postgres carservice
+   ```
+
+   ```sql
+   SELECT e.subject, e.erased_at, c.name FROM erasures e LEFT JOIN customers c ON c.id = e.subject
+    WHERE e.kind = 'CUSTOMER' AND e.shop_id = '<shop_id>' ORDER BY e.erased_at;
+   DELETE FROM erasures WHERE kind = 'CUSTOMER' AND shop_id = '<shop_id>'
+      AND erased_at BETWEEN '<first time> UTC' AND '<last time> UTC';
+   ```
+
+   A row without a name is not in this backup, so it was erased or added at another time.
+3. The restore has also brought back the password that the thief knows. The shop is still suspended: go through step 4 and 5 of
+   [An owner has lost the account](#an-owner-has-lost-the-account) now, also if you did that before.
+4. For 30 days the entries are still in the file `<time>-restore.dump` of this restore, and every later restore reads them
+   again. Then repeat step 2.
 
 ## Accounts for the platform
 
