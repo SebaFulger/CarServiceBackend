@@ -33,11 +33,6 @@ class ExportService {
     /** With all their lines and the longest texts, these are some four megabytes. */
     private static final int JOBS_AT_ONCE = 100;
 
-    /** Asked for only once it is certain that there will be a file. */
-    interface Destination {
-        OutputStream open() throws IOException;
-    }
-
     private final ExportReader reader;
     private final CustomerExportReader customers;
     private final DocumentTexts texts;

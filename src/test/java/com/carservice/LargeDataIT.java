@@ -1,11 +1,15 @@
 package com.carservice;
 
+import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.ownerChange;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.carservice.support.ApiResponse;
+import com.carservice.support.Race;
 import com.carservice.support.RunningJar;
 import com.carservice.support.Session;
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
@@ -32,7 +36,9 @@ class LargeDataIT {
 
     @BeforeAll
     void startWithLittleMemory() throws IOException {
-        jar = new RunningJar("large_data", Map.of("JDK_JAVA_OPTIONS", "-Xmx160m -XX:+ExitOnOutOfMemoryError"));
+        jar = new RunningJar(
+                "large_data",
+                Map.of("JDK_JAVA_OPTIONS", "-Xmx160m -XX:+ExitOnOutOfMemoryError", "APP_DOCUMENTS_PDFSPERSHOP", "1"));
         owner = jar.shops().registerOwner();
     }
 
@@ -62,9 +68,10 @@ class LargeDataIT {
                 .send()
                 .expect(200);
 
-        assertThat(count("share_links")).isZero();
+        assertThat(count("share_links WHERE vehicle_id = '" + car + "'")).isZero();
         assertThat(count("audit_log WHERE action = 'CUSTOMER_CHANGED'")).isOne();
-        assertThat(count("audit_log WHERE subject_type = 'SHARE_LINK'")).isZero();
+        assertThat(count("audit_log WHERE action = 'DELETED' AND subject_type = 'SHARE_LINK'"))
+                .isZero();
     }
 
     @Test
@@ -83,19 +90,10 @@ class LargeDataIT {
                 .isEqualTo(MANY);
     }
 
-    /** With 50 lines each, as many as a job can have. All of it is several times the memory. */
+    /** All of it is several times the memory. */
     @Test
     void exportsACustomerWithManyLongJobs() {
-        insert("""
-                INSERT INTO service_records (id, shop_id, vehicle_id, mechanic_id, service_date, mileage_km, description,
-                                             status, total, version, created_at, updated_at)
-                SELECT gen_random_uuid(), :shop, :car, :user, DATE '2026-01-15', 1, repeat('ș', 4000), 'DONE', 0, 0,
-                       now(), now()
-                  FROM generate_series(1, 3000) AS n""");
-        insert("""
-                INSERT INTO work_lines (id, shop_id, service_record_id, position, kind, description, quantity, unit_price)
-                SELECT gen_random_uuid(), :shop, r.id, n, 'PART', repeat('ț', 200), 1, 0
-                  FROM service_records r, generate_series(1, 50) AS n WHERE r.vehicle_id = :car""");
+        addLongJobs(3000);
 
         JsonNode export = jar.api()
                 .get("/customers/" + customer + "/export")
@@ -108,6 +106,34 @@ class LargeDataIT {
                 .hasSize(3000)
                 .allMatch(job -> job.get("lines").size() == 50);
         assertThat(export.get("attachments")).isEmpty();
+    }
+
+    /** A page behind a share link needs no account. One of these takes some 40 MB, and here is room for two. */
+    @Test
+    void showsALongHistoryToManyStrangersAtOnce() {
+        addLongJobs(500);
+        String token = jar.shops().share(owner, car);
+
+        List<ApiResponse> pages = Race.of(
+                20, () -> jar.api().post("/share/report").json(link(token)).send());
+
+        assertThat(pages).extracting(ApiResponse::status).contains(200).isSubsetOf(200, 429);
+        assertThat(pages.stream().filter(page -> page.status() == 200))
+                .allMatch(page -> page.json().get("jobs").size() == 500);
+    }
+
+    /** With 50 lines each, as many as a job can have. */
+    private void addLongJobs(int howMany) {
+        insert("""
+                INSERT INTO service_records (id, shop_id, vehicle_id, mechanic_id, service_date, mileage_km, description,
+                                             status, total, version, created_at, updated_at)
+                SELECT gen_random_uuid(), :shop, :car, :user, DATE '2026-01-15', 1, repeat('ș', 4000), 'DONE', 0, 0,
+                       now(), now()
+                  FROM generate_series(1, %d) AS n""".formatted(howMany));
+        insert("""
+                INSERT INTO work_lines (id, shop_id, service_record_id, position, kind, description, quantity, unit_price)
+                SELECT gen_random_uuid(), :shop, r.id, n, 'PART', repeat('ț', 200), 1, 0
+                  FROM service_records r, generate_series(1, 50) AS n WHERE r.vehicle_id = :car""");
     }
 
     /** @param statement for the car of the shop, with :shop, :car, :user and :many */

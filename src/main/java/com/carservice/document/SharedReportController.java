@@ -1,9 +1,12 @@
 package com.carservice.document;
 
 import com.carservice.common.Language;
+import com.carservice.common.openapi.AnswersWith;
 import com.carservice.common.openapi.Refuses;
 import jakarta.annotation.security.PermitAll;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import java.io.IOException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,9 +28,14 @@ class SharedReportController {
 
     @PermitAll
     @PostMapping("/report")
+    @AnswersWith(SharedReport.class)
     @Refuses(404)
-    SharedReport openShareLink(@Valid @RequestBody OpenShareLinkRequest request) {
-        return reports.open(request.token());
+    void openShareLink(@Valid @RequestBody OpenShareLinkRequest request, HttpServletResponse response)
+            throws IOException {
+        reports.open(request.token(), () -> {
+            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+            return response.getOutputStream();
+        });
     }
 
     @PermitAll

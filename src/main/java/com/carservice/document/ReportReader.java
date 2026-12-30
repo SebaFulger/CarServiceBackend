@@ -70,13 +70,17 @@ class ReportReader {
      * another and tells why.
      */
     ReportForStrangers shared(ShopToken token) {
-        ShareLinkDetails link = links.findWorking(token.hash(), clock.instant())
-                .map(ShareLink::details)
-                .orElseThrow(() -> new ApiException(ErrorCode.LINK_NOT_VALID));
+        ShareLinkDetails link = workingLink(token);
         Report report = link.serviceRecordId() == null
                 ? history(token.shopId(), link.vehicleId())
                 : finishedJob(token.shopId(), link.serviceRecordId());
         return new ReportForStrangers(report, link.expiresAt());
+    }
+
+    ShareLinkDetails workingLink(ShopToken token) {
+        return links.findWorking(token.hash(), clock.instant())
+                .map(ShareLink::details)
+                .orElseThrow(() -> new ApiException(ErrorCode.LINK_NOT_VALID));
     }
 
     /** Empty until the job is finished. The link may be older than that. */

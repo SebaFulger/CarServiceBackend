@@ -38,7 +38,7 @@ final class UntilDeadline extends FilterOutputStream {
 
     private void requireTime() throws EOFException {
         if (clock.instant().isAfter(deadline)) {
-            throw new EOFException("The client takes too long to read an export");
+            throw new EOFException("The client takes too long to read an answer");
         }
     }
 }
