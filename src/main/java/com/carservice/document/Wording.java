@@ -1,6 +1,7 @@
 package com.carservice.document;
 
 import com.carservice.common.Language;
+import com.carservice.common.text.Texts;
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
@@ -8,13 +9,13 @@ import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
-import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /** The words of one document, and how it writes days and numbers. */
 final class Wording {
 
-    private final Map<String, String> texts;
+    private final Language language;
+    private final Texts<DocumentText> texts;
     private final Locale locale;
     private final DateTimeFormatter days;
     private final char decimalSeparator;
@@ -22,7 +23,8 @@ final class Wording {
     private final NumberFormat quantities;
     private final NumberFormat wholeNumbers;
 
-    Wording(Language language, Map<String, String> texts) {
+    Wording(Language language, Texts<DocumentText> texts) {
+        this.language = language;
         this.texts = texts;
         this.locale = language.locale();
         this.days = DateTimeFormatter.ofPattern(language == Language.RO ? "dd.MM.yyyy" : "d MMM yyyy", locale);
@@ -38,7 +40,7 @@ final class Wording {
     }
 
     String of(DocumentText text) {
-        return texts.get(text.key());
+        return texts.in(language, text);
     }
 
     /** Of a value from a fixed list, such as FUEL_DIESEL for DIESEL. */

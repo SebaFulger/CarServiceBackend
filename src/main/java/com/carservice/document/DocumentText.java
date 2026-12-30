@@ -1,10 +1,5 @@
 package com.carservice.document;
 
-import java.util.Arrays;
-import java.util.Locale;
-import java.util.stream.Collectors;
-import org.springframework.util.StringUtils;
-
 /** What documents say in every language, under the same names in {@code resources/texts}. */
 enum DocumentText {
     HISTORY,
@@ -70,14 +65,5 @@ enum DocumentText {
     STATUS_DRAFT,
     STATUS_IN_PROGRESS,
     STATUS_DONE,
-    STATUS_INVOICED;
-
-    private final String key = StringUtils.uncapitalize(Arrays.stream(name().split("_"))
-            .map(word -> StringUtils.capitalize(word.toLowerCase(Locale.ROOT)))
-            .collect(Collectors.joining()));
-
-    /** As the files spell it, such as {@code pageOf}. */
-    String key() {
-        return key;
-    }
+    STATUS_INVOICED
 }
