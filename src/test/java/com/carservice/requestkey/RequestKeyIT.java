@@ -13,13 +13,18 @@ import com.carservice.support.ApiResponse;
 import com.carservice.support.FakeClamd;
 import com.carservice.support.IntegrationTest;
 import com.carservice.support.Race;
+import com.carservice.support.RowQueue;
 import com.carservice.support.Session;
+import com.carservice.support.SharedStorage;
 import com.carservice.support.ShopRows;
 import com.carservice.support.TestFiles;
 import com.carservice.support.TestShops;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -50,6 +55,9 @@ class RequestKeyIT {
 
     @Autowired
     private ShopRows rows;
+
+    @Autowired
+    private RowQueue queue;
 
     @Autowired
     private FakeClamd clamd;
@@ -224,6 +232,107 @@ class RequestKeyIT {
                         .expect(201)
                         .id())
                 .isNotEqualTo(first);
+    }
+
+    @Test
+    void keepsAKeyFreeWhileAChangeIsRefused() {
+        change(work, key, with(workChange(owner.userId(), 0), "description", ""))
+                .expect(400);
+        change(work, key, workChange(owner.userId(), 7)).expectError(409, "STALE_VERSION");
+        change(UUID.randomUUID(), key, workChange(owner.userId(), 0)).expectError(404, "SERVICE_RECORD_NOT_FOUND");
+
+        change(work, key, workChange(owner.userId(), 0)).expect(200);
+    }
+
+    /** The second one waits at the key of the first, and has to do the work itself when that goes away. */
+    @Test
+    void doesTheWorkInTheSecondRequestIfTheFirstIsRolledBack() {
+        List<ApiResponse> answers = queue.at(
+                "service_records",
+                work,
+                List.of(
+                        () -> change(work, key, workChange(owner.userId(), 7)),
+                        () -> change(work, key, workChange(owner.userId(), 0))));
+
+        answers.getFirst().expectError(409, "STALE_VERSION");
+        assertThat(answers.getLast().expect(200).json().get("version").intValue())
+                .isEqualTo(1);
+    }
+
+    @Test
+    void usesAKeyForOneOfTwoOperationsAtTheSameMoment() {
+        List<Creation> two = creations().limit(2).toList();
+        long before = count("customers") + count("vehicles");
+
+        List<ApiResponse> answers = Race.between(IntStream.range(0, 10)
+                .<Supplier<ApiResponse>>mapToObj(
+                        i -> () -> request(two.get(i % 2), owner, key).send())
+                .toList());
+
+        assertThat(answers).extracting(ApiResponse::status).containsOnly(201, 400);
+        assertThat(count("customers") + count("vehicles")).isEqualTo(before + 1);
+    }
+
+    /** The answer got lost, and by the time of the repeat a mechanic may not touch the job any more. It is no change. */
+    @Test
+    void answersARepeatOfAMechanicAfterTheOwnerHasInvoicedTheJob() {
+        Session mechanic = shops.addColleague(owner, "MECHANIC");
+        UUID theirs = shops.addWork(mechanic, car);
+        Supplier<ApiResponse> change = () -> api.put("/service-records/" + theirs)
+                .as(mechanic)
+                .header("Idempotency-Key", key.toString())
+                .json(workChange(mechanic.userId(), 0))
+                .send();
+        change.get().expect(200);
+        change(theirs, UUID.randomUUID(), with(workChange(mechanic.userId(), 1), "status", "INVOICED"))
+                .expect(200);
+
+        assertThat(change.get().expect(200).json().get("status").stringValue()).isEqualTo("INVOICED");
+    }
+
+    @Test
+    void answersARepeatedChangeOfADeletedJobWithNotFound() {
+        change(work, key, workChange(owner.userId(), 0)).expect(200);
+        api.delete("/service-records/" + work).as(owner).send().expect(204);
+
+        change(work, key, workChange(owner.userId(), 0)).expectError(404, "SERVICE_RECORD_NOT_FOUND");
+    }
+
+    /** The photo that has taken the last place must not look refused. */
+    @Test
+    void answersARepeatedFileWhenTheStorageIsFullSince() {
+        Creation file = creations().toList().getLast();
+        UUID sent = request(file, owner, key).send().expect(201).id();
+        jdbc.sql("""
+                        INSERT INTO attachments (id, shop_id, vehicle_id, kind, file_name, content_type, size_bytes, uploaded_by,
+                                                 created_at)
+                        SELECT gen_random_uuid(), shop_id, vehicle_id, kind, file_name, content_type, 1073741824, uploaded_by,
+                               created_at
+                          FROM attachments, generate_series(1, 5) WHERE id = ?""").param(sent).update();
+        request(file, owner, UUID.randomUUID()).send().expectError(409, "STORAGE_FULL");
+
+        assertThat(request(file, owner, key).send().expect(201).id()).isEqualTo(sent);
+    }
+
+    @Test
+    void takesAFileWhoseFirstTryWasCutOffInTheMiddle() {
+        int size = TestFiles.jpeg().length;
+        api.sendRaw("""
+                POST /api/v1/uploads/attachments?fileName=fata.jpg&vehicleId=%s HTTP/1.1
+                Host: localhost
+                Authorization: Bearer %s
+                Idempotency-Key: %s
+                Content-Type: image/jpeg
+                Content-Length: %d
+
+                """.formatted(car, owner.accessToken(), key, size)
+                + new String(TestFiles.jpeg(), 0, size / 2, StandardCharsets.ISO_8859_1));
+        assertThat(count("attachments")).isZero();
+
+        request(creations().toList().getLast(), owner, key).send().expect(201);
+
+        assertThat(count("attachments")).isOne();
+        assertThat(SharedStorage.objectsOf(owner.shopId())).hasSize(1);
     }
 
     @ParameterizedTest
