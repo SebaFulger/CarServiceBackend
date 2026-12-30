@@ -145,13 +145,18 @@ public class EmailQueue {
 
     /**
      * For someone who has deleted their account. Nothing that waits is for them any more, and no row may name them, nor a
-     * new address that they had asked for.
+     * new address that they had asked for. The addresses they had before are known from the notices of each change.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void forgetPerson(UUID userId, String address) {
-        jdbc.sql("DELETE FROM outgoing_emails WHERE recipient = :address OR reference = :userId")
+        jdbc.sql("""
+                        DELETE FROM outgoing_emails
+                         WHERE recipient = :address OR reference = :userId
+                            OR recipient IN (SELECT recipient FROM outgoing_emails
+                                              WHERE reference = :userId AND kind = :changed)""")
                 .param("address", address)
                 .param("userId", userId)
+                .param("changed", EmailKind.EMAIL_CHANGED.name())
                 .update();
     }
 

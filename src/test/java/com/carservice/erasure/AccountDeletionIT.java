@@ -204,6 +204,21 @@ class AccountDeletionIT {
         assertThat(log).doesNotContain("Vrânceanu", leaver.email(), newEmail);
     }
 
+    /** Their invitation went to the address that they had this morning, and its row waits for the end of the day. */
+    @Test
+    void erasesTheAddressTheyHadBeforeToo() {
+        Session leaver = shops.addColleague(owner, "MECHANIC", NAME);
+        String newEmail = Bodies.newEmail();
+        api.post("/auth/email-change/confirm")
+                .json(Bodies.emailConfirmation(shops.askForNewEmail(leaver, newEmail), leaver.password()))
+                .send()
+                .expect(204);
+
+        delete(shops.signIn(newEmail, leaver.password())).expect(204);
+
+        assertThat(SharedPostgres.dump()).doesNotContain(leaver.email(), newEmail);
+    }
+
     /** Whichever comes first, nothing may write the person back. */
     @ParameterizedTest
     @CsvSource({"rename, true", "rename, false", "new address, true", "sign-in, true", "sign-in, false"})
