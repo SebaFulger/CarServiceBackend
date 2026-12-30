@@ -122,9 +122,13 @@ class SessionService {
             presented.use(now);
         } else {
             RefreshToken current = tokens.findCurrent(session.getId()).orElseThrow();
-            if (!presented.mayBeRetried(current, settings.refreshRetryWindow(), now)) {
+            if (!mayBeRetried(presented, current, client, now)) {
                 session.revoke(now);
                 log.warn("Ended session {} of user {}: an old refresh token came back", session.getId(), user.getId());
+                throw ended();
+            }
+            // A session that nobody has used for too long stays over, also for whoever holds the token before.
+            if (current.isExpired(now)) {
                 throw ended();
             }
             current.retire(now);
@@ -132,6 +136,16 @@ class SessionService {
         // Hibernate would write the new token first, and the database allows only one current token per session.
         tokens.flush();
         return issue(session, presented.getId(), user, shop, now);
+    }
+
+    /**
+     * The answer to a refresh can get lost, and then the same token comes again. A browser does that at once. A phone may
+     * be in a cellar for hours, so there only the next refresh decides: from then on the token before is worthless, and
+     * whoever comes with it ends the session (ADR 0016).
+     */
+    private boolean mayBeRetried(RefreshToken presented, RefreshToken current, SessionClient client, Instant now) {
+        return presented.isParentOf(current)
+                && (client == SessionClient.MOBILE || presented.wasUsedWithin(settings.refreshRetryWindow(), now));
     }
 
     /**

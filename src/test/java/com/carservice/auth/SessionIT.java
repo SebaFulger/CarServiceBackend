@@ -78,28 +78,43 @@ class SessionIT {
         clock.reset();
     }
 
+    /** The answer was lost in a cellar, and the phone stayed there. */
     @Test
-    void endsTheSessionForGoodWhenAnOldTokenComesBack() {
+    void renewsWithAUsedTokenAfterTenDaysIfItsSuccessorWasNeverUsed() {
+        ApiResponse lost = refresh(phone.refreshToken()).expect(200);
+        clock.advance(Duration.ofDays(10));
+
         ApiResponse renewed = refresh(phone.refreshToken()).expect(200);
-        clock.advance(Duration.ofSeconds(31));
 
-        refresh(phone.refreshToken()).expectError(401, "SESSION_ENDED");
-
+        assertGivesAccess(renewed);
+        refresh(tokenIn(renewed)).expect(200);
+        // Whoever still has the lost one, a thief or the phone, ends it for both.
+        refresh(tokenIn(lost)).expectError(401, "SESSION_ENDED");
         assertThat(openPhoneSessions()).isEmpty();
-        refresh(tokenIn(renewed)).expectError(401, "SESSION_ENDED");
         assertNoAccess(renewed);
     }
 
     @Test
-    void countsTheTimeForARetryFromTheFirstUse() {
-        refresh(phone.refreshToken()).expect(200);
-        clock.advance(Duration.ofSeconds(20));
-        refresh(phone.refreshToken()).expect(200);
-        clock.advance(Duration.ofSeconds(11));
+    void endsTheSessionForGoodWhenAUsedTokenComesBackAfterItsSuccessor() {
+        ApiResponse second = refresh(phone.refreshToken()).expect(200);
+        clock.advance(Duration.ofDays(1));
+        ApiResponse third = refresh(tokenIn(second)).expect(200);
+        clock.advance(Duration.ofDays(9));
 
         refresh(phone.refreshToken()).expectError(401, "SESSION_ENDED");
 
         assertThat(openPhoneSessions()).isEmpty();
+        refresh(tokenIn(third)).expectError(401, "SESSION_ENDED");
+        assertNoAccess(third);
+    }
+
+    /** A copy of a used token must not be good for longer than the session of a phone that lies in a drawer. */
+    @Test
+    void doesNotWakeASessionThatNobodyHasUsedForTwoWeeks() {
+        refresh(phone.refreshToken()).expect(200);
+        clock.advance(Duration.ofDays(14));
+
+        refresh(phone.refreshToken()).expectError(401, "SESSION_ENDED");
     }
 
     @Test
@@ -278,13 +293,20 @@ class SessionIT {
                 .send();
     }
 
+    private void assertGivesAccess(ApiResponse signedIn) {
+        askWith(signedIn).expect(200);
+    }
+
     private void assertNoAccess(ApiResponse signedIn) {
-        api.get("/shop")
+        askWith(signedIn).expectError(401, "UNAUTHENTICATED");
+    }
+
+    private ApiResponse askWith(ApiResponse signedIn) {
+        return api.get("/shop")
                 .header(
                         "Authorization",
                         "Bearer " + signedIn.json().get("accessToken").stringValue())
-                .send()
-                .expectError(401, "UNAUTHENTICATED");
+                .send();
     }
 
     private static String tokenIn(ApiResponse answer) {

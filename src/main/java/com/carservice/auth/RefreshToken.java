@@ -50,8 +50,12 @@ class RefreshToken extends TenantOwnedEntity {
         retiredAt = now;
     }
 
-    /** The answer to a refresh can get lost. For a short time the same token may be exchanged again. */
-    boolean mayBeRetried(RefreshToken current, Duration window, Instant now) {
-        return usedAt != null && !usedAt.plus(window).isBefore(now) && getId().equals(current.parentId);
+    /** Then nobody has ever used the token that this one was exchanged for, and maybe nobody has received it. */
+    boolean isParentOf(RefreshToken current) {
+        return getId().equals(current.parentId);
+    }
+
+    boolean wasUsedWithin(Duration window, Instant now) {
+        return usedAt != null && !usedAt.plus(window).isBefore(now);
     }
 }

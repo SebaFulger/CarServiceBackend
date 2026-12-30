@@ -199,6 +199,63 @@ class SessionServiceTest {
         assertReuseEndsTheSession();
     }
 
+    /** Ten minutes in a cellar, or ten days in a drawer: as long as nobody has used the child, it may never have arrived. */
+    @Test
+    void replacesTheChildOnAPhoneHoweverLateItsParentComesBack() {
+        signInOnAPhone();
+        RefreshToken parent = store(PRESENTED, null, EARLIER);
+        parent.use(NOW.minus(Duration.ofDays(10)));
+        RefreshToken lost = store("lost", parent, LATER);
+
+        service.exchange(PRESENTED, SessionClient.MOBILE);
+
+        assertThat(lost.isCurrent()).isFalse();
+        assertThat(issued)
+                .singleElement()
+                .satisfies(child -> assertThat(parentOf(child)).isEqualTo(parent.getId()));
+        assertThat(session.isOpen(NOW)).isTrue();
+    }
+
+    /** Whoever has copied a token gets nothing with it once the phone has gone on. */
+    @Test
+    void endsTheSessionOfAPhoneWhenTheChildOfAUsedTokenHasBeenUsed() {
+        signInOnAPhone();
+        RefreshToken grandparent = store(PRESENTED, null, LATER);
+        grandparent.use(NOW.minusSeconds(5));
+        RefreshToken parent = store("parent", grandparent, LATER);
+        parent.use(NOW.minusSeconds(2));
+        store("current", parent, LATER);
+
+        assertReuseEndsTheSession();
+    }
+
+    /** The phone comes back with its own token after a thief has used the one before. */
+    @Test
+    void endsTheSessionOfAPhoneWhoseChildWasReplaced() {
+        signInOnAPhone();
+        RefreshToken parent = store("parent", null, LATER);
+        parent.use(NOW.minus(Duration.ofDays(1)));
+        store(PRESENTED, parent, LATER).retire(NOW.minus(Duration.ofHours(1)));
+        store("current", parent, LATER);
+
+        assertReuseEndsTheSession();
+    }
+
+    /** Otherwise a copied token would outlive the two weeks after which an unused session is over. */
+    @Test
+    void refusesTheParentOfAChildThatHasExpiredWithoutChangingAnything() {
+        signInOnAPhone();
+        RefreshToken parent = store(PRESENTED, null, EARLIER);
+        parent.use(NOW.minus(Duration.ofDays(14)));
+        RefreshToken expired = store("expired", parent, NOW);
+
+        assertRefused(ErrorCode.SESSION_ENDED, () -> service.exchange(PRESENTED, SessionClient.MOBILE));
+
+        assertThat(expired.isCurrent()).isTrue();
+        assertThat(session.isOpen(NOW)).isTrue();
+        assertThat(issued).isEmpty();
+    }
+
     @Test
     void endsTheSessionWhenTheChildOfAUsedTokenIsNoLongerCurrent() {
         RefreshToken grandparent = store(PRESENTED, null, LATER);
@@ -303,10 +360,16 @@ class SessionServiceTest {
     }
 
     private void assertReuseEndsTheSession() {
-        assertRefused(ErrorCode.SESSION_ENDED, () -> service.exchange(PRESENTED, SessionClient.WEB));
+        SessionClient client = session.belongsTo(SessionClient.WEB) ? SessionClient.WEB : SessionClient.MOBILE;
+
+        assertRefused(ErrorCode.SESSION_ENDED, () -> service.exchange(PRESENTED, client));
 
         assertThat(session.isOpen(NOW)).isFalse();
         assertThat(issued).isEmpty();
+    }
+
+    private void signInOnAPhone() {
+        ReflectionTestUtils.setField(session, "client", SessionClient.MOBILE);
     }
 
     private void assertRefusedWithoutChange(RefreshToken token, SessionClient client) {
