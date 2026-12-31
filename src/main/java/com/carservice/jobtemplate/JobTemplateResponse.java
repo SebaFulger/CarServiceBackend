@@ -11,6 +11,7 @@ public record JobTemplateResponse(
         @Nullable String description,
         @Nullable String warrantyNote,
         List<TemplateLine> lines,
+        MaintenanceInterval maintenance,
         Instant updatedAt,
         int version) {
 
@@ -22,6 +23,7 @@ public record JobTemplateResponse(
                 details.description(),
                 details.warrantyNote(),
                 details.lines(),
+                details.maintenance(),
                 template.getUpdatedAt(),
                 template.getVersion());
     }

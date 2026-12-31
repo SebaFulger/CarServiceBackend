@@ -36,10 +36,11 @@ class JobTemplateIT {
         JsonNode template = created.expect(201).json();
         assertThat(template.propertyNames())
                 .containsExactlyInAnyOrder(
-                        "id", "name", "description", "warrantyNote", "lines", "updatedAt", "version");
+                        "id", "name", "description", "warrantyNote", "lines", "maintenance", "updatedAt", "version");
         assertThat(created.text()).contains("""
                         "lines":[{"kind":"LABOR","description":"Manoperă schimb ulei","quantity":0.500},\
-                        {"kind":"PART","description":"Ulei 5W-30","quantity":4.300,"unitPrice":48.90}]""");
+                        {"kind":"PART","description":"Ulei 5W-30","quantity":4.300,"unitPrice":48.90}],\
+                        "maintenance":{"intervalKm":10000,"intervalMonths":12}""");
         assertThat(get(owner, created.id()).expect(200).json()).isEqualTo(template);
         assertThat(api.get("/job-templates")
                         .as(owner)
@@ -80,7 +81,7 @@ class JobTemplateIT {
                         .expect(200)
                         .json()
                         .propertyNames())
-                .containsExactlyInAnyOrder("id", "name", "lines", "updatedAt", "version");
+                .containsExactlyInAnyOrder("id", "name", "lines", "maintenance", "updatedAt", "version");
     }
 
     @Test

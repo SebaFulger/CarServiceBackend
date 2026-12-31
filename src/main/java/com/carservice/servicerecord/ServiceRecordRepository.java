@@ -1,10 +1,13 @@
 package com.carservice.servicerecord;
 
+import com.carservice.maintenance.Reading;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -46,6 +49,12 @@ public interface ServiceRecordRepository extends Repository<ServiceRecord, UUID>
             where r.vehicleId = :vehicleId and r.serviceDate > :day and r.id is distinct from :id
             order by r.serviceDate, r.id limit 1""")
     Optional<Integer> findMileageAfter(UUID vehicleId, LocalDate day, @Nullable UUID id);
+
+    /** The newest first. */
+    @Query("""
+            select new com.carservice.maintenance.Reading(r.serviceDate, r.mileageKm) from ServiceRecord r
+            where r.vehicleId = :vehicleId order by r.serviceDate desc, r.id desc""")
+    List<Reading> findReadings(UUID vehicleId, Limit limit);
 
     /** Whether a bill names this customer for work on the vehicle. */
     @Query("""

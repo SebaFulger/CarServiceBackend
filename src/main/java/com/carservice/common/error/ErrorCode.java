@@ -19,6 +19,7 @@ public enum ErrorCode {
     VEHICLE_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such vehicle."),
     SERVICE_RECORD_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such service record."),
     JOB_TEMPLATE_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such job template."),
+    MAINTENANCE_NOT_FOUND(HttpStatus.NOT_FOUND, "The vehicle is not reminded of this work."),
     ATTACHMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such file."),
     SHARE_LINK_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such share link."),
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "There is no such user."),

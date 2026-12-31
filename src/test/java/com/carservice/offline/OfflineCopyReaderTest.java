@@ -94,7 +94,7 @@ class OfflineCopyReaderTest {
 
         assertThat(Sha256.hex(answer))
                 .as("Count up SHAPE in OfflineCopyReader, and only then write the new value here")
-                .isEqualTo("7cbb85abfca70a6b486db9bbaac43a9a5cd3831d8cf4a36ac3f591639a61d6a0");
+                .isEqualTo("e9053a71fa1c79b863c6258d33d9d83df5d81e94a67ba771952e323f7ff63a32");
     }
 
     private static List<UUID> ids(int howMany) {

@@ -69,22 +69,25 @@ class GrowingDataIT {
             GET /vehicles                        | a page
             POST /vehicles                       | a fixed few rows
             GET /vehicles/{id}                   | a fixed few rows
-            PUT /vehicles/{id}                   | a fixed few rows
+            PUT /vehicles/{id}                   | 200 rules and its 500 newest mileages
             DELETE /vehicles/{id}                | files, links and jobs go in one statement each
             POST /vehicles/vin-check             | a fixed few rows
             PUT /vehicles/{id}/customer          | links and past work change in one statement each
+            GET /vehicles/{id}/maintenance       | the 200 that are due first
+            PUT /vehicles/{id}/maintenance/{jobTemplateId} | 200 rules and the 500 newest mileages of the vehicle
+            DELETE /vehicles/{id}/maintenance/{jobTemplateId} | a fixed few rows
             GET /service-records                 | a page
-            POST /service-records                | one with at most 50 lines
+            POST /service-records                | one with at most 50 lines, 200 rules and the 500 newest mileages of its vehicle
             GET /service-records/{id}            | one with at most 50 lines
-            PUT /service-records/{id}            | one with at most 50 lines
-            DELETE /service-records/{id}         | files and links go in one statement each
+            PUT /service-records/{id}            | the same as a new one
+            DELETE /service-records/{id}         | files and links go in one statement each. Rules and mileages as for a new one
             GET /vehicles/{id}/report.pdf        | the 500 newest jobs
             GET /service-records/{id}/report.pdf | one with at most 50 lines
             GET /job-templates                   | a page of those with at most 50 lines
             POST /job-templates                  | one with at most 50 lines
             GET /job-templates/{id}              | one with at most 50 lines
             PUT /job-templates/{id}              | one with at most 50 lines
-            DELETE /job-templates/{id}           | one with at most 50 lines
+            DELETE /job-templates/{id}           | one with at most 50 lines. Its rules go in one statement
             GET /share-links                     | a page
             POST /share-links                    | a fixed few rows
             DELETE /share-links/{id}             | a fixed few rows

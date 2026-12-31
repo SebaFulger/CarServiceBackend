@@ -253,7 +253,15 @@ public final class Bodies {
                                 "Manoperă schimb ulei",
                                 "quantity",
                                 new BigDecimal("0.5")),
-                        line("PART", "Ulei 5W-30", "4.3", "48.90"))));
+                        line("PART", "Ulei 5W-30", "4.3", "48.90")),
+                "maintenance",
+                Map.of("intervalKm", 10_000, "intervalMonths", 12)));
+    }
+
+    /** Every 15000 km or 12 months, and last done in another shop. */
+    public static Map<String, Object> maintenance() {
+        return new HashMap<>(
+                Map.of("intervalKm", 15_000, "intervalMonths", 12, "doneOn", "2026-01-10", "doneKm", 120_000));
     }
 
     public static Map<String, Object> templateChange(int version) {

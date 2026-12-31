@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.hibernate.annotations.SoftDelete;
 import org.hibernate.annotations.SoftDeleteType;
@@ -71,7 +72,9 @@ public class ServiceRecord extends BusinessEntity {
         return vehicleId;
     }
 
-    WorkDetails details(List<LineDetails> lines) {
-        return new WorkDetails(mechanicId, serviceDate, mileageKm, description, status, warrantyNote, lines, total);
+    /** @param lines and jobTemplateIds its own, which are rows of other tables */
+    WorkDetails details(List<LineDetails> lines, Set<UUID> jobTemplateIds) {
+        return new WorkDetails(
+                mechanicId, serviceDate, mileageKm, description, status, warrantyNote, lines, jobTemplateIds, total);
     }
 }

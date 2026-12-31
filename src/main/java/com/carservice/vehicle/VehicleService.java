@@ -103,6 +103,9 @@ class VehicleService {
         }
         vehicle.updateDetails(after);
         vehicles.saveAndFlush(vehicle);
+        if (!Objects.equals(before.mileageKm(), after.mileageKm())) {
+            events.publishEvent(new MileageTyped(id));
+        }
         if (mileageGoesDown) {
             auditLog.recordMileageOverride(me.userId(), AuditSubject.VEHICLE, id, before, after, overrideReason);
         } else {

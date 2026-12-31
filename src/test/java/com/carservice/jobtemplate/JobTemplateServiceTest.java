@@ -33,6 +33,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -48,12 +49,15 @@ class JobTemplateServiceTest {
     private static final TemplateLine OIL =
             new TemplateLine(WorkLineKind.PART, "Ulei 5W-30", new BigDecimal("4.300"), new BigDecimal("48.90"));
 
+    private static final MaintenanceInterval EVERY_YEAR = new MaintenanceInterval(10_000, 12);
+
     private final JobTemplateRepository templates = mock();
     private final JobTemplateLineRepository lines = mock();
     private final ShopRepository shops = mock();
     private final AuditLog auditLog = mock();
+    private final ApplicationEventPublisher events = mock();
     private final JobTemplateService service =
-            new JobTemplateService(templates, lines, shops, auditLog, Clock.fixed(NOW, ZoneOffset.UTC));
+            new JobTemplateService(templates, lines, shops, auditLog, events, Clock.fixed(NOW, ZoneOffset.UTC));
 
     private final JobTemplate template = new JobTemplate(details("Schimb ulei", LABOUR, OIL));
 
@@ -88,7 +92,8 @@ class JobTemplateServiceTest {
                         List.of(
                                 new TemplateLine(
                                         WorkLineKind.PART, "Plăcuțe", new BigDecimal("1"), new BigDecimal("2e2")),
-                                new TemplateLine(WorkLineKind.LABOR, "Manoperă", new BigDecimal("1.25"), null))));
+                                new TemplateLine(WorkLineKind.LABOR, "Manoperă", new BigDecimal("1.25"), null)),
+                        null));
 
         assertThat(created.lines())
                 .containsExactly(
@@ -102,7 +107,7 @@ class JobTemplateServiceTest {
 
     @Test
     void needsNoLines() {
-        assertThat(service.create(ME, new CreateJobTemplateRequest("Diagnoză", null, null, null))
+        assertThat(service.create(ME, new CreateJobTemplateRequest("Diagnoză", null, null, null, null))
                         .lines())
                 .isEmpty();
     }
@@ -126,6 +131,20 @@ class JobTemplateServiceTest {
                         ID,
                         details("Schimb ulei", LABOUR, OIL),
                         details("Schimb ulei", OIL));
+    }
+
+    /** An app from before Phase 5 leaves it out. The other tests do, and find it unchanged in the log. */
+    @Test
+    void changesHowOftenItComesBackOnlyIfThatIsSent() {
+        service.update(ME, ID, change(2, OIL));
+        assertThat(template.maintenance()).isEqualTo(EVERY_YEAR);
+
+        service.update(
+                ME,
+                ID,
+                new UpdateJobTemplateRequest("Schimb ulei", null, null, null, new MaintenanceInterval(null, null), 2));
+
+        assertThat(template.maintenance()).isEqualTo(MaintenanceInterval.NONE);
     }
 
     @Test
@@ -160,6 +179,7 @@ class JobTemplateServiceTest {
         service.delete(ME, ID);
 
         verify(templates).delete(template);
+        verify(events).publishEvent(new JobTemplateDeleted(ID));
         verify(auditLog)
                 .recordChange(
                         ME.userId(),
@@ -202,12 +222,12 @@ class JobTemplateServiceTest {
     }
 
     private static JobTemplateDetails details(String name, TemplateLine... lines) {
-        return new JobTemplateDetails(name, "Schimb de ulei și filtru", "6 luni", List.of(lines));
+        return new JobTemplateDetails(name, "Schimb de ulei și filtru", "6 luni", List.of(lines), EVERY_YEAR);
     }
 
     private static UpdateJobTemplateRequest change(int version, TemplateLine... lines) {
         return new UpdateJobTemplateRequest(
-                "Schimb ulei", "Schimb de ulei și filtru", "6 luni", List.of(lines), version);
+                "Schimb ulei", "Schimb de ulei și filtru", "6 luni", List.of(lines), null, version);
     }
 
     private static void assertRefused(ErrorCode code, Executable call) {

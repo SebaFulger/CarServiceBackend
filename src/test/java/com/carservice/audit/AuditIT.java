@@ -334,15 +334,19 @@ class AuditIT {
                 .json(ownerChange(shops.addCustomer(owner, "Dan Rus"), "CORRECTION", 2))
                 .send()
                 .expect(200);
+        UUID template = shops.addTemplate(owner);
+        api.delete(shops.addMaintenance(owner, vehicle, template))
+                .as(owner)
+                .send()
+                .expect(204);
         UUID work = shops.addWork(owner, vehicle);
         api.put("/service-records/" + work)
                 .as(owner)
-                .json(workChange(owner.userId(), 0))
+                .json(with(workChange(owner.userId(), 0), "jobTemplateIds", List.of(template)))
                 .send()
                 .expect(200);
         api.delete("/service-records/" + work).as(owner).send().expect(204);
         api.delete("/vehicles/" + vehicle).as(owner).send().expect(204);
-        UUID template = shops.addTemplate(owner);
         api.put("/job-templates/" + template)
                 .as(owner)
                 .json(templateChange(0))
@@ -401,7 +405,7 @@ class AuditIT {
         assertThat(jdbc.sql("""
                                 SELECT DISTINCT change ->> 'field'
                                 FROM audit_log, jsonb_array_elements(changes) AS change WHERE shop_id = ?""").param(owner.shopId()).query(String.class).list())
-                .hasSizeGreaterThan(35)
+                .hasSizeGreaterThan(41)
                 .isSubsetOf(FIELDS);
         assertThat(log)
                 .allSatisfy(entry -> assertThat(entry)

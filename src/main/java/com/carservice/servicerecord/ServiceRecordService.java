@@ -8,6 +8,8 @@ import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
 import com.carservice.common.paging.PageResponse;
 import com.carservice.common.time.Days;
+import com.carservice.jobtemplate.JobTemplateSummary;
+import com.carservice.maintenance.WorkTypes;
 import com.carservice.requestkey.KeyedOperation;
 import com.carservice.requestkey.RequestKeys;
 import com.carservice.shop.ShopCurrencyChanging;
@@ -23,7 +25,9 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
@@ -36,15 +40,14 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class ServiceRecordService {
 
-    /** Any earlier day is a slip, such as 0026 for 2026. */
-    private static final LocalDate FIRST_DAY = LocalDate.of(1950, 1, 1);
-
     /** What the column holds. Only reached with more than one line, or with a large quantity. */
     private static final BigDecimal LARGEST_TOTAL = new BigDecimal("9999999999.99");
 
     private final ServiceRecordRepository records;
     private final WorkLineRepository lines;
+    private final WorkTypes types;
     private final MileageRule mileageRule;
+    private final MaintenanceOfJobs maintenance;
     private final ServiceRecordQueries queries;
     private final VehicleRepository vehicles;
     private final UserRepository users;
@@ -57,7 +60,9 @@ class ServiceRecordService {
     ServiceRecordService(
             ServiceRecordRepository records,
             WorkLineRepository lines,
+            WorkTypes types,
             MileageRule mileageRule,
+            MaintenanceOfJobs maintenance,
             ServiceRecordQueries queries,
             VehicleRepository vehicles,
             UserRepository users,
@@ -68,7 +73,9 @@ class ServiceRecordService {
             Clock clock) {
         this.records = records;
         this.lines = lines;
+        this.types = types;
         this.mileageRule = mileageRule;
+        this.maintenance = maintenance;
         this.queries = queries;
         this.vehicles = vehicles;
         this.users = users;
@@ -89,7 +96,7 @@ class ServiceRecordService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     ServiceRecordResponse get(UUID id) {
         ServiceRecordItem record = queries.find(id).orElseThrow(ServiceRecordService::notFound);
-        return ServiceRecordResponse.from(record, lines.findWithTotals(id));
+        return ServiceRecordResponse.from(record, lines.findWithTotals(id), typesOf(id));
     }
 
     @Transactional
@@ -101,19 +108,21 @@ class ServiceRecordService {
     private UUID add(SignedInUser me, CreateServiceRecordRequest request) {
         // The first amount fixes the currency, so the currency must not change while it is being saved.
         shops.findAndLockShared(me.shopId()).orElseThrow();
-        WorkDetails details = request.details();
-        requirePossibleDay(me, details.serviceDate());
-        requirePossibleTotal(details);
-        requireOwnerToName(me, details.mechanicId(), me.userId());
-        requireOwnerToInvoice(me, details);
+        WorkDetails sent = request.details();
+        requirePossibleDay(me, sent.serviceDate());
+        requirePossibleTotal(sent);
+        requireOwnerToName(me, sent.mechanicId(), me.userId());
+        requireOwnerToInvoice(me, sent);
         requireOwnerToOverride(me, request.mileageOverrideReason());
         Vehicle vehicle = vehicles.findAndLock(request.vehicleId())
                 .orElseThrow(() -> new ApiException(ErrorCode.VEHICLE_NOT_FOUND));
-        requireColleague(details.mechanicId());
+        requireColleague(sent.mechanicId());
+        WorkDetails details = sent.withTypes(maintenance.findAndLockTypes(request.jobTemplateIds()));
         String overrideReason = mileageRule.apply(vehicle, null, details, request.mileageOverrideReason());
         ServiceRecord record =
                 records.saveAndFlush(new ServiceRecord(vehicle.getId(), vehicle.getCustomerId(), details));
         addLines(record.getId(), details.lines());
+        maintenance.save(vehicle.getId(), record.getId(), details);
         logSave(me, AuditAction.CREATED, record.getId(), null, details, overrideReason);
         announceNewWork(me, record.getId(), details);
         return record.getId();
@@ -128,14 +137,18 @@ class ServiceRecordService {
 
     /** Locks the vehicle before it reads the record, as whoever deletes the vehicle or gives it away does. */
     private void change(SignedInUser me, UUID id, UpdateServiceRecordRequest request) {
-        WorkDetails after = request.details();
-        requirePossibleDay(me, after.serviceDate());
-        requirePossibleTotal(after);
+        WorkDetails sent = request.details();
+        requirePossibleDay(me, sent.serviceDate());
+        requirePossibleTotal(sent);
         requireOwnerToOverride(me, request.mileageOverrideReason());
         Vehicle vehicle = lockVehicleOf(id);
         ServiceRecord record = records.findById(id).orElseThrow(ServiceRecordService::notFound);
         record.requireVersion(request.version());
-        WorkDetails before = record.details(linesOf(id));
+        WorkDetails before = record.details(linesOf(id), idsOf(typesOf(id)));
+        WorkDetails after = sent.withTypes(
+                request.jobTemplateIds() == null
+                        ? before.jobTemplateIds()
+                        : maintenance.findAndLockTypes(request.jobTemplateIds()));
         requireOwnerToName(me, after.mechanicId(), before.mechanicId());
         requireOwnerToInvoice(me, before);
         requireOwnerToInvoice(me, after);
@@ -155,6 +168,7 @@ class ServiceRecordService {
                 lines.deleteAllOf(id);
                 addLines(id, after.lines());
             }
+            maintenance.save(vehicle.getId(), id, after);
             logSave(me, AuditAction.UPDATED, id, before, after, overrideReason);
             if (!after.mechanicId().equals(before.mechanicId())) {
                 announceNewWork(me, id, after);
@@ -181,12 +195,13 @@ class ServiceRecordService {
      */
     @Transactional
     void delete(SignedInUser me, UUID id) {
-        lockVehicleOf(id);
+        Vehicle vehicle = lockVehicleOf(id);
         ServiceRecord record = records.findAndLock(id).orElseThrow(ServiceRecordService::notFound);
         events.publishEvent(new ServiceRecordDeleted(me.shopId(), id));
-        auditLog.recordChange(
-                me.userId(), AuditAction.DELETED, AuditSubject.SERVICE_RECORD, id, record.details(linesOf(id)), null);
+        WorkDetails deleted = record.details(linesOf(id), idsOf(typesOf(id)));
+        auditLog.recordChange(me.userId(), AuditAction.DELETED, AuditSubject.SERVICE_RECORD, id, deleted, null);
         records.delete(record);
+        maintenance.delete(vehicle.getId(), id);
     }
 
     /** Part of the transaction that deletes the vehicle, which it has already locked. */
@@ -224,6 +239,14 @@ class ServiceRecordService {
         return lines.findByServiceRecordIdOrderByPosition(id).stream()
                 .map(WorkLine::details)
                 .toList();
+    }
+
+    private List<JobTemplateSummary> typesOf(UUID id) {
+        return types.of(List.of(id)).getOrDefault(id, List.of());
+    }
+
+    private static Set<UUID> idsOf(List<JobTemplateSummary> types) {
+        return types.stream().map(JobTemplateSummary::id).collect(Collectors.toSet());
     }
 
     /** Nobody has to be told what they have done themselves, or about paper that is typed up in the evening. */
@@ -280,13 +303,8 @@ class ServiceRecordService {
     }
 
     private void requirePossibleDay(SignedInUser me, LocalDate serviceDate) {
-        if (serviceDate.isBefore(FIRST_DAY)) {
-            throw ApiException.invalidField("serviceDate", FieldErrorCode.OUT_OF_RANGE);
-        }
         LocalDate today = shops.findById(me.shopId()).orElseThrow().today(clock);
-        if (serviceDate.isAfter(today)) {
-            throw ApiException.invalidField("serviceDate", FieldErrorCode.IN_FUTURE);
-        }
+        Days.requireNotAfter(today, serviceDate, "serviceDate");
     }
 
     private static ApiException notFound() {

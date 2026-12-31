@@ -21,7 +21,9 @@ import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ApiFieldError;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
+import com.carservice.jobtemplate.JobTemplateSummary;
 import com.carservice.jobtemplate.WorkLineKind;
+import com.carservice.maintenance.WorkTypes;
 import com.carservice.requestkey.WithoutKeys;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopCurrencyChanging;
@@ -40,7 +42,9 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -76,7 +80,9 @@ class ServiceRecordServiceTest {
 
     private final ServiceRecordRepository records = mock();
     private final WorkLineRepository lines = mock();
+    private final WorkTypes types = mock();
     private final MileageRule mileageRule = mock();
+    private final MaintenanceOfJobs maintenance = mock();
     private final ServiceRecordQueries queries = mock();
     private final VehicleRepository vehicles = mock();
     private final Vehicle vehicle = mock();
@@ -87,7 +93,9 @@ class ServiceRecordServiceTest {
     private final ServiceRecordService service = new ServiceRecordService(
             records,
             lines,
+            types,
             mileageRule,
+            maintenance,
             queries,
             vehicles,
             users,
@@ -218,7 +226,14 @@ class ServiceRecordServiceTest {
                         RECORD,
                         null,
                         new WorkDetails(
-                                OWNER.userId(), TODAY, 5, "Ceas de bord", ServiceRecordStatus.DONE, null, List.of()),
+                                OWNER.userId(),
+                                TODAY,
+                                5,
+                                "Ceas de bord",
+                                ServiceRecordStatus.DONE,
+                                null,
+                                List.of(),
+                                Set.of()),
                         REASON);
         verify(auditLog, never()).recordChange(any(), any(), any(), any(), any(), any());
     }
@@ -247,7 +262,16 @@ class ServiceRecordServiceTest {
                         RECORD,
                         null,
                         new UpdateServiceRecordRequest(
-                                FORMER_COLLEAGUE, TODAY, 5, "x", ServiceRecordStatus.DONE, null, null, REASON, 2)));
+                                FORMER_COLLEAGUE,
+                                TODAY,
+                                5,
+                                "x",
+                                ServiceRecordStatus.DONE,
+                                null,
+                                null,
+                                null,
+                                REASON,
+                                2)));
         verifyNoInteractions(mileageRule);
     }
 
@@ -444,6 +468,28 @@ class ServiceRecordServiceTest {
         verify(lines, never()).deleteAllOf(any());
     }
 
+    /** An app from before Phase 5 sends no types. An empty list clears them, and makes a new version like any change. */
+    @Test
+    void changesTheTypesOnlyIfTheyAreSent() {
+        UUID oil = UUID.randomUUID();
+        UUID brakes = UUID.randomUUID();
+        when(types.of(List.of(RECORD))).thenReturn(Map.of(RECORD, List.of(new JobTemplateSummary(oil, "Ulei"))));
+        when(maintenance.findAndLockTypes(List.of(brakes))).thenReturn(Set.of(brakes));
+
+        service.update(OWNER, RECORD, null, change(ServiceRecordStatus.DONE, request(LABOUR), request(OIL)));
+        verify(maintenance, never()).save(any(), any(), any());
+
+        service.update(OWNER, RECORD, null, withTypes(List.of(brakes)));
+        service.update(OWNER, RECORD, null, withTypes(List.of()));
+
+        var saved = ArgumentCaptor.forClass(WorkDetails.class);
+        verify(maintenance, times(2)).save(eq(VEHICLE), eq(RECORD), saved.capture());
+        assertThat(saved.getAllValues())
+                .extracting(WorkDetails::jobTemplateIds)
+                .containsExactly(Set.of(brakes), Set.of());
+        assertThat(records.findById(RECORD).orElseThrow().getUpdatedAt()).isEqualTo(NOW);
+    }
+
     @Test
     void announcesOpenWorkThatSomebodyElseHasGivenAway() {
         service.create(OWNER, null, work(COLLEAGUE, ServiceRecordStatus.DRAFT));
@@ -468,12 +514,12 @@ class ServiceRecordServiceTest {
 
     private static UpdateServiceRecordRequest given(UUID mechanic, ServiceRecordStatus status, int version) {
         return new UpdateServiceRecordRequest(
-                mechanic, TODAY, 125_000, "Schimb ulei", status, null, null, null, version);
+                mechanic, TODAY, 125_000, "Schimb ulei", status, null, null, null, null, version);
     }
 
     private static CreateServiceRecordRequest workWithReason(UUID mechanic) {
         return new CreateServiceRecordRequest(
-                VEHICLE, mechanic, TODAY, 5, "Ceas de bord", ServiceRecordStatus.DONE, null, null, REASON);
+                VEHICLE, mechanic, TODAY, 5, "Ceas de bord", ServiceRecordStatus.DONE, null, null, null, REASON);
     }
 
     private static LineDetails line(String quantity, String unitPrice) {
@@ -489,29 +535,55 @@ class ServiceRecordServiceTest {
     }
 
     private static WorkDetails details(UUID mechanic, LineDetails... lines) {
-        return new WorkDetails(mechanic, TODAY, 125_000, "Schimb ulei", ServiceRecordStatus.DONE, null, List.of(lines));
+        return new WorkDetails(
+                mechanic, TODAY, 125_000, "Schimb ulei", ServiceRecordStatus.DONE, null, List.of(lines), Set.of());
     }
 
     private static CreateServiceRecordRequest work(UUID mechanic, LocalDate serviceDate) {
         return new CreateServiceRecordRequest(
-                VEHICLE, mechanic, serviceDate, 125_000, "Schimb ulei", ServiceRecordStatus.DONE, null, null, null);
+                VEHICLE,
+                mechanic,
+                serviceDate,
+                125_000,
+                "Schimb ulei",
+                ServiceRecordStatus.DONE,
+                null,
+                null,
+                null,
+                null);
     }
 
     private static CreateServiceRecordRequest work(
             UUID mechanic, ServiceRecordStatus status, WorkLineRequest... lines) {
         return new CreateServiceRecordRequest(
-                VEHICLE, mechanic, TODAY, 125_000, "Schimb ulei", status, null, List.of(lines), null);
+                VEHICLE, mechanic, TODAY, 125_000, "Schimb ulei", status, null, List.of(lines), null, null);
     }
 
     private static UpdateServiceRecordRequest correction(UUID mechanic, LocalDate serviceDate, int version) {
         return new UpdateServiceRecordRequest(
-                mechanic, serviceDate, 125_000, "Schimb ulei", ServiceRecordStatus.DONE, null, null, null, version);
+                mechanic,
+                serviceDate,
+                125_000,
+                "Schimb ulei",
+                ServiceRecordStatus.DONE,
+                null,
+                null,
+                null,
+                null,
+                version);
     }
 
     /** Of the stored record, which has a line of labour and one of oil. */
     private static UpdateServiceRecordRequest change(ServiceRecordStatus status, WorkLineRequest... lines) {
         return new UpdateServiceRecordRequest(
-                FORMER_COLLEAGUE, TODAY, 125_000, "Schimb ulei", status, null, List.of(lines), null, 2);
+                FORMER_COLLEAGUE, TODAY, 125_000, "Schimb ulei", status, null, List.of(lines), null, null, 2);
+    }
+
+    /** Otherwise the stored record as it is. */
+    private static UpdateServiceRecordRequest withTypes(List<UUID> types) {
+        List<WorkLineRequest> lines = List.of(request(LABOUR), request(OIL));
+        return new UpdateServiceRecordRequest(
+                FORMER_COLLEAGUE, TODAY, 125_000, "Schimb ulei", ServiceRecordStatus.DONE, null, lines, types, null, 2);
     }
 
     private static ServiceRecordFilter between(LocalDate from, LocalDate to) {

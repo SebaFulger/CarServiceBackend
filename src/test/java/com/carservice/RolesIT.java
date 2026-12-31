@@ -10,6 +10,7 @@ import static com.carservice.support.Bodies.emailConfirmation;
 import static com.carservice.support.Bodies.erasure;
 import static com.carservice.support.Bodies.invitation;
 import static com.carservice.support.Bodies.link;
+import static com.carservice.support.Bodies.maintenance;
 import static com.carservice.support.Bodies.newCustomer;
 import static com.carservice.support.Bodies.newEmail;
 import static com.carservice.support.Bodies.newShareLink;
@@ -123,6 +124,9 @@ class RolesIT {
             DELETE /vehicles/{id}         | 204 403 403 401
             POST /vehicles/vin-check      | 200 200 403 401
             PUT /vehicles/{id}/customer   | 200 200 403 401
+            GET /vehicles/{id}/maintenance | 200 200 200 401
+            PUT /vehicles/{id}/maintenance/{jobTemplateId} | 200 200 403 401
+            DELETE /vehicles/{id}/maintenance/{jobTemplateId} | 204 204 403 401
             GET /service-records          | 200 200 200 401
             POST /service-records         | 201 201 403 401
             GET /service-records/{id}     | 200 200 200 401
@@ -340,6 +344,12 @@ class RolesIT {
             case "POST /vehicles/vin-check" -> api.post("/vehicles/vin-check").json(vinCheck("UU1KSD0A658000001"));
             case "PUT /vehicles/{id}/customer" ->
                 api.put("/vehicles/" + addVehicle() + "/customer").json(ownerChange(addCustomer(), "TRANSFER", 0));
+            case "GET /vehicles/{id}/maintenance" -> api.get("/vehicles/" + addVehicle() + "/maintenance");
+            case "PUT /vehicles/{id}/maintenance/{jobTemplateId}" ->
+                api.put("/vehicles/" + addVehicle() + "/maintenance/" + addTemplate())
+                        .json(maintenance());
+            case "DELETE /vehicles/{id}/maintenance/{jobTemplateId}" ->
+                api.delete(shops.addMaintenance(team.owner(), addVehicle(), addTemplate()));
             case "DELETE /vehicles/{id}" -> api.delete("/vehicles/" + addVehicle());
             case "POST /service-records" -> api.post("/service-records").json(newWork(addVehicle(), caller.userId()));
             case "GET /service-records/{id}" -> api.get("/service-records/" + addWork());

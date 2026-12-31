@@ -1,6 +1,7 @@
 package com.carservice.servicerecord;
 
 import com.carservice.customer.CustomerSummary;
+import com.carservice.jobtemplate.JobTemplateSummary;
 import com.carservice.vehicle.VehicleSummary;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -20,12 +21,14 @@ public record ServiceRecordResponse(
         ServiceRecordStatus status,
         @Nullable String warrantyNote,
         List<WorkLineResponse> lines,
+        List<JobTemplateSummary> jobTemplates,
         BigDecimal total,
         Instant createdAt,
         Instant updatedAt,
         int version) {
 
-    public static ServiceRecordResponse from(ServiceRecordItem record, List<WorkLineResponse> lines) {
+    static ServiceRecordResponse from(
+            ServiceRecordItem record, List<WorkLineResponse> lines, List<JobTemplateSummary> jobTemplates) {
         return new ServiceRecordResponse(
                 record.id(),
                 record.vehicle(),
@@ -37,6 +40,7 @@ public record ServiceRecordResponse(
                 record.status(),
                 record.warrantyNote(),
                 lines,
+                jobTemplates,
                 record.total(),
                 record.createdAt(),
                 record.updatedAt(),

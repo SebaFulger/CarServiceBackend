@@ -16,6 +16,7 @@ import com.carservice.vehicle.Vehicle;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,8 +28,8 @@ class MileageRuleTest {
     private static final LocalDate DAY = LocalDate.parse("2026-12-22");
     private static final UUID VEHICLE = UUID.randomUUID();
     private static final UUID RECORD = UUID.randomUUID();
-    private static final WorkDetails WORK =
-            new WorkDetails(UUID.randomUUID(), DAY, 125_000, "Schimb ulei", ServiceRecordStatus.DONE, null, List.of());
+    private static final WorkDetails WORK = new WorkDetails(
+            UUID.randomUUID(), DAY, 125_000, "Schimb ulei", ServiceRecordStatus.DONE, null, List.of(), Set.of());
 
     private final ServiceRecordRepository records = mock();
     private final Vehicle vehicle = mock();

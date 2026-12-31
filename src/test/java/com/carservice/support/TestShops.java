@@ -132,6 +132,13 @@ public final class TestShops {
                 .id();
     }
 
+    /** @return its path */
+    public String addMaintenance(Session caller, UUID vehicle, UUID template) {
+        String path = "/vehicles/" + vehicle + "/maintenance/" + template;
+        api.put(path).as(caller).json(Bodies.maintenance()).send().expect(200);
+        return path;
+    }
+
     /** @return the token in the address, for the history of the vehicle */
     public String share(Session caller, UUID vehicle) {
         String url = api.post("/share-links")

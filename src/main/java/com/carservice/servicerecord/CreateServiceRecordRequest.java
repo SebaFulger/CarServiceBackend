@@ -8,6 +8,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 record CreateServiceRecordRequest(
@@ -19,12 +20,14 @@ record CreateServiceRecordRequest(
         @NotNull ServiceRecordStatus status,
         @Size(max = 200) String warrantyNote,
         @Size(max = 50) List<@NotNull @Valid WorkLineRequest> lines,
+        @Size(max = 10) List<@NotNull UUID> jobTemplateIds,
         @Size(min = 3, max = 500) String mileageOverrideReason) {
 
+    /** Without the types, which may not exist. */
     WorkDetails details() {
         List<LineDetails> stored = lines == null
                 ? List.of()
                 : lines.stream().map(WorkLineRequest::details).toList();
-        return new WorkDetails(mechanicId, serviceDate, mileageKm, description, status, warrantyNote, stored);
+        return new WorkDetails(mechanicId, serviceDate, mileageKm, description, status, warrantyNote, stored, Set.of());
     }
 }

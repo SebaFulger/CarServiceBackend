@@ -26,4 +26,9 @@ interface JobTemplateRepository extends Repository<JobTemplate, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from JobTemplate t where t.id = :id")
     Optional<JobTemplate> findAndLock(UUID id);
+
+    /** Until this transaction is over, nobody changes or deletes them. */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select t from JobTemplate t where t.id in :ids order by t.id")
+    List<JobTemplate> findAndLockShared(Collection<UUID> ids);
 }

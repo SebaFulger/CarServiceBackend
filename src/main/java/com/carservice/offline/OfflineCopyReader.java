@@ -27,7 +27,7 @@ class OfflineCopyReader {
     private static final int DAYS_OF_WORK = 30;
 
     /** Counts up when a field is added to the copy. Otherwise phones would keep the old ones until something changes. */
-    private static final String SHAPE = "1";
+    private static final String SHAPE = "2";
 
     private final OfflineCopyRepository rows;
     private final WorkLines lines;

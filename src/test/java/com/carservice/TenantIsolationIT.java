@@ -10,6 +10,7 @@ import static com.carservice.support.Bodies.emailConfirmation;
 import static com.carservice.support.Bodies.erasure;
 import static com.carservice.support.Bodies.invitation;
 import static com.carservice.support.Bodies.link;
+import static com.carservice.support.Bodies.maintenance;
 import static com.carservice.support.Bodies.newCustomer;
 import static com.carservice.support.Bodies.newEmail;
 import static com.carservice.support.Bodies.newShareLink;
@@ -50,6 +51,7 @@ import java.nio.ByteBuffer;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.SortedMap;
 import java.util.SortedSet;
 import java.util.TreeMap;
@@ -88,13 +90,16 @@ class TenantIsolationIT {
             "POST /auth/login", "the shop follows from the account whose password is proven",
             "POST /auth/mobile/login", "the shop follows from the account whose password is proven");
 
-    /** Any key may be new in this shop, also one that the other has used. RequestKeyIT looks at what it does here. */
-    private static final Map<String, String> IDS_THAT_NAME_NOTHING = Map.of(
-            "POST /customers", "idempotencyKey",
-            "POST /vehicles", "idempotencyKey",
-            "POST /service-records", "idempotencyKey",
-            "PUT /service-records/{id}", "idempotencyKey",
-            "POST /uploads/attachments", "idempotencyKey");
+    /**
+     * Any key may be new in this shop, also one that the other has used. RequestKeyIT looks at what it does here. Types that
+     * do not exist are left out of a job, and MaintenanceIT compares those of another shop with made-up ones.
+     */
+    private static final Map<String, Set<String>> IDS_THAT_NAME_NOTHING = Map.of(
+            "POST /customers", Set.of("idempotencyKey"),
+            "POST /vehicles", Set.of("idempotencyKey"),
+            "POST /service-records", Set.of("idempotencyKey", "jobTemplateIds"),
+            "PUT /service-records/{id}", Set.of("idempotencyKey", "jobTemplateIds"),
+            "POST /uploads/attachments", Set.of("idempotencyKey"));
 
     /** What a request can borrow from a shop. */
     private record Belongings(
@@ -175,6 +180,7 @@ class TenantIsolationIT {
 
     private Belongings theirs;
     private Mine mine;
+    private UUID myTemplate;
     private Session myPhone;
     private Tokens tokens;
 
@@ -202,6 +208,7 @@ class TenantIsolationIT {
                 car.get("vin").toString(),
                 "Pavel");
         mine = openShop();
+        myTemplate = shops.addTemplate(mine.owner());
         Session colleague = shops.addColleague(mine.owner(), "MECHANIC");
         tokens = new Tokens(
                 shops.askForShop(newEmail()),
@@ -355,6 +362,33 @@ class TenantIsolationIT {
                         "id",
                         "JOB_TEMPLATE_NOT_FOUND",
                         their -> api.delete("/job-templates/" + their.template())),
+                new Borrowing(
+                        "GET /vehicles/{id}/maintenance",
+                        "id",
+                        "VEHICLE_NOT_FOUND",
+                        their -> api.get("/vehicles/" + their.vehicle() + "/maintenance")),
+                new Borrowing(
+                        "PUT /vehicles/{id}/maintenance/{jobTemplateId}",
+                        "id",
+                        "VEHICLE_NOT_FOUND",
+                        their -> api.put("/vehicles/" + their.vehicle() + "/maintenance/" + myTemplate)
+                                .json(maintenance())),
+                new Borrowing(
+                        "PUT /vehicles/{id}/maintenance/{jobTemplateId}",
+                        "jobTemplateId",
+                        "JOB_TEMPLATE_NOT_FOUND",
+                        their -> api.put("/vehicles/" + mine.vehicle() + "/maintenance/" + their.template())
+                                .json(maintenance())),
+                new Borrowing(
+                        "DELETE /vehicles/{id}/maintenance/{jobTemplateId}",
+                        "id",
+                        "VEHICLE_NOT_FOUND",
+                        their -> api.delete("/vehicles/" + their.vehicle() + "/maintenance/" + myTemplate)),
+                new Borrowing(
+                        "DELETE /vehicles/{id}/maintenance/{jobTemplateId}",
+                        "jobTemplateId",
+                        "MAINTENANCE_NOT_FOUND",
+                        their -> api.delete("/vehicles/" + mine.vehicle() + "/maintenance/" + their.template())),
                 new Borrowing(
                         "GET /search", null, "nothing found", their -> api.get("/search?q=" + their.customerName())),
                 new Borrowing("GET /search", null, "nothing found", their -> api.get("/search?q=" + their.plate())),
@@ -678,7 +712,7 @@ class TenantIsolationIT {
             }
         }
 
-        IDS_THAT_NAME_NOTHING.forEach((endpoint, id) -> covered.get(endpoint).add(id));
+        IDS_THAT_NAME_NOTHING.forEach((endpoint, ids) -> covered.get(endpoint).addAll(ids));
 
         SortedMap<String, SortedSet<String>> ofShops = endpoints.ids();
         // Nobody of a shop gets into the platform area. AdminIT and RolesIT try each endpoint.

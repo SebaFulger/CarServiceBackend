@@ -94,6 +94,10 @@ public class Vehicle extends BusinessEntity {
                 customerId);
     }
 
+    public @Nullable Integer getMileageKm() {
+        return mileageKm;
+    }
+
     public @Nullable UUID getCustomerId() {
         return customerId;
     }

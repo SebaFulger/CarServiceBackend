@@ -229,7 +229,7 @@ class ExportServiceTest {
 
     private static ServiceRecordResponse job(UUID id) {
         return new ServiceRecordResponse(
-                id, null, null, null, null, 0, null, null, null, List.of(), null, null, null, 0);
+                id, null, null, null, null, 0, null, null, null, List.of(), List.of(), null, null, null, 0);
     }
 
     /** Named by their ids. Created late in the evening in UTC, which is the next day in Romania. */

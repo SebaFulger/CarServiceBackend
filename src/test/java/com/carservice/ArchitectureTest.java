@@ -81,6 +81,8 @@ class ArchitectureTest {
             .definedBy("com.carservice.attachment..")
             .layer("servicerecord")
             .definedBy("com.carservice.servicerecord..")
+            .layer("maintenance")
+            .definedBy("com.carservice.maintenance..")
             .layer("jobtemplate")
             .definedBy("com.carservice.jobtemplate..")
             .layer("vehicle")
@@ -117,11 +119,22 @@ class ArchitectureTest {
             .mayOnlyBeAccessedByLayers("auth", "push", "document", "offline", "erasure")
             .whereLayer("servicerecord")
             .mayOnlyBeAccessedByLayers("auth", "push", "document", "offline", "erasure", "attachment")
-            .whereLayer("jobtemplate")
+            .whereLayer("maintenance")
             .mayOnlyBeAccessedByLayers("auth", "push", "document", "offline", "erasure", "attachment", "servicerecord")
+            .whereLayer("jobtemplate")
+            .mayOnlyBeAccessedByLayers(
+                    "auth", "push", "document", "offline", "erasure", "attachment", "servicerecord", "maintenance")
             .whereLayer("vehicle")
             .mayOnlyBeAccessedByLayers(
-                    "auth", "push", "document", "offline", "erasure", "attachment", "servicerecord", "jobtemplate")
+                    "auth",
+                    "push",
+                    "document",
+                    "offline",
+                    "erasure",
+                    "attachment",
+                    "servicerecord",
+                    "maintenance",
+                    "jobtemplate")
             .whereLayer("customer")
             .mayOnlyBeAccessedByLayers(
                     "auth",
@@ -131,6 +144,7 @@ class ArchitectureTest {
                     "erasure",
                     "attachment",
                     "servicerecord",
+                    "maintenance",
                     "jobtemplate",
                     "vehicle")
             .whereLayer("user")
@@ -142,6 +156,7 @@ class ArchitectureTest {
                     "erasure",
                     "attachment",
                     "servicerecord",
+                    "maintenance",
                     "jobtemplate",
                     "vehicle",
                     "customer")
@@ -154,6 +169,7 @@ class ArchitectureTest {
                     "erasure",
                     "attachment",
                     "servicerecord",
+                    "maintenance",
                     "jobtemplate",
                     "vehicle",
                     "customer",
@@ -167,6 +183,7 @@ class ArchitectureTest {
                     "erasure",
                     "attachment",
                     "servicerecord",
+                    "maintenance",
                     "jobtemplate",
                     "vehicle",
                     "customer",
@@ -181,6 +198,7 @@ class ArchitectureTest {
                     "erasure",
                     "attachment",
                     "servicerecord",
+                    "maintenance",
                     "jobtemplate",
                     "vehicle",
                     "customer",
@@ -195,6 +213,7 @@ class ArchitectureTest {
                     "erasure",
                     "attachment",
                     "servicerecord",
+                    "maintenance",
                     "jobtemplate",
                     "vehicle",
                     "customer",
@@ -209,6 +228,7 @@ class ArchitectureTest {
                     "erasure",
                     "attachment",
                     "servicerecord",
+                    "maintenance",
                     "jobtemplate",
                     "vehicle",
                     "customer",
@@ -223,6 +243,7 @@ class ArchitectureTest {
                     "erasure",
                     "attachment",
                     "servicerecord",
+                    "maintenance",
                     "jobtemplate",
                     "vehicle",
                     "customer",

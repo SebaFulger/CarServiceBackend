@@ -44,6 +44,9 @@ info:
       it does not know as "other", and never fails because of it.
     - Two more origins may read answers from a script: `capacitor://localhost` and `https://localhost`, the apps. They can
       read the headers `Date`, `ETag`, `Retry-After` and `X-Request-Id`. No cookie ever goes there.
+    - **Two fields differ from "a field that is left out is cleared"**, because apps from before do not know them:
+      `jobTemplateIds` of a job and `maintenance` of a template. Left out, they stay as they are. An empty list or object
+      clears them.
 servers:
   - url: /api/v1
 security:
@@ -63,6 +66,8 @@ tags:
     description: Work done on vehicles
   - name: job-templates
     description: Common jobs that fill in a new service record
+  - name: reminders
+    description: What vehicles need next, and what customers were told
   - name: files
     description: Photos, documents and the shop's logo
   - name: search
@@ -1096,6 +1101,69 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         default: { $ref: "#/components/responses/Error" }
 
+  /vehicles/{id}/maintenance:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [reminders]
+      operationId: listMaintenance
+      summary: What a vehicle needs again, and when
+      description: |
+        Roles: any. The first due first, those without a day last. One for each type of work, so there is no paging. The papers
+        of the vehicle are on the vehicle itself.
+      responses:
+        "200":
+          description: Maintenance of the vehicle
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MaintenancePlan" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /vehicles/{id}/maintenance/{jobTemplateId}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - name: jobTemplateId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [reminders]
+      operationId: setMaintenance
+      summary: Give a vehicle its own interval, or note work that was done elsewhere
+      description: |
+        Roles: OWNER, MECHANIC. 404 `VEHICLE_NOT_FOUND` or `JOB_TEMPLATE_NOT_FOUND`.
+
+        With an interval, the vehicle keeps it as its own. Without one it follows the template, and `intervalKm` is `REQUIRED` if
+        the template has none. `doneOn` and `doneKm` say when this was last done in another shop. `doneOn` is `REQUIRED` if this
+        shop has never done it. The later of the two counts, so a job done here after that wins.
+
+        Send the `version` of the maintenance that is there. If there is one and `version` is left out or old, 409
+        `STALE_VERSION`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetMaintenanceRequest" }
+      responses:
+        "200":
+          description: Maintenance saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Maintenance" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [reminders]
+      operationId: deleteMaintenance
+      summary: Stop reminding of this work for a vehicle
+      description: "Roles: OWNER, MECHANIC. It begins again with the next job of this type."
+      responses:
+        "204": { description: Stopped }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
   /service-records:
     get:
       tags: [service-records]
@@ -1164,6 +1232,9 @@ paths:
         the nearest later day that has work, and has to lie between the two. If the later one has less, the odometer was
         replaced in between, and it may belong to either. So after a new odometer nobody needs a reason again. An owner can save it anyway with `mileageOverrideReason`, which goes into the audit log. Anyone
         else who sends a reason gets 403.
+
+        `jobTemplateIds` says which types of work this was. When the job is finished, the vehicle is reminded of them anew. Ids
+        that do not exist in the shop are left out, so that a job from a phone is not lost over a deleted template.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -1963,6 +2034,7 @@ components:
         - VEHICLE_NOT_FOUND
         - SERVICE_RECORD_NOT_FOUND
         - JOB_TEMPLATE_NOT_FOUND
+        - MAINTENANCE_NOT_FOUND
         - ATTACHMENT_NOT_FOUND
         - SHARE_LINK_NOT_FOUND
         - USER_NOT_FOUND
@@ -2608,7 +2680,8 @@ components:
 
     ServiceRecord:
       type: object
-      required: [id, vehicle, mechanic, serviceDate, mileageKm, description, status, lines, total, createdAt, updatedAt, version]
+      required:
+        [id, vehicle, mechanic, serviceDate, mileageKm, description, status, lines, jobTemplates, total, createdAt, updatedAt, version]
       properties:
         id: { type: string, format: uuid }
         vehicle: { $ref: "#/components/schemas/VehicleSummary" }
@@ -2622,6 +2695,10 @@ components:
         lines:
           type: array
           items: { $ref: "#/components/schemas/WorkLine" }
+        jobTemplates:
+          type: array
+          description: Which types of work this was. Deleted templates are not in it.
+          items: { $ref: "#/components/schemas/JobTemplateSummary" }
         total: { type: number, description: Sum of the lines in the shop's currency. }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
@@ -2703,6 +2780,10 @@ components:
             In the order they are shown. May be empty or left out. An error in one is reported on `lines[2].quantity`. If
             the total would be over 9999999999.99, the error is `OUT_OF_RANGE` on `lines`.
           items: { $ref: "#/components/schemas/WorkLineInput" }
+        jobTemplateIds:
+          type: array
+          maxItems: 10
+          items: { type: string, format: uuid }
         mileageOverrideReason: { $ref: "#/components/schemas/MileageOverrideReason" }
 
     UpdateServiceRecordRequest:
@@ -2723,12 +2804,17 @@ components:
             In the order they are shown. May be empty or left out. An error in one is reported on `lines[2].quantity`. If
             the total would be over 9999999999.99, the error is `OUT_OF_RANGE` on `lines`.
           items: { $ref: "#/components/schemas/WorkLineInput" }
+        jobTemplateIds:
+          type: array
+          maxItems: 10
+          description: Stay as they are if they are left out.
+          items: { type: string, format: uuid }
         mileageOverrideReason: { $ref: "#/components/schemas/MileageOverrideReason" }
         version: { type: integer, format: int32 }
 
     JobTemplate:
       type: object
-      required: [id, name, lines, updatedAt, version]
+      required: [id, name, lines, maintenance, updatedAt, version]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -2737,6 +2823,7 @@ components:
         lines:
           type: array
           items: { $ref: "#/components/schemas/JobTemplateLine" }
+        maintenance: { $ref: "#/components/schemas/MaintenanceInterval" }
         updatedAt: { type: string, format: date-time }
         version: { type: integer, format: int32 }
 
@@ -2776,6 +2863,7 @@ components:
           type: array
           maxItems: 50
           items: { $ref: "#/components/schemas/JobTemplateLine" }
+        maintenance: { $ref: "#/components/schemas/MaintenanceInterval" }
 
     UpdateJobTemplateRequest:
       type: object
@@ -2789,7 +2877,61 @@ components:
           type: array
           maxItems: 50
           items: { $ref: "#/components/schemas/JobTemplateLine" }
+        maintenance:
+          description: Stays as it is if it is left out. Applies to a vehicle from the next job of this type on.
+          $ref: "#/components/schemas/MaintenanceInterval"
         version: { type: integer, format: int32 }
+
+    JobTemplateSummary:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+
+    MaintenanceInterval:
+      type: object
+      description: Whichever is reached first. Empty for work that does not come back by itself.
+      properties:
+        intervalKm: { type: integer, format: int32, minimum: 500, maximum: 500000 }
+        intervalMonths: { type: integer, format: int32, minimum: 1, maximum: 240 }
+
+    Maintenance:
+      type: object
+      required: [jobTemplate, ownInterval, lastDoneOn, estimated, version]
+      properties:
+        jobTemplate: { $ref: "#/components/schemas/JobTemplateSummary" }
+        intervalKm: { type: integer, format: int32 }
+        intervalMonths: { type: integer, format: int32 }
+        ownInterval: { type: boolean, description: "False if it follows the template, from the next job on." }
+        lastDoneOn: { type: string, format: date }
+        lastDoneKm: { type: integer, format: int32 }
+        lastServiceRecordId: { type: string, format: uuid, description: Left out if it was done elsewhere. }
+        nextDueOn: { type: string, format: date, description: By months. }
+        nextDueKm: { type: integer, format: int32, description: By kilometres. }
+        dueOn:
+          type: string
+          format: date
+          description: The day that counts, which is the earlier one. Left out if there are only kilometres and nobody can say when.
+        estimated: { type: boolean, description: "Whether `dueOn` is worked out from how the vehicle was driven so far." }
+        version: { type: integer, format: int32 }
+
+    MaintenancePlan:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Maintenance" }
+
+    SetMaintenanceRequest:
+      type: object
+      properties:
+        intervalKm: { type: integer, format: int32, minimum: 500, maximum: 500000 }
+        intervalMonths: { type: integer, format: int32, minimum: 1, maximum: 240 }
+        doneOn: { type: string, format: date, description: From 1950-01-01 to today in the shop's time zone. }
+        doneKm: { type: integer, format: int32, minimum: 0, maximum: 9999999 }
+        version: { type: integer, format: int32, description: Left out for the first time. }
 
     AttachmentKind:
       type: string
@@ -3005,6 +3147,8 @@ components:
         - currency
         - customerId
         - description
+        - doneKm
+        - doneOn
         - email
         - emailConsent
         - engine
@@ -3014,6 +3158,10 @@ components:
         - fullName
         - inspectionExpiresOn
         - insuranceExpiresOn
+        - intervalKm
+        - intervalMonths
+        - jobTemplateId
+        - jobTemplateIds
         - kind
         - labourRate
         - language

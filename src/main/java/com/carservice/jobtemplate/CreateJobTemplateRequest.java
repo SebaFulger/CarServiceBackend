@@ -10,9 +10,11 @@ record CreateJobTemplateRequest(
         @NotBlank @Size(max = 120) String name,
         @Size(max = 4000) String description,
         @Size(max = 200) String warrantyNote,
-        @Size(max = 50) List<@NotNull @Valid TemplateLine> lines) {
+        @Size(max = 50) List<@NotNull @Valid TemplateLine> lines,
+        @Valid MaintenanceInterval maintenance) {
 
     JobTemplateDetails details() {
-        return new JobTemplateDetails(name, description, warrantyNote, lines);
+        return new JobTemplateDetails(
+                name, description, warrantyNote, lines, maintenance == null ? MaintenanceInterval.NONE : maintenance);
     }
 }

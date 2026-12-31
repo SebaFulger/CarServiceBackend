@@ -70,6 +70,7 @@ class ServiceRecordIT {
                         "status",
                         "warrantyNote",
                         "lines",
+                        "jobTemplates",
                         "total",
                         "createdAt",
                         "updatedAt",
@@ -295,7 +296,7 @@ class ServiceRecordIT {
                         .text())
                 .contains("\"total\":0.03,");
         assertThat(create(owner, withLines(vehicle, owner)).expect(201).text())
-                .contains("\"lines\":[],\"total\":0.00,");
+                .contains("\"lines\":[],\"jobTemplates\":[],\"total\":0.00,");
     }
 
     @Test

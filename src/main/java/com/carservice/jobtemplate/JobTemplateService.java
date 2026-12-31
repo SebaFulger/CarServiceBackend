@@ -17,10 +17,12 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -30,6 +32,7 @@ public class JobTemplateService {
     private final JobTemplateLineRepository lines;
     private final ShopRepository shops;
     private final AuditLog auditLog;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
     JobTemplateService(
@@ -37,11 +40,13 @@ public class JobTemplateService {
             JobTemplateLineRepository lines,
             ShopRepository shops,
             AuditLog auditLog,
+            ApplicationEventPublisher events,
             Clock clock) {
         this.templates = templates;
         this.lines = lines;
         this.shops = shops;
         this.auditLog = auditLog;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -61,6 +66,15 @@ public class JobTemplateService {
         return found.stream()
                 .map(template -> JobTemplateResponse.from(template, linesOf.getOrDefault(template.getId(), List.of())))
                 .toList();
+    }
+
+    /** How often each of these comes back, without those that are gone. They stay so until the caller's transaction is over. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Map<UUID, MaintenanceInterval> findAndLockIntervals(Collection<UUID> ids) {
+        return ids.isEmpty()
+                ? Map.of()
+                : templates.findAndLockShared(ids).stream()
+                        .collect(Collectors.toMap(JobTemplate::getId, JobTemplate::maintenance));
     }
 
     @Transactional(readOnly = true)
@@ -84,7 +98,7 @@ public class JobTemplateService {
         JobTemplate template = find(id);
         template.requireVersion(request.version());
         JobTemplateDetails before = template.details(linesOf(id));
-        JobTemplateDetails after = request.details();
+        JobTemplateDetails after = request.details(before.maintenance());
         if (!after.equals(before)) {
             template.updateDetails(after, clock.instant());
             // Before its lines: someone who saves at the same moment waits here, and then fails on the version.
@@ -102,6 +116,7 @@ public class JobTemplateService {
         JobTemplate template = templates.findAndLock(id).orElseThrow(JobTemplateService::notFound);
         logChange(me, AuditAction.DELETED, id, template.details(linesOf(id)), null);
         templates.delete(template);
+        events.publishEvent(new JobTemplateDeleted(id));
     }
 
     /** Part of the transaction that changes the currency, which has locked the shop. */
