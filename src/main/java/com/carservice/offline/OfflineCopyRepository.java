@@ -2,6 +2,7 @@ package com.carservice.offline;
 
 import com.carservice.servicerecord.ServiceRecordItem;
 import com.carservice.vehicle.Vehicle;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
@@ -37,6 +38,10 @@ interface OfflineCopyRepository extends Repository<Vehicle, UUID> {
             concat(cast(t.id as string), ' ', cast(t.version as string)), 0L)) from JobTemplate t""")
     Long sumUpTemplates();
 
+    @Query("select " + SUM_OF + """
+            concat(cast(a.id as string), ' ', cast(a.version as string)), 0L)) """ + APPOINTMENTS)
+    Long sumUpAppointments(Instant from, Instant to);
+
     /** Only what the copy shows of a colleague. A new password is no reason to send it again. */
     @Query("select " + SUM_OF + "concat(cast(u.id as string), ' ', u.fullName), 0L)) from User u")
     Long sumUpNames();
@@ -51,6 +56,10 @@ interface OfflineCopyRepository extends Repository<Vehicle, UUID> {
 
     @Query("select t.id from JobTemplate t order by t.name, t.id")
     List<UUID> findTemplates(Limit limit);
+
+    /** The next one first. */
+    @Query("select a.id " + APPOINTMENTS + " order by a.startsAt, a.id")
+    List<UUID> findAppointments(Instant from, Instant to, Limit limit);
 
     @Query("""
             select new com.carservice.offline.VehicleOfOwner(v, c)
@@ -72,4 +81,6 @@ interface OfflineCopyRepository extends Repository<Vehicle, UUID> {
     String SUM_OF = "function('bit_xor' as Long, function('hashtextextended' as Long, ";
 
     String WORK = " from ServiceRecord r where r.status in (DRAFT, IN_PROGRESS) or r.serviceDate >= :from";
+
+    String APPOINTMENTS = " from Appointment a where a.startsAt >= :from and a.startsAt < :to";
 }

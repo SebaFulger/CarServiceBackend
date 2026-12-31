@@ -139,6 +139,26 @@ public final class TestShops {
         return path;
     }
 
+    /** For somebody whose car nobody knows, and with nobody who does it. */
+    public UUID addAppointment(Session caller) {
+        return api.post("/appointments")
+                .as(caller)
+                .json(Bodies.newAppointment())
+                .send()
+                .expect(201)
+                .id();
+    }
+
+    /** Of the whole shop. */
+    public UUID addTimeOff(Session owner) {
+        return api.post("/time-off")
+                .as(owner)
+                .json(Bodies.newTimeOff())
+                .send()
+                .expect(201)
+                .id();
+    }
+
     /** @return the token in the address, for the history of the vehicle */
     public String share(Session caller, UUID vehicle) {
         String url = api.post("/share-links")

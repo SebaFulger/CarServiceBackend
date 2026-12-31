@@ -1,6 +1,6 @@
 package com.carservice.attachment;
 
-import com.carservice.servicerecord.MechanicSummary;
+import com.carservice.user.MechanicSummary;
 import java.time.Instant;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;

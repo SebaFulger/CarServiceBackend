@@ -2,6 +2,7 @@ package com.carservice;
 
 import static com.carservice.support.Bodies.acceptance;
 import static com.carservice.support.Bodies.accountDeletion;
+import static com.carservice.support.Bodies.appointmentChange;
 import static com.carservice.support.Bodies.closure;
 import static com.carservice.support.Bodies.colleagueChange;
 import static com.carservice.support.Bodies.customerChange;
@@ -11,11 +12,13 @@ import static com.carservice.support.Bodies.erasure;
 import static com.carservice.support.Bodies.invitation;
 import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.maintenance;
+import static com.carservice.support.Bodies.newAppointment;
 import static com.carservice.support.Bodies.newCustomer;
 import static com.carservice.support.Bodies.newEmail;
 import static com.carservice.support.Bodies.newShareLink;
 import static com.carservice.support.Bodies.newShop;
 import static com.carservice.support.Bodies.newTemplate;
+import static com.carservice.support.Bodies.newTimeOff;
 import static com.carservice.support.Bodies.newVehicle;
 import static com.carservice.support.Bodies.newWork;
 import static com.carservice.support.Bodies.ownChange;
@@ -25,6 +28,7 @@ import static com.carservice.support.Bodies.passwordReset;
 import static com.carservice.support.Bodies.pushDevice;
 import static com.carservice.support.Bodies.refresh;
 import static com.carservice.support.Bodies.registration;
+import static com.carservice.support.Bodies.settingsChange;
 import static com.carservice.support.Bodies.shopChange;
 import static com.carservice.support.Bodies.signIn;
 import static com.carservice.support.Bodies.templateChange;
@@ -127,6 +131,14 @@ class RolesIT {
             GET /vehicles/{id}/maintenance | 200 200 200 401
             PUT /vehicles/{id}/maintenance/{jobTemplateId} | 200 200 403 401
             DELETE /vehicles/{id}/maintenance/{jobTemplateId} | 204 204 403 401
+            GET /appointments             | 200 200 200 401
+            POST /appointments            | 201 201 403 401
+            GET /appointments/{id}        | 200 200 200 401
+            PUT /appointments/{id}        | 200 200 403 401
+            POST /time-off                | 201 403 403 401
+            DELETE /time-off/{id}         | 204 403 403 401
+            GET /shop/settings            | 200 200 200 401
+            PUT /shop/settings            | 200 403 403 401
             GET /service-records          | 200 200 200 401
             POST /service-records         | 201 201 403 401
             GET /service-records/{id}     | 200 200 200 401
@@ -350,6 +362,16 @@ class RolesIT {
                         .json(maintenance());
             case "DELETE /vehicles/{id}/maintenance/{jobTemplateId}" ->
                 api.delete(shops.addMaintenance(team.owner(), addVehicle(), addTemplate()));
+            case "GET /appointments" -> api.get("/appointments?from=2027-01-11&to=2027-01-17");
+            case "POST /appointments" -> api.post("/appointments").json(newAppointment());
+            case "GET /appointments/{id}" -> api.get("/appointments/" + shops.addAppointment(team.owner()));
+            case "PUT /appointments/{id}" ->
+                api.put("/appointments/" + shops.addAppointment(team.owner())).json(appointmentChange(0));
+            case "POST /time-off" -> api.post("/time-off").json(newTimeOff());
+            case "DELETE /time-off/{id}" -> api.delete("/time-off/" + shops.addTimeOff(team.owner()));
+            case "GET /shop/settings" -> api.get("/shop/settings");
+            // Nobody has saved any before the owner does.
+            case "PUT /shop/settings" -> api.put("/shop/settings").json(settingsChange(-1));
             case "DELETE /vehicles/{id}" -> api.delete("/vehicles/" + addVehicle());
             case "POST /service-records" -> api.post("/service-records").json(newWork(addVehicle(), caller.userId()));
             case "GET /service-records/{id}" -> api.get("/service-records/" + addWork());

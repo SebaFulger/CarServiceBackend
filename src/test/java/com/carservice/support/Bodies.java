@@ -1,6 +1,7 @@
 package com.carservice.support;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -262,6 +263,55 @@ public final class Bodies {
     public static Map<String, Object> maintenance() {
         return new HashMap<>(
                 Map.of("intervalKm", 15_000, "intervalMonths", 12, "doneOn", "2026-01-10", "doneKm", 120_000));
+    }
+
+    /**
+     * In a month, asked for by somebody whose car nobody knows. Without a mechanic, who has to exist. Nobody is busy with it, so
+     * a test can have any number of them.
+     */
+    public static Map<String, Object> newAppointment() {
+        return new HashMap<>(Map.of(
+                "day",
+                LocalDate.now().plusDays(30).toString(),
+                "startTime",
+                "10:00",
+                "endTime",
+                "11:00",
+                "status",
+                "REQUESTED",
+                "contactName",
+                "Ion Popescu",
+                "contactPhone",
+                "0700 000 103",
+                "notes",
+                "Zgomot la frânare"));
+    }
+
+    public static Map<String, Object> appointmentChange(int version) {
+        return with(with(newAppointment(), "startTime", "10:30"), "version", version);
+    }
+
+    /** Two days in a month, for the whole shop. */
+    public static Map<String, Object> newTimeOff() {
+        return new HashMap<>(Map.of(
+                "fromDay",
+                LocalDate.now().plusDays(30).toString(),
+                "toDay",
+                LocalDate.now().plusDays(31).toString(),
+                "notes",
+                "Concediu"));
+    }
+
+    public static Map<String, Object> settingsChange(int version) {
+        return new HashMap<>(Map.of(
+                "openingHours",
+                List.of(
+                        Map.of("weekday", "SATURDAY", "opens", "09:00", "closes", "13:00"),
+                        Map.of("weekday", "MONDAY", "opens", "08:30", "closes", "18:00")),
+                "notices",
+                List.of(),
+                "version",
+                version));
     }
 
     public static Map<String, Object> templateChange(int version) {

@@ -44,6 +44,8 @@ info:
       it does not know as "other", and never fails because of it.
     - Two more origins may read answers from a script: `capacitor://localhost` and `https://localhost`, the apps. They can
       read the headers `Date`, `ETag`, `Retry-After` and `X-Request-Id`. No cookie ever goes there.
+    - Times of appointments are a day and two times on the clock of the shop, such as `2027-01-12`, `10:00` and `11:30`. A
+      client never converts them, whatever time zone it is in.
     - **Two fields differ from "a field that is left out is cleared"**, because apps from before do not know them:
       `jobTemplateIds` of a job and `maintenance` of a template. Left out, they stay as they are. An empty list or object
       clears them.
@@ -66,6 +68,8 @@ tags:
     description: Work done on vehicles
   - name: job-templates
     description: Common jobs that fill in a new service record
+  - name: appointments
+    description: The calendar of the shop
   - name: reminders
     description: What vehicles need next, and what customers were told
   - name: files
@@ -701,6 +705,40 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         default: { $ref: "#/components/responses/Error" }
 
+  /shop/settings:
+    get:
+      tags: [shop]
+      operationId: getShopSettings
+      summary: Opening hours and messages to customers
+      description: "Roles: any."
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShopSettings" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [shop]
+      operationId: updateShopSettings
+      summary: Change opening hours and messages to customers
+      description: |
+        Roles: OWNER. A shop without a phone number cannot switch messages on: `INVALID_VALUE` on `notices`, because a customer has to
+        be able to reach whoever writes to them.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateShopSettingsRequest" }
+      responses:
+        "200":
+          description: Settings saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShopSettings" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
   /shop/logo:
     delete:
       tags: [shop]
@@ -1101,6 +1139,145 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         default: { $ref: "#/components/responses/Error" }
 
+  /appointments:
+    get:
+      tags: [appointments]
+      operationId: getCalendar
+      summary: Appointments and time off of some days
+      description: |
+        Roles: any. By start, then by `id`. Filters combine. An id that does not exist in the shop gives an empty calendar.
+        Time off is there whatever the filter for the vehicle says, and with `mechanicId` only for that colleague and the
+        whole shop. At most 366 days and 1,000 appointments: `complete` says whether there were more.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: First day, inclusive
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          description: Last day, inclusive. Earlier than `from`, or more than 365 days later, is a 400.
+          schema: { type: string, format: date }
+        - name: mechanicId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: vehicleId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The calendar
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Calendar" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [appointments]
+      operationId: createAppointment
+      summary: Book an appointment
+      description: |
+        Roles: OWNER, MECHANIC, for any colleague or for nobody yet. 404 `VEHICLE_NOT_FOUND` or `USER_NOT_FOUND`. The customer
+        is the one the vehicle has now. Without a vehicle `contactName` is `REQUIRED`.
+
+        409 `MECHANIC_BUSY`, with `TAKEN` on `startTime`, if the colleague has another appointment that is `CONFIRMED` or
+        `IN_SHOP`, or time off, at that time. One may begin when the other ends. An appointment that is only `REQUESTED` keeps nobody busy.
+
+        A day before today, or more than two years ahead, is `OUT_OF_RANGE`. So are an end that is not after the start, and a
+        time that the clock skips in spring.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateAppointmentRequest" }
+      responses:
+        "201":
+          description: Appointment booked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Appointment" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /appointments/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [appointments]
+      operationId: getAppointment
+      summary: One appointment
+      description: "Roles: any."
+      responses:
+        "200":
+          description: Appointment
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Appointment" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [appointments]
+      operationId: updateAppointment
+      summary: Move, change or cancel an appointment
+      description: |
+        Roles: OWNER, MECHANIC. Same rules and refusals as `createAppointment`. The day is only checked if it changes. Any
+        status can follow any other: people press the wrong button, and nothing else hangs on it. An appointment is
+        cancelled with the status `CANCELLED` and never deleted. Another vehicle brings its customer along.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateAppointmentRequest" }
+      responses:
+        "200":
+          description: Appointment updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Appointment" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /time-off:
+    post:
+      tags: [appointments]
+      operationId: createTimeOff
+      summary: Note that a colleague is away, or that the shop is closed
+      description: |
+        Roles: OWNER. Whole days, at most 60. Without `mechanicId` it is the whole shop, which is shown in the calendar and
+        refuses nothing. For a colleague 409 `MECHANIC_BUSY`, with `TAKEN` on `fromDay`, if they have an appointment then: it
+        has to be moved first. 404 `USER_NOT_FOUND`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateTimeOffRequest" }
+      responses:
+        "201":
+          description: Time off noted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TimeOff" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /time-off/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      tags: [appointments]
+      operationId: deleteTimeOff
+      summary: Take time off back
+      description: "Roles: OWNER."
+      responses:
+        "204": { description: Gone }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
   /vehicles/{id}/maintenance:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -1109,8 +1286,8 @@ paths:
       operationId: listMaintenance
       summary: What a vehicle needs again, and when
       description: |
-        Roles: any. The first due first, those without a day last. One for each type of work, so there is no paging. The papers
-        of the vehicle are on the vehicle itself.
+        Roles: any. The first due first, those without a day last. One for each type of work, so there is no paging. At most 200
+        are listed. The papers of the vehicle are on the vehicle itself.
       responses:
         "200":
           description: Maintenance of the vehicle
@@ -1235,6 +1412,10 @@ paths:
 
         `jobTemplateIds` says which types of work this was. When the job is finished, the vehicle is reminded of them anew. Ids
         that do not exist in the shop are left out, so that a job from a phone is not lost over a deleted template.
+
+        `appointmentId` ties the job to its appointment. That one becomes `IN_SHOP` if it was `CONFIRMED`, and `DONE` with the job.
+        An appointment without a vehicle gets this one, with its customer. 404 `APPOINTMENT_NOT_FOUND`, and `INVALID_VALUE` on
+        `appointmentId` if it is for another vehicle.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -1538,6 +1719,7 @@ paths:
         - `vehicles`: at most 5,000, the ones changed last.
         - `serviceRecords`: all that are `DRAFT` or `IN_PROGRESS`, and those of the last 30 days. At most 500, newest first.
         - `jobTemplates`: at most 200, by name.
+        - `appointments`: of today and the next three days, at most 200, by start.
 
         429 `RATE_LIMITED` if too many copies are being sent at that moment, in the shop or in all shops together. That
         never refuses a 304.
@@ -1981,6 +2163,7 @@ components:
         `EMAIL_TAKEN`, `LICENSE_PLATE_TAKEN`, `VIN_TAKEN` and `TEMPLATE_NAME_TAKEN` name the field in `fieldErrors` with
         code `TAKEN`, `MILEAGE_CONFLICT` with code `OUT_OF_ORDER`. `STALE_VERSION`, `LAST_OWNER`, `CURRENCY_LOCKED` and
         `STORAGE_FULL` concern the whole resource.
+        `MECHANIC_BUSY` names `startTime` or `fromDay` with code `TAKEN`.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ApiError" }
@@ -2035,6 +2218,8 @@ components:
         - SERVICE_RECORD_NOT_FOUND
         - JOB_TEMPLATE_NOT_FOUND
         - MAINTENANCE_NOT_FOUND
+        - APPOINTMENT_NOT_FOUND
+        - TIME_OFF_NOT_FOUND
         - ATTACHMENT_NOT_FOUND
         - SHARE_LINK_NOT_FOUND
         - USER_NOT_FOUND
@@ -2785,6 +2970,7 @@ components:
           type: array
           maxItems: 10
           items: { type: string, format: uuid }
+        appointmentId: { type: string, format: uuid }
         mileageOverrideReason: { $ref: "#/components/schemas/MileageOverrideReason" }
 
     UpdateServiceRecordRequest:
@@ -2881,6 +3067,162 @@ components:
         maintenance:
           description: Stays as it is if it is left out. Applies to a vehicle from the next job of this type on.
           $ref: "#/components/schemas/MaintenanceInterval"
+        version: { type: integer, format: int32 }
+
+    TimeOfDay:
+      type: string
+      description: On the clock of the shop.
+      pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+
+    AppointmentStatus:
+      type: string
+      description: |
+        `REQUESTED` was asked for and not promised yet. `CONFIRMED` and `IN_SHOP` keep the mechanic busy, the others do not.
+      enum: [REQUESTED, CONFIRMED, IN_SHOP, DONE, CANCELLED, NO_SHOW]
+
+    Appointment:
+      type: object
+      required: [id, day, startTime, endTime, status, createdAt, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        day: { type: string, format: date }
+        startTime: { $ref: "#/components/schemas/TimeOfDay" }
+        endTime: { $ref: "#/components/schemas/TimeOfDay" }
+        status: { $ref: "#/components/schemas/AppointmentStatus" }
+        mechanic:
+          description: Left out while nobody has been chosen.
+          $ref: "#/components/schemas/MechanicSummary"
+        vehicle: { $ref: "#/components/schemas/VehicleSummary" }
+        customer:
+          description: Who has the appointment. Stays when the vehicle gets another owner.
+          $ref: "#/components/schemas/CustomerSummary"
+        contactName: { type: string, description: Emptied 30 days after the appointment. }
+        contactPhone: { type: string }
+        notes: { type: string }
+        serviceRecordId: { type: string, format: uuid, description: The job that came of it. }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, format: int32 }
+
+    CreateAppointmentRequest:
+      type: object
+      required: [day, startTime, endTime, status]
+      properties:
+        day: { type: string, format: date }
+        startTime: { $ref: "#/components/schemas/TimeOfDay" }
+        endTime: { $ref: "#/components/schemas/TimeOfDay" }
+        status: { $ref: "#/components/schemas/AppointmentStatus" }
+        mechanicId: { type: string, format: uuid }
+        vehicleId: { type: string, format: uuid }
+        contactName: { type: string, maxLength: 120, description: Ignored with a vehicle. }
+        contactPhone: { $ref: "#/components/schemas/Phone" }
+        notes: { type: string, maxLength: 500, description: What there is to do. Customers never see it. }
+
+    UpdateAppointmentRequest:
+      type: object
+      description: Same field rules as `CreateAppointmentRequest`.
+      required: [day, startTime, endTime, status, version]
+      properties:
+        day: { type: string, format: date }
+        startTime: { $ref: "#/components/schemas/TimeOfDay" }
+        endTime: { $ref: "#/components/schemas/TimeOfDay" }
+        status: { $ref: "#/components/schemas/AppointmentStatus" }
+        mechanicId: { type: string, format: uuid }
+        vehicleId: { type: string, format: uuid }
+        contactName: { type: string, maxLength: 120 }
+        contactPhone: { $ref: "#/components/schemas/Phone" }
+        notes: { type: string, maxLength: 500 }
+        version: { type: integer, format: int32 }
+
+    TimeOff:
+      type: object
+      required: [id, fromDay, toDay]
+      properties:
+        id: { type: string, format: uuid }
+        mechanic:
+          description: Left out if the whole shop is closed.
+          $ref: "#/components/schemas/MechanicSummary"
+        fromDay: { type: string, format: date }
+        toDay: { type: string, format: date, description: Inclusive. }
+        notes: { type: string }
+
+    CreateTimeOffRequest:
+      type: object
+      required: [fromDay, toDay]
+      properties:
+        mechanicId: { type: string, format: uuid }
+        fromDay: { type: string, format: date }
+        toDay: { type: string, format: date, description: "Inclusive. Before `fromDay`, before today, or more than 59 days after `fromDay` is `OUT_OF_RANGE`." }
+        notes: { type: string, maxLength: 500 }
+
+    Calendar:
+      type: object
+      required: [complete, appointments, timeOff, mechanics]
+      properties:
+        complete: { type: boolean, description: False if a limit left something out. }
+        appointments:
+          type: array
+          items: { $ref: "#/components/schemas/Appointment" }
+        timeOff:
+          type: array
+          items: { $ref: "#/components/schemas/TimeOff" }
+        mechanics:
+          type: array
+          description: Active owners and mechanics by name, for the columns and for choosing one.
+          items: { $ref: "#/components/schemas/MechanicSummary" }
+
+    NoticeKind:
+      type: string
+      enum: [APPOINTMENT, INSPECTION, INSURANCE, ROAD_TAX, MAINTENANCE]
+
+    Weekday:
+      type: string
+      enum: [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY]
+
+    OpeningHours:
+      type: object
+      required: [weekday, opens, closes]
+      properties:
+        weekday: { $ref: "#/components/schemas/Weekday" }
+        opens: { $ref: "#/components/schemas/TimeOfDay" }
+        closes: { $ref: "#/components/schemas/TimeOfDay" }
+
+    SmsUsage:
+      type: object
+      required: [available, used, limit]
+      properties:
+        available: { type: boolean, description: False if the server has no SMS provider. }
+        used: { type: integer, format: int32, description: "Parts this month, on the calendar of the shop." }
+        limit: { type: integer, format: int32 }
+
+    ShopSettings:
+      type: object
+      required: [openingHours, notices, sms, version]
+      properties:
+        openingHours:
+          type: array
+          description: By weekday. A day without an entry is closed. Monday to Friday, 08:00 to 17:00, until somebody changes them.
+          items: { $ref: "#/components/schemas/OpeningHours" }
+        notices:
+          type: array
+          description: What customers who have agreed get messages about. Empty at first.
+          items: { $ref: "#/components/schemas/NoticeKind" }
+        sms: { $ref: "#/components/schemas/SmsUsage" }
+        version: { type: integer, format: int32, description: -1 as long as nobody has saved any. }
+
+    UpdateShopSettingsRequest:
+      type: object
+      required: [openingHours, notices, version]
+      properties:
+        openingHours:
+          type: array
+          maxItems: 7
+          description: "One for each weekday at most, or `INVALID_VALUE` on `openingHours[1].weekday`. `closes` has to be after `opens`."
+          items: { $ref: "#/components/schemas/OpeningHours" }
+        notices:
+          type: array
+          maxItems: 5
+          items: { $ref: "#/components/schemas/NoticeKind" }
         version: { type: integer, format: int32 }
 
     JobTemplateSummary:
@@ -3141,20 +3483,26 @@ components:
       enum:
         - active
         - address
+        - appointmentId
         - brand
         - city
         - colour
+        - contactName
+        - contactPhone
         - contentType
         - currency
         - customerId
+        - day
         - description
         - doneKm
         - doneOn
         - email
         - emailConsent
+        - endTime
         - engine
         - expiresAt
         - fileName
+        - fromDay
         - fuel
         - fullName
         - inspectionExpiresOn
@@ -3175,6 +3523,8 @@ components:
         - model
         - name
         - notes
+        - notices
+        - openingHours
         - phone
         - preferredChannel
         - reportFooter
@@ -3184,8 +3534,10 @@ components:
         - serviceRecordId
         - sizeBytes
         - smsConsent
+        - startTime
         - status
         - taxId
+        - toDay
         - total
         - vehicleId
         - vin
@@ -3289,7 +3641,7 @@ components:
 
     OfflineCopy:
       type: object
-      required: [complete, vehicles, serviceRecords, jobTemplates]
+      required: [complete, vehicles, serviceRecords, jobTemplates, appointments]
       properties:
         complete: { type: boolean, description: False if a limit left something out. }
         vehicles:
@@ -3301,3 +3653,7 @@ components:
         jobTemplates:
           type: array
           items: { $ref: "#/components/schemas/JobTemplate" }
+        appointments:
+          type: array
+          description: Of today and the next three days, at most 200.
+          items: { $ref: "#/components/schemas/Appointment" }

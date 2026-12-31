@@ -21,6 +21,7 @@ record CreateServiceRecordRequest(
         @Size(max = 200) String warrantyNote,
         @Size(max = 50) List<@NotNull @Valid WorkLineRequest> lines,
         @Size(max = 10) List<@NotNull UUID> jobTemplateIds,
+        UUID appointmentId,
         @Size(min = 3, max = 500) String mileageOverrideReason) {
 
     /** Without the types, which may not exist. */

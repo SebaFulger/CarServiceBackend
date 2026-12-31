@@ -1,5 +1,6 @@
 package com.carservice.erasure;
 
+import com.carservice.appointment.BusyMechanics;
 import com.carservice.audit.AuditAction;
 import com.carservice.audit.AuditLog;
 import com.carservice.audit.AuditSubject;
@@ -22,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class CustomerErasingService {
 
     private final ProvenCaller provenCaller;
+    private final BusyMechanics mechanics;
     private final CustomerRepository customers;
     private final CustomerErasureRepository counts;
     private final Erasures erasures;
@@ -32,6 +34,7 @@ public class CustomerErasingService {
 
     CustomerErasingService(
             ProvenCaller provenCaller,
+            BusyMechanics mechanics,
             CustomerRepository customers,
             CustomerErasureRepository counts,
             Erasures erasures,
@@ -40,6 +43,7 @@ public class CustomerErasingService {
             EmailQueue emails,
             AuditLog auditLog) {
         this.provenCaller = provenCaller;
+        this.mechanics = mechanics;
         this.customers = customers;
         this.counts = counts;
         this.erasures = erasures;
@@ -69,6 +73,7 @@ public class CustomerErasingService {
         if (provenCaller.lockAsOwner(me, provenHash).isEmpty()) {
             return false;
         }
+        mechanics.lockThoseOfCustomer(id);
         // And whoever gives this customer a vehicle waits here, so it is counted or stays where it was.
         customers.findAndLock(id).orElseThrow(CustomerErasingService::notFound);
         limit.require(me.shopId(), id);
@@ -85,6 +90,7 @@ public class CustomerErasingService {
      */
     @Transactional
     boolean eraseAgain(UUID shopId, UUID id) {
+        mechanics.lockThoseOfCustomer(id);
         boolean found = customers.findAndLock(id).isPresent();
         if (found) {
             erasures.eraseCustomer(shopId, id);

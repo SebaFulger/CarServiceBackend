@@ -13,13 +13,14 @@ public enum UniqueRule {
     LICENSE_PLATE("uq_vehicles_license_plate", ErrorCode.LICENSE_PLATE_TAKEN, "licensePlate"),
     VIN("uq_vehicles_vin", ErrorCode.VIN_TAKEN, "vin"),
     TEMPLATE_NAME("uq_job_templates_name", ErrorCode.TEMPLATE_NAME_TAKEN, "name"),
-    MECHANIC("ex_appointments_mechanic", ErrorCode.MECHANIC_BUSY, "startTime");
+    MECHANIC("ex_appointments_mechanic", ErrorCode.MECHANIC_BUSY, "startTime"),
+    SHOP_SETTINGS("uq_shop_settings_shop", ErrorCode.STALE_VERSION, null);
 
     private final String constraint;
     private final ErrorCode code;
-    private final String field;
+    private final @Nullable String field;
 
-    UniqueRule(String constraint, ErrorCode code, String field) {
+    UniqueRule(String constraint, ErrorCode code, @Nullable String field) {
         this.constraint = constraint;
         this.code = code;
         this.field = field;
@@ -43,6 +44,6 @@ public enum UniqueRule {
     }
 
     ApiException refusal() {
-        return ApiException.taken(code, field);
+        return field == null ? new ApiException(code) : ApiException.taken(code, field);
     }
 }

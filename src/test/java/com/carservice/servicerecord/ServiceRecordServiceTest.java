@@ -13,6 +13,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.carservice.appointment.AppointmentsOfJobs;
 import com.carservice.audit.AuditAction;
 import com.carservice.audit.AuditLog;
 import com.carservice.audit.AuditSubject;
@@ -83,6 +84,7 @@ class ServiceRecordServiceTest {
     private final WorkTypes types = mock();
     private final MileageRule mileageRule = mock();
     private final MaintenanceOfJobs maintenance = mock();
+    private final AppointmentsOfJobs appointments = mock();
     private final ServiceRecordQueries queries = mock();
     private final VehicleRepository vehicles = mock();
     private final Vehicle vehicle = mock();
@@ -96,6 +98,7 @@ class ServiceRecordServiceTest {
             types,
             mileageRule,
             maintenance,
+            appointments,
             queries,
             vehicles,
             users,
@@ -188,6 +191,36 @@ class ServiceRecordServiceTest {
         var saved = ArgumentCaptor.forClass(ServiceRecord.class);
         verify(records).saveAndFlush(saved.capture());
         assertThat(ReflectionTestUtils.getField(saved.getValue(), "customerId")).isEqualTo(CUSTOMER);
+    }
+
+    /** In the order in which everybody locks: the shop, the mechanic of the appointment, the vehicle, the appointment. */
+    @Test
+    void locksTheMechanicOfTheAppointmentBeforeTheVehicle() {
+        UUID visit = UUID.randomUUID();
+
+        service.create(OWNER, null, workFrom(visit, ServiceRecordStatus.IN_PROGRESS));
+
+        var order = inOrder(shops, appointments, vehicles, records);
+        order.verify(shops).findAndLockShared(SHOP);
+        order.verify(appointments).prepareToStart(visit);
+        order.verify(vehicles).findAndLock(VEHICLE);
+        order.verify(records).saveAndFlush(any());
+        order.verify(appointments).start(OWNER, visit, RECORD, vehicle, false);
+    }
+
+    @Test
+    void finishesTheAppointmentOnlyWithTheJobItself() {
+        UUID visit = UUID.randomUUID();
+        service.create(OWNER, null, workFrom(visit, ServiceRecordStatus.INVOICED));
+        verify(appointments).start(OWNER, visit, RECORD, vehicle, true);
+
+        // The stored job is done already.
+        service.update(OWNER, RECORD, null, correction(FORMER_COLLEAGUE, TODAY.minusDays(1), 2));
+        verify(appointments, never()).finish(any(), any());
+
+        service.update(OWNER, RECORD, null, change(ServiceRecordStatus.DRAFT));
+        service.update(OWNER, RECORD, null, change(ServiceRecordStatus.INVOICED));
+        verify(appointments).finish(OWNER, RECORD);
     }
 
     @Test
@@ -519,7 +552,12 @@ class ServiceRecordServiceTest {
 
     private static CreateServiceRecordRequest workWithReason(UUID mechanic) {
         return new CreateServiceRecordRequest(
-                VEHICLE, mechanic, TODAY, 5, "Ceas de bord", ServiceRecordStatus.DONE, null, null, null, REASON);
+                VEHICLE, mechanic, TODAY, 5, "Ceas de bord", ServiceRecordStatus.DONE, null, null, null, null, REASON);
+    }
+
+    private static CreateServiceRecordRequest workFrom(UUID appointment, ServiceRecordStatus status) {
+        return new CreateServiceRecordRequest(
+                VEHICLE, OWNER.userId(), TODAY, 125_000, "Schimb ulei", status, null, null, null, appointment, null);
     }
 
     private static LineDetails line(String quantity, String unitPrice) {
@@ -550,13 +588,14 @@ class ServiceRecordServiceTest {
                 null,
                 null,
                 null,
+                null,
                 null);
     }
 
     private static CreateServiceRecordRequest work(
             UUID mechanic, ServiceRecordStatus status, WorkLineRequest... lines) {
         return new CreateServiceRecordRequest(
-                VEHICLE, mechanic, TODAY, 125_000, "Schimb ulei", status, null, List.of(lines), null, null);
+                VEHICLE, mechanic, TODAY, 125_000, "Schimb ulei", status, null, List.of(lines), null, null, null);
     }
 
     private static UpdateServiceRecordRequest correction(UUID mechanic, LocalDate serviceDate, int version) {

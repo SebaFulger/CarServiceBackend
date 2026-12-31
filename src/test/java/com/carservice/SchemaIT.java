@@ -31,8 +31,14 @@ class SchemaIT {
 
     private static final MigrationVersion LAST_BEFORE_THE_APPS = MigrationVersion.fromVersion("12");
 
-    private static final Set<String> NEW_TABLES =
-            Set.of("request_keys", "push_devices", "work_types", "maintenance_rules");
+    private static final Set<String> NEW_TABLES = Set.of(
+            "request_keys",
+            "push_devices",
+            "work_types",
+            "maintenance_rules",
+            "appointments",
+            "opening_hours",
+            "shop_settings");
 
     /** Each car with its customer and its mileage, and each job with its total, which its lines have to add up to. */
     private static final String CARS = """
@@ -160,6 +166,7 @@ class SchemaIT {
         long templates = count(database, "job_templates");
         long types = count(database, "work_types");
         long rules = count(database, "maintenance_rules");
+        long appointments = count(database, "appointments");
 
         run("db/demo/R__demo_data.sql", database);
 
@@ -172,6 +179,7 @@ class SchemaIT {
         assertThat(count(database, "job_templates")).isPositive().isEqualTo(templates);
         assertThat(count(database, "work_types")).isGreaterThan(records).isEqualTo(types);
         assertThat(count(database, "maintenance_rules")).isPositive().isEqualTo(rules);
+        assertThat(count(database, "appointments")).isPositive().isEqualTo(appointments);
     }
 
     @Test
@@ -255,8 +263,8 @@ class SchemaIT {
     }
 
     /**
-     * One line for everything a migration can create, except Flyway's own table and the unaccent extension, which may
-     * have been there before.
+     * One line for everything a migration can create, except Flyway's own table and the extensions, which may have
+     * been there before.
      */
     private static List<String> catalogue(DataSource database) {
         return JdbcClient.create(database).sql("""

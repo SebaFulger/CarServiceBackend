@@ -232,6 +232,11 @@ class ValidationIT {
             case "quantity" -> Map.of(new BigDecimal("5.0005"), "TOO_MANY_DECIMALS");
             case "year" -> Map.of(3000, "OUT_OF_RANGE");
             case "serviceDate" -> Map.of("9999-12-31", "IN_FUTURE");
+            // An appointment is from today to two years ahead.
+            case "day" -> Map.of("2001-01-01", "OUT_OF_RANGE", "9999-12-31", "OUT_OF_RANGE");
+            case "toDay" -> Map.of("2001-01-01", "OUT_OF_RANGE", "9999-12-31", "OUT_OF_RANGE");
+            case "endTime" -> Map.of("10:00", "OUT_OF_RANGE");
+            case "closes" -> Map.of("09:00", "OUT_OF_RANGE");
             case "doneOn" -> Map.of("1949-12-31", "OUT_OF_RANGE", "9999-12-31", "IN_FUTURE");
             case "inspectionExpiresOn", "insuranceExpiresOn", "roadTaxExpiresOn" ->
                 Map.of("1949-12-31", "OUT_OF_RANGE", "2101-01-01", "OUT_OF_RANGE");
@@ -253,6 +258,9 @@ class ValidationIT {
                     "ana@mașină.ro",
                     "ana pop@shop.test",
                     "ana@shop.test, dan@shop.test");
+        }
+        if (Set.of("startTime", "endTime").contains(name) || name.startsWith("openingHours")) {
+            return List.of("8:00", "24:00", "10:60", "10:00:00", "zece");
         }
         return name.equals("token")
                 ? List.of("telefon-ș", "two words", "漢".repeat(1024))
@@ -571,6 +579,16 @@ class ValidationIT {
                         shops.addMaintenance(caller, shops.addVehicle(caller), shops.addTemplate(caller)),
                         Bodies.with(Bodies.maintenance(), "version", 0),
                         200));
+        valid.put(
+                "POST /appointments",
+                new Request("/appointments", Bodies.with(Bodies.newAppointment(), "mechanicId", caller.userId()), 201));
+        valid.put(
+                "PUT /appointments/{id}",
+                new Request("/appointments/" + shops.addAppointment(caller), Bodies.appointmentChange(0), 200));
+        valid.put(
+                "POST /time-off",
+                new Request("/time-off", Bodies.with(Bodies.newTimeOff(), "mechanicId", caller.userId()), 201));
+        valid.put("PUT /shop/settings", new Request("/shop/settings", Bodies.settingsChange(-1), 200));
         valid.put("POST /share-links", new Request("/share-links", Bodies.newShareLink(vehicle), 201));
         String shared = shops.share(caller, vehicle);
         valid.put("POST /share/report", new Request("/share/report", Bodies.link(shared), 200));

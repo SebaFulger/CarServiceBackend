@@ -1,5 +1,6 @@
 package com.carservice.offline;
 
+import com.carservice.appointment.AppointmentService;
 import com.carservice.common.Turns;
 import com.carservice.common.stream.Destination;
 import com.carservice.common.stream.Parts;
@@ -25,8 +26,11 @@ class OfflineCopyService {
     /** With all their lines and the longest texts, these are about a megabyte. */
     private static final int JOBS_AT_ONCE = 25;
 
+    private static final int APPOINTMENTS_AT_ONCE = 200;
+
     private final OfflineCopyReader reader;
     private final JobTemplateService templates;
+    private final AppointmentService appointments;
     private final JsonMapper json;
     private final OfflineProperties settings;
     private final Clock clock;
@@ -35,11 +39,13 @@ class OfflineCopyService {
     OfflineCopyService(
             OfflineCopyReader reader,
             JobTemplateService templates,
+            AppointmentService appointments,
             JsonMapper json,
             OfflineProperties settings,
             Clock clock) {
         this.reader = reader;
         this.templates = templates;
+        this.appointments = appointments;
         this.json = json;
         this.settings = settings;
         this.clock = clock;
@@ -59,7 +65,9 @@ class OfflineCopyService {
                     start.complete(),
                     new Parts<>(start.vehicles(), VEHICLES_AT_ONCE, reader::readVehicles),
                     new Parts<>(start.serviceRecords(), JOBS_AT_ONCE, reader::readServiceRecords),
-                    new Parts<>(start.jobTemplates(), JOBS_AT_ONCE, templates::read));
+                    new Parts<>(start.jobTemplates(), JOBS_AT_ONCE, templates::read),
+                    new Parts<>(
+                            start.appointments(), APPOINTMENTS_AT_ONCE, ids -> appointments.read(me.shopId(), ids)));
             json.writeValue(new UntilDeadline(destination.open(), clock, deadline), copy);
         } catch (JacksonIOException e) {
             // The phone is gone or too slow. Everything else that fails is unexpected.

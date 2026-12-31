@@ -1,13 +1,16 @@
 package com.carservice.audit;
 
+import static com.carservice.support.Bodies.appointmentChange;
 import static com.carservice.support.Bodies.colleagueChange;
 import static com.carservice.support.Bodies.customerChange;
 import static com.carservice.support.Bodies.emailConfirmation;
 import static com.carservice.support.Bodies.invitation;
 import static com.carservice.support.Bodies.newEmail;
+import static com.carservice.support.Bodies.newWork;
 import static com.carservice.support.Bodies.ownChange;
 import static com.carservice.support.Bodies.ownerChange;
 import static com.carservice.support.Bodies.passwordChange;
+import static com.carservice.support.Bodies.settingsChange;
 import static com.carservice.support.Bodies.shopChange;
 import static com.carservice.support.Bodies.templateChange;
 import static com.carservice.support.Bodies.vehicleChange;
@@ -346,6 +349,19 @@ class AuditIT {
                 .send()
                 .expect(200);
         api.delete("/service-records/" + work).as(owner).send().expect(204);
+        UUID visit = shops.addAppointment(owner);
+        api.put("/appointments/" + visit)
+                .as(owner)
+                .json(with(with(appointmentChange(0), "vehicleId", vehicle), "mechanicId", colleague.userId()))
+                .send()
+                .expect(200);
+        api.post("/service-records")
+                .as(owner)
+                .json(with(with(newWork(vehicle, owner.userId()), "appointmentId", visit), "mileageKm", 125_010))
+                .send()
+                .expect(201);
+        api.delete("/time-off/" + shops.addTimeOff(owner)).as(owner).send().expect(204);
+        api.put("/shop/settings").as(owner).json(settingsChange(-1)).send().expect(200);
         api.delete("/vehicles/" + vehicle).as(owner).send().expect(204);
         api.put("/job-templates/" + template)
                 .as(owner)
@@ -398,6 +414,9 @@ class AuditIT {
                         "CREATED SERVICE_RECORD",
                         "UPDATED SERVICE_RECORD",
                         "DELETED SERVICE_RECORD",
+                        "CREATED APPOINTMENT",
+                        "UPDATED APPOINTMENT",
+                        "DELETED APPOINTMENT",
                         "CREATED JOB_TEMPLATE",
                         "UPDATED JOB_TEMPLATE",
                         "DELETED JOB_TEMPLATE");
@@ -405,7 +424,7 @@ class AuditIT {
         assertThat(jdbc.sql("""
                                 SELECT DISTINCT change ->> 'field'
                                 FROM audit_log, jsonb_array_elements(changes) AS change WHERE shop_id = ?""").param(owner.shopId()).query(String.class).list())
-                .hasSizeGreaterThan(41)
+                .hasSizeGreaterThan(50)
                 .isSubsetOf(FIELDS);
         assertThat(log)
                 .allSatisfy(entry -> assertThat(entry)
@@ -431,6 +450,10 @@ class AuditIT {
                                 "12 luni",
                                 "ulei",
                                 "Ulei",
+                                "Ion Popescu",
+                                "Zgomot",
+                                "Concediu",
+                                "08:30",
                                 "6 luni",
                                 "Fabricii",
                                 "RO12345678",

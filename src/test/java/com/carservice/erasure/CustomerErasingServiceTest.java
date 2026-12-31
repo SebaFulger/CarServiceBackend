@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.carservice.appointment.BusyMechanics;
 import com.carservice.audit.AuditAction;
 import com.carservice.audit.AuditLog;
 import com.carservice.audit.AuditSubject;
@@ -37,6 +38,7 @@ class CustomerErasingServiceTest {
     private static final UUID CUSTOMER = UUID.randomUUID();
 
     private final ProvenCaller provenCaller = mock();
+    private final BusyMechanics mechanics = mock();
     private final CustomerRepository customers = mock();
     private final CustomerErasureRepository counts = mock();
     private final Erasures erasures = mock();
@@ -44,8 +46,8 @@ class CustomerErasingServiceTest {
     private final OwnersToTell owners = mock();
     private final EmailQueue emails = mock();
     private final AuditLog auditLog = mock();
-    private final CustomerErasingService service =
-            new CustomerErasingService(provenCaller, customers, counts, erasures, limit, owners, emails, auditLog);
+    private final CustomerErasingService service = new CustomerErasingService(
+            provenCaller, mechanics, customers, counts, erasures, limit, owners, emails, auditLog);
 
     @BeforeEach
     void proveTheOwner() {
@@ -74,8 +76,9 @@ class CustomerErasingServiceTest {
 
         assertThat(service.erase(ME, "hash", CUSTOMER)).isTrue();
 
-        var order = inOrder(provenCaller, customers, limit, erasures);
+        var order = inOrder(provenCaller, mechanics, customers, limit, erasures);
         order.verify(provenCaller).lockAsOwner(ME, "hash");
+        order.verify(mechanics).lockThoseOfCustomer(CUSTOMER);
         order.verify(customers).findAndLock(CUSTOMER);
         order.verify(limit).require(ME.shopId(), CUSTOMER);
         order.verify(erasures).eraseCustomer(ME.shopId(), CUSTOMER);

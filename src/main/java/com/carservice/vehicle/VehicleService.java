@@ -120,6 +120,7 @@ class VehicleService {
      */
     @Transactional
     VehicleResponse changeCustomer(SignedInUser me, UUID id, ChangeVehicleCustomerRequest request) {
+        events.publishEvent(new VehicleLocking(me.shopId(), id));
         requireCustomer(request.customerId());
         Vehicle vehicle = vehicles.findAndLock(id).orElseThrow(VehicleService::notFound);
         vehicle.requireVersion(request.version());
@@ -145,6 +146,7 @@ class VehicleService {
      */
     @Transactional
     void delete(SignedInUser me, UUID id) {
+        events.publishEvent(new VehicleLocking(me.shopId(), id));
         Vehicle vehicle = vehicles.findAndLock(id).orElseThrow(VehicleService::notFound);
         events.publishEvent(new VehicleDeleted(me.shopId(), id));
         vehicles.delete(vehicle);

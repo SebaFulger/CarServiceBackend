@@ -81,6 +81,8 @@ class ArchitectureTest {
             .definedBy("com.carservice.attachment..")
             .layer("servicerecord")
             .definedBy("com.carservice.servicerecord..")
+            .layer("appointment")
+            .definedBy("com.carservice.appointment..")
             .layer("maintenance")
             .definedBy("com.carservice.maintenance..")
             .layer("jobtemplate")
@@ -119,11 +121,22 @@ class ArchitectureTest {
             .mayOnlyBeAccessedByLayers("auth", "push", "document", "offline", "erasure")
             .whereLayer("servicerecord")
             .mayOnlyBeAccessedByLayers("auth", "push", "document", "offline", "erasure", "attachment")
-            .whereLayer("maintenance")
+            .whereLayer("appointment")
             .mayOnlyBeAccessedByLayers("auth", "push", "document", "offline", "erasure", "attachment", "servicerecord")
+            .whereLayer("maintenance")
+            .mayOnlyBeAccessedByLayers(
+                    "auth", "push", "document", "offline", "erasure", "attachment", "servicerecord", "appointment")
             .whereLayer("jobtemplate")
             .mayOnlyBeAccessedByLayers(
-                    "auth", "push", "document", "offline", "erasure", "attachment", "servicerecord", "maintenance")
+                    "auth",
+                    "push",
+                    "document",
+                    "offline",
+                    "erasure",
+                    "attachment",
+                    "servicerecord",
+                    "appointment",
+                    "maintenance")
             .whereLayer("vehicle")
             .mayOnlyBeAccessedByLayers(
                     "auth",
@@ -133,6 +146,7 @@ class ArchitectureTest {
                     "erasure",
                     "attachment",
                     "servicerecord",
+                    "appointment",
                     "maintenance",
                     "jobtemplate")
             .whereLayer("customer")
@@ -144,6 +158,7 @@ class ArchitectureTest {
                     "erasure",
                     "attachment",
                     "servicerecord",
+                    "appointment",
                     "maintenance",
                     "jobtemplate",
                     "vehicle")
@@ -156,6 +171,7 @@ class ArchitectureTest {
                     "erasure",
                     "attachment",
                     "servicerecord",
+                    "appointment",
                     "maintenance",
                     "jobtemplate",
                     "vehicle",
@@ -169,6 +185,7 @@ class ArchitectureTest {
                     "erasure",
                     "attachment",
                     "servicerecord",
+                    "appointment",
                     "maintenance",
                     "jobtemplate",
                     "vehicle",
@@ -183,6 +200,7 @@ class ArchitectureTest {
                     "erasure",
                     "attachment",
                     "servicerecord",
+                    "appointment",
                     "maintenance",
                     "jobtemplate",
                     "vehicle",
@@ -198,6 +216,7 @@ class ArchitectureTest {
                     "erasure",
                     "attachment",
                     "servicerecord",
+                    "appointment",
                     "maintenance",
                     "jobtemplate",
                     "vehicle",
@@ -213,6 +232,7 @@ class ArchitectureTest {
                     "erasure",
                     "attachment",
                     "servicerecord",
+                    "appointment",
                     "maintenance",
                     "jobtemplate",
                     "vehicle",
@@ -228,6 +248,7 @@ class ArchitectureTest {
                     "erasure",
                     "attachment",
                     "servicerecord",
+                    "appointment",
                     "maintenance",
                     "jobtemplate",
                     "vehicle",
@@ -243,6 +264,7 @@ class ArchitectureTest {
                     "erasure",
                     "attachment",
                     "servicerecord",
+                    "appointment",
                     "maintenance",
                     "jobtemplate",
                     "vehicle",

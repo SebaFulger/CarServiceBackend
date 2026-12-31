@@ -22,6 +22,7 @@ import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
 import com.carservice.user.User;
+import com.carservice.user.UserLostAccess;
 import com.carservice.user.UserRepository;
 import java.util.List;
 import java.util.Optional;
@@ -32,6 +33,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 @ExtendWith(OutputCaptureExtension.class)
 class AccountErasingServiceTest {
@@ -46,8 +48,9 @@ class AccountErasingServiceTest {
     private final Erasures erasures = mock();
     private final EmailQueue emails = mock();
     private final AuditLog auditLog = mock();
+    private final ApplicationEventPublisher events = mock();
     private final AccountErasingService service =
-            new AccountErasingService(new ProvenCaller(shops, users), shops, users, erasures, emails, auditLog);
+            new AccountErasingService(new ProvenCaller(shops, users), shops, users, erasures, emails, auditLog, events);
 
     @ParameterizedTest
     @EnumSource
@@ -58,10 +61,11 @@ class AccountErasingServiceTest {
 
         assertThat(service.eraseOwn(me, HASH)).isTrue();
 
-        var order = inOrder(shops, users, emails, erasures);
+        var order = inOrder(shops, users, emails, events, erasures);
         order.verify(shops).findAndLock(SHOP);
         order.verify(users).findAndLock(ME);
         order.verify(emails).forgetPerson(ME, EMAIL);
+        order.verify(events).publishEvent(new UserLostAccess(ME));
         order.verify(erasures).eraseUser(SHOP, ME, "Cont șters");
         order.verify(users).findEmailsOfActiveOwners();
         order.verify(emails).add(EmailKind.ACCOUNT_DELETED, "dan@nord.test", SHOP, null);

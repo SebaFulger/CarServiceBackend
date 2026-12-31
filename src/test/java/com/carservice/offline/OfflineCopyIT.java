@@ -18,9 +18,12 @@ import com.carservice.support.Session;
 import com.carservice.support.TestClock;
 import com.carservice.support.TestShops;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.StreamSupport;
 import javax.sql.DataSource;
@@ -81,7 +84,7 @@ class OfflineCopyIT {
         JsonNode copy = copy();
 
         assertThat(copy.propertyNames())
-                .containsExactlyInAnyOrder("complete", "vehicles", "serviceRecords", "jobTemplates");
+                .containsExactlyInAnyOrder("complete", "vehicles", "serviceRecords", "jobTemplates", "appointments");
         assertThat(copy.get("complete").booleanValue()).isTrue();
         assertThat(copy.get("vehicles")).containsExactly(get("/vehicles/" + car));
         assertThat(copy.get("serviceRecords")).containsExactly(get("/service-records/" + work));
@@ -98,6 +101,97 @@ class OfflineCopyIT {
         addWork("DONE", today.minusDays(31));
 
         assertThat(idsIn(copy(), "serviceRecords")).containsExactly(invoiced, recent, work, draft);
+    }
+
+    /** Of the shop, whose day began two hours before the one in UTC. */
+    @Test
+    void hasTheAppointmentsOfTodayAndTheNextThreeDays() {
+        clock.moveTo(Instant.parse("2027-01-11T21:00:00Z"));
+        owner = shops.signIn(owner.email(), owner.password());
+        UUID late = book("2027-01-14", "23:00", "23:59");
+        UUID early = book("2027-01-11", "00:00", "00:30");
+        book("2027-01-15", "00:00", "00:30");
+
+        ApiResponse monday = ask(owner).send().expect(200);
+        assertThat(monday.json().get("appointments"))
+                .containsExactly(get("/appointments/" + early), get("/appointments/" + late));
+
+        // An hour later it is Tuesday there. Nobody has changed anything.
+        clock.moveTo(Instant.parse("2027-01-11T22:00:00Z"));
+        owner = shops.signIn(owner.email(), owner.password());
+        ApiResponse tuesday =
+                ask(owner).header("If-None-Match", monday.header("ETag")).send().expect(200);
+        assertThat(tuesday.json().get("appointments"))
+                .extracting(visit -> visit.get("day").stringValue())
+                .containsExactly("2027-01-14", "2027-01-15");
+    }
+
+    @Test
+    void noticesEveryChangeOfAnAppointment() {
+        clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
+        owner = shops.signIn(owner.email(), owner.password());
+        mechanic = shops.signIn(mechanic.email(), mechanic.password());
+        Map<String, Object> visit = visit("2027-01-12", "14:00", "15:00");
+        List<UUID> booked = new ArrayList<>();
+
+        assertNewCopyAfter(() -> booked.add(book(visit)));
+        UUID first = booked.getFirst();
+        assertNewCopyAfter(() -> change(first, 0, with(visit, "mechanicId", mechanic.userId())));
+        assertNewCopyAfter(() -> change(first, 1, with(visit, "status", "CANCELLED")));
+        assertNewCopyAfter(() -> change(first, 2, with(visit, "mechanicId", mechanic.userId())));
+        // The appointment stays, and has no mechanic any more.
+        assertNewCopyAfter(
+                () -> api.delete("/users/" + mechanic.userId()).as(owner).send().expect(204));
+        assertNewCopyAfter(() -> change(first, 4, with(visit, "day", "2027-01-16")));
+        // It is in no copy now, and neither is what happens to it.
+        String without = tag();
+        change(first, 5, with(with(visit, "day", "2027-01-16"), "notes", "Vine mai târziu"));
+        assertThat(tag()).isEqualTo(without);
+    }
+
+    @Test
+    void hasTwoHundredAppointmentsAtMostAndSaysSo() {
+        clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
+        owner = shops.signIn(owner.email(), owner.password());
+        jdbc.sql("""
+                        INSERT INTO appointments (id, shop_id, kind, status, contact_name, starts_at, ends_at, version,
+                                                  created_at, updated_at)
+                        SELECT gen_random_uuid(), ?, 'VISIT', 'CONFIRMED', 'Ion Popescu', start, start + interval '1 hour', 0,
+                               now(), now()
+                          FROM generate_series(1, 200) AS n
+                               CROSS JOIN LATERAL (SELECT timestamptz '2027-01-12 08:00Z' + n * interval '1 minute' AS start) AS t""").param(owner.shopId()).update();
+        assertThat(copy().get("complete").booleanValue()).isTrue();
+
+        UUID last = book("2027-01-13", "10:00", "11:00");
+
+        assertThat(copy().get("complete").booleanValue()).isFalse();
+        assertThat(idsIn(copy(), "appointments")).hasSize(200).doesNotContain(last);
+    }
+
+    private static Map<String, Object> visit(String day, String start, String end) {
+        return Map.of(
+                "day", day, "startTime", start, "endTime", end, "status", "CONFIRMED", "contactName", "Ion Popescu");
+    }
+
+    private UUID book(String day, String start, String end) {
+        return book(visit(day, start, end));
+    }
+
+    private UUID book(Map<String, Object> visit) {
+        return api.post("/appointments")
+                .as(owner)
+                .json(visit)
+                .send()
+                .expect(201)
+                .id();
+    }
+
+    private void change(UUID visit, int version, Map<String, Object> changed) {
+        api.put("/appointments/" + visit)
+                .as(owner)
+                .json(with(changed, "version", version))
+                .send()
+                .expect(200);
     }
 
     @Test

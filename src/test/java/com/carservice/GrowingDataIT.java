@@ -39,13 +39,13 @@ class GrowingDataIT {
             PUT /users/me                        | a fixed few rows
             POST /users/me/email-change          | a fixed few rows
             PUT /users/me/password               | sessions end in one statement
-            POST /users/me/deletion              | sessions, links and invitations go in one statement each
+            POST /users/me/deletion              | sessions, links, invitations, appointments and time off go in one statement each
             PUT /users/me/push-device            | a fixed few rows
             DELETE /users/me/push-device         | a fixed few rows
             GET /users                           | a page
             GET /users/{id}                      | a fixed few rows
-            PUT /users/{id}                      | sessions end in one statement, and a shop sends 20 invitations a day
-            DELETE /users/{id}                   | sessions end in one statement, and a shop sends 20 invitations a day
+            PUT /users/{id}                      | sessions, appointments and time off change in one statement each, and a shop sends 20 invitations a day
+            DELETE /users/{id}                   | sessions, appointments and time off change in one statement each, and a shop sends 20 invitations a day
             GET /invitations                     | a page
             POST /invitations                    | a fixed few rows
             DELETE /invitations/{id}             | a fixed few rows
@@ -64,18 +64,26 @@ class GrowingDataIT {
             POST /customers/{id}/archive         | a fixed few rows
             POST /customers/{id}/restore         | a fixed few rows
             GET /customers/{id}/erasure          | the database counts
-            POST /customers/{id}/erasure         | the database counts and erases, and only owners get an email
+            POST /customers/{id}/erasure         | the database counts and erases, and only owners get an email. Locks the few colleagues who are busy with them
             GET /customers/{id}/export           | written while it is read, 100 jobs at a time
             GET /vehicles                        | a page
             POST /vehicles                       | a fixed few rows
             GET /vehicles/{id}                   | a fixed few rows
             PUT /vehicles/{id}                   | 200 rules and its 500 newest mileages
-            DELETE /vehicles/{id}                | files, links and jobs go in one statement each
+            DELETE /vehicles/{id}                | files, links, jobs and appointments go in one statement each. Locks the few colleagues who are busy with it
             POST /vehicles/vin-check             | a fixed few rows
-            PUT /vehicles/{id}/customer          | links and past work change in one statement each
+            PUT /vehicles/{id}/customer          | links, past work and appointments change in one statement each. Locks the few colleagues who are busy with it
             GET /vehicles/{id}/maintenance       | the 200 that are due first
             PUT /vehicles/{id}/maintenance/{jobTemplateId} | 200 rules and the 500 newest mileages of the vehicle
             DELETE /vehicles/{id}/maintenance/{jobTemplateId} | a fixed few rows
+            GET /appointments                    | 1,000 appointments, 1,000 times off and 200 colleagues
+            POST /appointments                   | a fixed few rows
+            GET /appointments/{id}               | a fixed few rows
+            PUT /appointments/{id}               | a fixed few rows
+            POST /time-off                       | a fixed few rows
+            DELETE /time-off/{id}                | a fixed few rows
+            GET /shop/settings                   | seven days
+            PUT /shop/settings                   | seven days
             GET /service-records                 | a page
             POST /service-records                | one with at most 50 lines, 200 rules and the 500 newest mileages of its vehicle
             GET /service-records/{id}            | one with at most 50 lines
@@ -97,7 +105,7 @@ class GrowingDataIT {
             GET /exports/vehicles.csv            | written while it is read, 500 rows at a time
             GET /exports/service-records.csv     | written while it is read, 500 rows at a time
             GET /search                          | the first five of each kind
-            GET /offline-copy                    | written while it is read, 200 vehicles or 25 jobs at a time. The database sums up its state
+            GET /offline-copy                    | written while it is read, 200 vehicles or appointments or 25 jobs at a time. The database sums up its state
             GET /audit-log                       | a page
             POST /admin/sessions                 | a fixed few rows
             DELETE /admin/sessions/current       | a fixed few rows

@@ -39,3 +39,6 @@ INSERT INTO request_keys (id, shop_id, key, operation, result, created_at)
 SELECT gen_random_uuid(), shop_id, id, 'CREATE_CUSTOMER', id, now() FROM customers;
 INSERT INTO push_devices (session_id, user_id, platform, token, updated_at)
 SELECT id, user_id, 'IOS', 'phone-' || id, now() FROM user_sessions;
+
+INSERT INTO shop_settings (id, shop_id, version, created_at, updated_at) SELECT id, id, 0, now(), now() FROM shops;
+INSERT INTO opening_hours (id, shop_id, weekday, opens, closes) SELECT id, id, 1, '08:30', '18:00' FROM shops;

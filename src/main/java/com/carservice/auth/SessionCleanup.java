@@ -1,5 +1,6 @@
 package com.carservice.auth;
 
+import com.carservice.appointment.AppointmentService;
 import com.carservice.common.security.LoginThrottle;
 import com.carservice.document.ShareLinkService;
 import com.carservice.requestkey.RequestKeys;
@@ -22,6 +23,7 @@ class SessionCleanup {
     private final InvitationService invitations;
     private final ShareLinkService shareLinks;
     private final RequestKeys requestKeys;
+    private final AppointmentService appointments;
 
     SessionCleanup(
             SessionService sessions,
@@ -29,13 +31,15 @@ class SessionCleanup {
             Registrations registrations,
             InvitationService invitations,
             ShareLinkService shareLinks,
-            RequestKeys requestKeys) {
+            RequestKeys requestKeys,
+            AppointmentService appointments) {
         this.sessions = sessions;
         this.throttle = throttle;
         this.registrations = registrations;
         this.invitations = invitations;
         this.shareLinks = shareLinks;
         this.requestKeys = requestKeys;
+        this.appointments = appointments;
     }
 
     @Scheduled(cron = "${app.session.cleanup-cron}")
@@ -46,14 +50,16 @@ class SessionCleanup {
         int unanswered = TenantScope.inSystem(invitations::deleteExpired);
         int expiredShares = TenantScope.inSystem(shareLinks::deleteExpired);
         int oldKeys = TenantScope.inSystem(requestKeys::deleteOld);
+        int oldContacts = TenantScope.inSystem(appointments::forgetOldContacts);
         log.info(
                 "Deleted {} ended sessions, {} expired sign-in counters, {} unconfirmed registrations, {} old"
-                        + " invitations, {} expired share links and {} old keys of requests",
+                        + " invitations, {} expired share links, {} old keys of requests and {} names without a customer",
                 endedSessions,
                 endedLocks,
                 unconfirmed,
                 unanswered,
                 expiredShares,
-                oldKeys);
+                oldKeys,
+                oldContacts);
     }
 }

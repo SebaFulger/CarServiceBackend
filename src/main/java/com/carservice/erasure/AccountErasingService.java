@@ -13,10 +13,12 @@ import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.Role;
 import com.carservice.tenancy.SignedInUser;
 import com.carservice.user.User;
+import com.carservice.user.UserLostAccess;
 import com.carservice.user.UserRepository;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,6 +37,7 @@ public class AccountErasingService {
     private final Erasures erasures;
     private final EmailQueue emails;
     private final AuditLog auditLog;
+    private final ApplicationEventPublisher events;
     private final Texts<AccountText> texts = new Texts<>("accounts", AccountText.class);
 
     AccountErasingService(
@@ -43,13 +46,15 @@ public class AccountErasingService {
             UserRepository users,
             Erasures erasures,
             EmailQueue emails,
-            AuditLog auditLog) {
+            AuditLog auditLog,
+            ApplicationEventPublisher events) {
         this.provenCaller = provenCaller;
         this.shops = shops;
         this.users = users;
         this.erasures = erasures;
         this.emails = emails;
         this.auditLog = auditLog;
+        this.events = events;
     }
 
     /**
@@ -101,6 +106,7 @@ public class AccountErasingService {
     }
 
     private void erase(Shop shop, UUID id) {
+        events.publishEvent(new UserLostAccess(id));
         erasures.eraseUser(shop.getId(), id, texts.in(shop.getLanguage(), AccountText.DELETED_ACCOUNT));
     }
 }

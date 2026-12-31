@@ -88,6 +88,11 @@ public class User extends BusinessEntity {
         return email.endsWith("@deleted.invalid");
     }
 
+    /** Whether appointments can be made with them. The database says the same in {@link UserRepository#findMechanics}. */
+    public boolean canBeBooked() {
+        return active && role != Role.READ_ONLY;
+    }
+
     boolean isActiveOwner() {
         return active && role == Role.OWNER;
     }

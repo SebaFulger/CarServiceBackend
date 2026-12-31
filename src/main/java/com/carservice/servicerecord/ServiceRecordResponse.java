@@ -2,6 +2,7 @@ package com.carservice.servicerecord;
 
 import com.carservice.customer.CustomerSummary;
 import com.carservice.jobtemplate.JobTemplateSummary;
+import com.carservice.user.MechanicSummary;
 import com.carservice.vehicle.VehicleSummary;
 import java.math.BigDecimal;
 import java.time.Instant;

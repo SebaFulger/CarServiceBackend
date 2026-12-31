@@ -7,7 +7,7 @@ import tools.jackson.core.JsonToken;
 import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.deser.std.StdScalarDeserializer;
 
-/** Reads an id or a date from JSON. Jackson's own readers also take numbers, arrays and Base64. */
+/** Reads an id, a date or a time from JSON. Jackson's own readers also take numbers, arrays and Base64. */
 final class StandardFormatDeserializer<T> extends StdScalarDeserializer<T> {
 
     private final Class<T> type;

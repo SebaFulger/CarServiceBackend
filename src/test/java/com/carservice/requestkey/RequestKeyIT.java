@@ -1,5 +1,6 @@
 package com.carservice.requestkey;
 
+import static com.carservice.support.Bodies.newAppointment;
 import static com.carservice.support.Bodies.newCustomer;
 import static com.carservice.support.Bodies.newVehicle;
 import static com.carservice.support.Bodies.newWork;
@@ -82,6 +83,7 @@ class RequestKeyIT {
                 new Creation("customer", 50, "customers", "/customers/"),
                 new Creation("vehicle", 50, "vehicles", "/vehicles/"),
                 new Creation("work", 50, "service_records", "/service-records/"),
+                new Creation("appointment", 50, "appointments", "/appointments/"),
                 new Creation("file", 8, "attachments", "/attachments/"));
     }
 
@@ -109,10 +111,12 @@ class RequestKeyIT {
     @MethodSource("creations")
     void answersARepeatAfterADeletionWithNotFound(Creation creation) {
         UUID made = request(creation, owner, key).send().expect(201).id();
-        if (creation.name().equals("customer")) {
-            shops.eraseCustomer(owner, made);
-        } else {
-            api.delete(creation.url() + made).as(owner).send().expect(204);
+        switch (creation.name()) {
+            case "customer" -> shops.eraseCustomer(owner, made);
+            // Nobody can delete one, but it goes with its vehicle.
+            case "appointment" ->
+                api.delete("/vehicles/" + car).as(owner).send().expect(204);
+            default -> api.delete(creation.url() + made).as(owner).send().expect(204);
         }
         List<String> before = rows.of(owner.shopId());
 
@@ -381,6 +385,12 @@ class RequestKeyIT {
             case "customer" -> api.post("/customers").json(newCustomer());
             case "vehicle" -> api.post("/vehicles").json(with(newVehicle(), "licensePlate", "CJ 77 KEY"));
             case "work" -> api.post("/service-records").json(newWork(car, caller.userId()));
+            case "appointment" ->
+                api.post("/appointments")
+                        .json(with(
+                                with(with(newAppointment(), "vehicleId", car), "mechanicId", caller.userId()),
+                                "status",
+                                "CONFIRMED"));
             default ->
                 api.post("/uploads/attachments?fileName=fata.jpg&vehicleId=" + car + "&serviceRecordId=" + work)
                         .file("image/jpeg", TestFiles.jpeg());

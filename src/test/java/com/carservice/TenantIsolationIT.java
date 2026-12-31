@@ -2,6 +2,7 @@ package com.carservice;
 
 import static com.carservice.support.Bodies.acceptance;
 import static com.carservice.support.Bodies.accountDeletion;
+import static com.carservice.support.Bodies.appointmentChange;
 import static com.carservice.support.Bodies.closure;
 import static com.carservice.support.Bodies.colleagueChange;
 import static com.carservice.support.Bodies.customerChange;
@@ -11,11 +12,13 @@ import static com.carservice.support.Bodies.erasure;
 import static com.carservice.support.Bodies.invitation;
 import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.maintenance;
+import static com.carservice.support.Bodies.newAppointment;
 import static com.carservice.support.Bodies.newCustomer;
 import static com.carservice.support.Bodies.newEmail;
 import static com.carservice.support.Bodies.newShareLink;
 import static com.carservice.support.Bodies.newShop;
 import static com.carservice.support.Bodies.newTemplate;
+import static com.carservice.support.Bodies.newTimeOff;
 import static com.carservice.support.Bodies.newVehicle;
 import static com.carservice.support.Bodies.newWork;
 import static com.carservice.support.Bodies.ownChange;
@@ -24,6 +27,7 @@ import static com.carservice.support.Bodies.passwordChange;
 import static com.carservice.support.Bodies.passwordReset;
 import static com.carservice.support.Bodies.pushDevice;
 import static com.carservice.support.Bodies.refresh;
+import static com.carservice.support.Bodies.settingsChange;
 import static com.carservice.support.Bodies.shopChange;
 import static com.carservice.support.Bodies.signIn;
 import static com.carservice.support.Bodies.templateChange;
@@ -48,6 +52,7 @@ import com.carservice.user.User;
 import com.carservice.user.UserRepository;
 import com.carservice.vehicle.VehicleRepository;
 import java.nio.ByteBuffer;
+import java.time.LocalDate;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -96,6 +101,7 @@ class TenantIsolationIT {
      */
     private static final Map<String, Set<String>> IDS_THAT_NAME_NOTHING = Map.of(
             "POST /customers", Set.of("idempotencyKey"),
+            "POST /appointments", Set.of("idempotencyKey"),
             "POST /vehicles", Set.of("idempotencyKey"),
             "POST /service-records", Set.of("idempotencyKey", "jobTemplateIds"),
             "PUT /service-records/{id}", Set.of("idempotencyKey", "jobTemplateIds"),
@@ -113,6 +119,8 @@ class TenantIsolationIT {
             UUID template,
             UUID file,
             UUID shareLink,
+            UUID appointment,
+            UUID timeOff,
             String email,
             String plate,
             String vin,
@@ -173,6 +181,8 @@ class TenantIsolationIT {
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
             newEmail(),
             "B99NIM",
             "WVWZZZ1KZAW000999",
@@ -181,6 +191,7 @@ class TenantIsolationIT {
     private Belongings theirs;
     private Mine mine;
     private UUID myTemplate;
+    private UUID myAppointment;
     private Session myPhone;
     private Tokens tokens;
 
@@ -203,12 +214,15 @@ class TenantIsolationIT {
                 shops.addTemplate(stranger),
                 shops.addFile(theirMechanic, vehicle),
                 shareLinkOf(stranger, vehicle),
+                appointmentOf(stranger, theirMechanic, vehicle),
+                shops.addTimeOff(stranger),
                 theirMechanic.email(),
                 car.get("licensePlate").toString().replace(" ", ""),
                 car.get("vin").toString(),
                 "Pavel");
         mine = openShop();
         myTemplate = shops.addTemplate(mine.owner());
+        myAppointment = shops.addAppointment(mine.owner());
         Session colleague = shops.addColleague(mine.owner(), "MECHANIC");
         tokens = new Tokens(
                 shops.askForShop(newEmail()),
@@ -277,6 +291,67 @@ class TenantIsolationIT {
                         "mechanicId",
                         "USER_NOT_FOUND",
                         their -> api.post("/service-records").json(newWork(mine.vehicle(), their.user()))),
+                new Borrowing(
+                        "POST /service-records",
+                        "appointmentId",
+                        "APPOINTMENT_NOT_FOUND",
+                        their -> api.post("/service-records")
+                                .json(with(
+                                        newWork(mine.vehicle(), mine.owner().userId()),
+                                        "appointmentId",
+                                        their.appointment()))),
+                new Borrowing(
+                        "GET /appointments/{id}",
+                        "id",
+                        "APPOINTMENT_NOT_FOUND",
+                        their -> api.get("/appointments/" + their.appointment())),
+                new Borrowing(
+                        "GET /appointments",
+                        "mechanicId",
+                        "empty calendar",
+                        their -> api.get(yearOfAppointments() + "&mechanicId=" + their.user())),
+                new Borrowing(
+                        "GET /appointments",
+                        "vehicleId",
+                        "empty calendar",
+                        their -> api.get(yearOfAppointments() + "&vehicleId=" + their.vehicle())),
+                new Borrowing(
+                        "POST /appointments",
+                        "mechanicId",
+                        "USER_NOT_FOUND",
+                        their -> api.post("/appointments").json(with(newAppointment(), "mechanicId", their.user()))),
+                new Borrowing(
+                        "POST /appointments",
+                        "vehicleId",
+                        "VEHICLE_NOT_FOUND",
+                        their -> api.post("/appointments").json(with(newAppointment(), "vehicleId", their.vehicle()))),
+                new Borrowing(
+                        "PUT /appointments/{id}",
+                        "id",
+                        "APPOINTMENT_NOT_FOUND",
+                        their -> api.put("/appointments/" + their.appointment()).json(appointmentChange(0))),
+                new Borrowing(
+                        "PUT /appointments/{id}",
+                        "mechanicId",
+                        "USER_NOT_FOUND",
+                        their -> api.put("/appointments/" + myAppointment)
+                                .json(with(appointmentChange(0), "mechanicId", their.user()))),
+                new Borrowing(
+                        "PUT /appointments/{id}",
+                        "vehicleId",
+                        "VEHICLE_NOT_FOUND",
+                        their -> api.put("/appointments/" + myAppointment)
+                                .json(with(appointmentChange(0), "vehicleId", their.vehicle()))),
+                new Borrowing(
+                        "POST /time-off",
+                        "mechanicId",
+                        "USER_NOT_FOUND",
+                        their -> api.post("/time-off").json(with(newTimeOff(), "mechanicId", their.user()))),
+                new Borrowing(
+                        "DELETE /time-off/{id}",
+                        "id",
+                        "TIME_OFF_NOT_FOUND",
+                        their -> api.delete("/time-off/" + their.timeOff())),
                 new Borrowing(
                         "GET /vehicles/{id}/report.pdf",
                         "id",
@@ -579,6 +654,10 @@ class TenantIsolationIT {
             case "nothing" -> answer.expect(204);
             case "empty page" ->
                 assertThat(answer.expect(200).text()).as(answer.request()).contains("\"items\":[]", "\"totalItems\":0");
+            case "empty calendar" ->
+                assertThat(answer.expect(200).text())
+                        .as(answer.request())
+                        .contains("\"appointments\":[],\"timeOff\":[]");
             case "nothing found" ->
                 assertThat(answer.expect(200).text())
                         .isEqualTo("{\"customers\":[],\"vehicles\":[],\"serviceRecords\":[]}");
@@ -624,6 +703,25 @@ class TenantIsolationIT {
                 new Own("POST /invitations", 201, me -> api.post("/invitations").json(invitation(theirs.email()))),
                 new Own("GET /shop", 200, me -> api.get("/shop")),
                 new Own("PUT /shop", 200, me -> api.put("/shop").json(shopChange(0))),
+                new Own("GET /shop/settings", 200, me -> api.get("/shop/settings")),
+                new Own(
+                        "PUT /shop/settings",
+                        200,
+                        me -> api.put("/shop/settings").json(settingsChange(-1))),
+                new Own("GET /appointments", 200, me -> {
+                    shops.addAppointment(me.owner());
+                    shops.addTimeOff(me.owner());
+                    return api.get(yearOfAppointments());
+                }),
+                // Their mechanic is busy then, which is no reason here.
+                new Own(
+                        "POST /appointments",
+                        201,
+                        me -> api.post("/appointments")
+                                .json(with(
+                                        with(newAppointment(), "status", "CONFIRMED"),
+                                        "mechanicId",
+                                        me.owner().userId()))),
                 new Own("PUT /uploads/logo", 200, me -> api.put("/uploads/logo").file("image/png", TestFiles.png())),
                 new Own("DELETE /shop/logo", 204, me -> api.delete("/shop/logo")),
                 new Own(
@@ -750,6 +848,22 @@ class TenantIsolationIT {
                 .get("id")
                 .stringValue();
         return UUID.fromString(id);
+    }
+
+    private UUID appointmentOf(Session owner, Session mechanic, UUID vehicle) {
+        Map<String, Object> confirmed = with(with(newAppointment(), "status", "CONFIRMED"), "vehicleId", vehicle);
+        return api.post("/appointments")
+                .as(owner)
+                .json(with(confirmed, "mechanicId", mechanic.userId()))
+                .send()
+                .expect(201)
+                .id();
+    }
+
+    /** With all that the bodies make. */
+    private static String yearOfAppointments() {
+        return "/appointments?from=" + LocalDate.now() + "&to="
+                + LocalDate.now().plusDays(365);
     }
 
     private UUID sessionOf(Session someone) {

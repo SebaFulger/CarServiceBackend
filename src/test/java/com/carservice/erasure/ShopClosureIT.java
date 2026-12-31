@@ -9,6 +9,7 @@ import static com.carservice.support.Bodies.newCustomer;
 import static com.carservice.support.Bodies.newEmail;
 import static com.carservice.support.Bodies.passwordReset;
 import static com.carservice.support.Bodies.refresh;
+import static com.carservice.support.Bodies.settingsChange;
 import static com.carservice.support.Bodies.signIn;
 import static com.carservice.support.Bodies.with;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -295,6 +296,9 @@ class ShopClosureIT {
                     .send()
                     .expect(200);
         }
+        shops.addAppointment(owner);
+        shops.addTimeOff(owner);
+        api.put("/shop/settings").as(owner).json(settingsChange(-1)).send().expect(200);
         shops.share(owner, car);
         shops.askForNewPassword(owner.email());
         api.post("/invitations").as(owner).json(invitation(newEmail())).send().expect(201);

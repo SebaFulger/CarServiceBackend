@@ -2,6 +2,7 @@ package com.carservice.common.openapi;
 
 import com.carservice.common.error.ApiError;
 import com.carservice.common.web.SentFile;
+import com.carservice.common.web.StandardFormats;
 import io.swagger.v3.core.converter.AnnotatedType;
 import io.swagger.v3.core.converter.ModelConverters;
 import io.swagger.v3.oas.models.Components;
@@ -12,6 +13,7 @@ import io.swagger.v3.oas.models.media.BinarySchema;
 import io.swagger.v3.oas.models.media.Content;
 import io.swagger.v3.oas.models.media.MediaType;
 import io.swagger.v3.oas.models.media.Schema;
+import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.parameters.RequestBody;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
@@ -19,6 +21,7 @@ import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.servers.Server;
 import jakarta.annotation.security.PermitAll;
 import jakarta.annotation.security.RolesAllowed;
+import java.time.LocalTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -63,6 +66,8 @@ class OpenApiConfig {
     static {
         // Spring Security hands it to the controller, no client sends it as a parameter.
         SpringDocUtils.getConfig().addRequestWrapperToIgnore(CsrfToken.class);
+        // Springdoc describes a time of day as an object with nanoseconds.
+        SpringDocUtils.getConfig().replaceWithSchema(LocalTime.class, new StringSchema().pattern(StandardFormats.TIME));
     }
 
     /** The API itself refuses every path outside its own. */

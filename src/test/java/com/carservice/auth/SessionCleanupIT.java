@@ -11,6 +11,7 @@ import com.carservice.support.Session;
 import com.carservice.support.TestClock;
 import com.carservice.support.TestShops;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -186,6 +187,50 @@ class SessionCleanupIT {
         cleanup.deleteEnded();
         assertThat(keysOf(one.shopId())).isEqualTo(1);
         assertThat(keysOf(other.shopId())).isZero();
+    }
+
+    /** For somebody without a vehicle there is no customer whom an erasure could find. */
+    @Test
+    void forgetsNamesWithoutACustomerThirtyDaysAfterTheirAppointmentInEveryShop() {
+        clock.moveTo(Instant.parse("2027-01-10T08:00:00Z"));
+        Session one = shops.registerOwner();
+        Session other = shops.registerOwner();
+        UUID first = bookStranger(one, "2027-01-12");
+        UUID next = bookStranger(one, "2027-01-13");
+        UUID elsewhere = bookStranger(other, "2027-01-12");
+
+        clock.moveTo(Instant.parse("2027-02-11T08:59:00Z"));
+        cleanup.deleteEnded();
+        assertThat(contactOf(first)).isEqualTo("Ion Popescu 0744 123 456");
+
+        // Thirty days after 11:00 in Bucharest.
+        clock.moveTo(Instant.parse("2027-02-11T09:01:00Z"));
+        cleanup.deleteEnded();
+        assertThat(contactOf(first)).isEmpty();
+        assertThat(contactOf(elsewhere)).isEmpty();
+        assertThat(contactOf(next)).isEqualTo("Ion Popescu 0744 123 456");
+    }
+
+    private UUID bookStranger(Session owner, String day) {
+        return api.post("/appointments")
+                .as(owner)
+                .json(Map.of(
+                        "day", day,
+                        "startTime", "10:00",
+                        "endTime", "11:00",
+                        "status", "CONFIRMED",
+                        "contactName", "Ion Popescu",
+                        "contactPhone", "0744 123 456"))
+                .send()
+                .expect(201)
+                .id();
+    }
+
+    private String contactOf(UUID appointment) {
+        return jdbc.sql("SELECT concat_ws(' ', contact_name, contact_phone) FROM appointments WHERE id = ?")
+                .param(appointment)
+                .query(String.class)
+                .single();
     }
 
     private void createCustomerWithAKey(Session owner) {

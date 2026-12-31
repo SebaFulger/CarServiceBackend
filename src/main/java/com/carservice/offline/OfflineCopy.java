@@ -1,5 +1,6 @@
 package com.carservice.offline;
 
+import com.carservice.appointment.AppointmentResponse;
 import com.carservice.jobtemplate.JobTemplateResponse;
 import com.carservice.servicerecord.ServiceRecordResponse;
 import com.carservice.vehicle.VehicleResponse;
@@ -14,4 +15,5 @@ record OfflineCopy(
         boolean complete,
         Collection<VehicleResponse> vehicles,
         Collection<ServiceRecordResponse> serviceRecords,
-        Collection<JobTemplateResponse> jobTemplates) {}
+        Collection<JobTemplateResponse> jobTemplates,
+        Collection<AppointmentResponse> appointments) {}

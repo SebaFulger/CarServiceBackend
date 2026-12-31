@@ -31,12 +31,16 @@ class OfflineCopyReaderTest {
     private static final Instant NOW = Instant.parse("2026-12-29T22:30:00Z");
 
     private static final LocalDate FIRST_DAY = LocalDate.of(2026, 11, 30);
+
+    /** The midnights in Romania before the 30th of December and after the 2nd of January. */
+    private static final Instant TODAY = Instant.parse("2026-12-29T22:00:00Z");
+
+    private static final Instant FOUR_DAYS_LATER = Instant.parse("2027-01-02T22:00:00Z");
     private static final UUID SHOP = UUID.randomUUID();
 
     private final OfflineCopyRepository rows = mock();
     private final ShopRepository shops = mock();
-    private final OfflineCopyReader reader =
-            new OfflineCopyReader(rows, mock(), shops, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final OfflineCopyReader reader = readerAt(NOW);
 
     @BeforeEach
     void openAShop() {
@@ -48,6 +52,7 @@ class OfflineCopyReaderTest {
         when(rows.findVehicles(Limit.of(5001))).thenReturn(ids(5001));
         when(rows.findWork(FIRST_DAY, Limit.of(501))).thenReturn(ids(501));
         when(rows.findTemplates(Limit.of(201))).thenReturn(ids(201));
+        when(rows.findAppointments(TODAY, FOUR_DAYS_LATER, Limit.of(201))).thenReturn(ids(201));
 
         OfflineCopyStart start = reader.start(SHOP);
 
@@ -55,6 +60,7 @@ class OfflineCopyReaderTest {
         assertThat(start.vehicles()).hasSize(5000);
         assertThat(start.serviceRecords()).hasSize(500);
         assertThat(start.jobTemplates()).hasSize(200);
+        assertThat(start.appointments()).hasSize(200);
     }
 
     @Test
@@ -62,6 +68,7 @@ class OfflineCopyReaderTest {
         when(rows.findVehicles(any())).thenReturn(ids(5000));
         when(rows.findWork(eq(FIRST_DAY), any())).thenReturn(ids(500));
         when(rows.findTemplates(any())).thenReturn(ids(200));
+        when(rows.findAppointments(any(), any(), any())).thenReturn(ids(200));
 
         assertThat(reader.start(SHOP).complete()).isTrue();
     }
@@ -76,13 +83,29 @@ class OfflineCopyReaderTest {
                 () -> when(rows.sumUpCustomers()).thenReturn(1L),
                 () -> when(rows.sumUpWork(FIRST_DAY)).thenReturn(1L),
                 () -> when(rows.sumUpTemplates()).thenReturn(1L),
-                () -> when(rows.sumUpNames()).thenReturn(1L))) {
+                () -> when(rows.sumUpNames()).thenReturn(1L),
+                () -> when(rows.sumUpAppointments(TODAY, FOUR_DAYS_LATER)).thenReturn(1L))) {
             change.run();
             states.add(reader.stateOf(SHOP));
         }
 
         // With its quotes and what nginx puts in front it has to fit into the 100 letters of the contract.
         assertThat(states).doesNotHaveDuplicates().allMatch(state -> state.length() <= 96);
+    }
+
+    /** The copy promises today and the three days after it, also if there is nothing on any of them. */
+    @Test
+    void hasAnotherStateOnTheNextDay() {
+        String today = reader.stateOf(SHOP);
+
+        assertThat(readerAt(Instant.parse("2026-12-30T21:59:00Z")).stateOf(SHOP))
+                .isEqualTo(today);
+        assertThat(readerAt(Instant.parse("2026-12-30T22:00:00Z")).stateOf(SHOP))
+                .isNotEqualTo(today);
+    }
+
+    private OfflineCopyReader readerAt(Instant moment) {
+        return new OfflineCopyReader(rows, mock(), shops, Clock.fixed(moment, ZoneOffset.UTC));
     }
 
     /** A phone that has the copy already would never get the new field. */
@@ -94,7 +117,7 @@ class OfflineCopyReaderTest {
 
         assertThat(Sha256.hex(answer))
                 .as("Count up SHAPE in OfflineCopyReader, and only then write the new value here")
-                .isEqualTo("e9053a71fa1c79b863c6258d33d9d83df5d81e94a67ba771952e323f7ff63a32");
+                .isEqualTo("4de5cfb1c5a8edac484d5169991b8abaf1a77275d6c2da5b708c6f463dc6bec5");
     }
 
     private static List<UUID> ids(int howMany) {

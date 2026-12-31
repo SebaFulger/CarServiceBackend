@@ -276,5 +276,46 @@ WHERE done.id IN (SELECT md5('demo-type-' || done.service_record_id || '-' || n)
 ORDER BY done.vehicle_id, template.id, done.done_on DESC
 ON CONFLICT DO NOTHING;
 
+-- This week and the next one, counted from Monday. What was confirmed for a day that is over has been done. The second digit
+-- of a colleague is their number above, and nobody has more than one car at a time.
+INSERT INTO appointments (id, shop_id, kind, status, mechanic_id, vehicle_id, customer_id, contact_name, contact_phone,
+                          notes, starts_at, ends_at, version, created_at, updated_at)
+SELECT md5('demo-appointment-' || visit.shop || '-' || visit.day || '-' || visit.opens || '-' || visit.notes)::uuid,
+       shop.id, visit.kind,
+       CASE WHEN visit.kind = 'VISIT' AND visit.status = 'CONFIRMED' AND monday + visit.day < current_date THEN 'DONE'
+            ELSE visit.status END,
+       CASE WHEN visit.colleague IS NOT NULL
+            THEN format('01930000-0000-7000-8000-000000000%s0%s', visit.shop, visit.colleague)::uuid END,
+       car.id, car.customer_id, visit.name, visit.phone, visit.notes,
+       (monday + visit.day + visit.opens) AT TIME ZONE shop.time_zone,
+       (monday + visit.last_day + visit.closes) AT TIME ZONE shop.time_zone, 0, now(), now()
+FROM (VALUES
+    (1, 'VISIT', 'CONFIRMED', 2, 0, 0, time '08:00', time '10:00', 1, NULL, NULL, 'Schimb de ulei și filtru'),
+    (1, 'VISIT', 'CONFIRMED', 2, 0, 0, time '10:00', time '11:30', 7, NULL, NULL, 'Bate în față pe drum denivelat'),
+    (1, 'VISIT', 'CONFIRMED', 1, 1, 1, time '09:00', time '13:00', 10, NULL, NULL, 'Distribuție cu pompă de apă'),
+    (1, 'VISIT', 'NO_SHOW', 2, 1, 1, time '14:00', time '15:00', 17, NULL, NULL, 'Verificare instalație GPL'),
+    (1, 'VISIT', 'CONFIRMED', 2, 2, 2, time '08:30', time '10:00', 12, NULL, NULL, 'Plăcuțe de frână față'),
+    (1, 'VISIT', 'CONFIRMED', 2, 3, 3, time '11:00', time '12:00', NULL, 'Ion Popescu', '0700 000 130', 'Zgomot la frânare'),
+    (1, 'VISIT', 'REQUESTED', NULL, 3, 3, time '15:00', time '16:00', 22, NULL, NULL, 'Vrea să știe cât costă'),
+    (1, 'VISIT', 'CONFIRMED', 2, 4, 4, time '09:00', time '11:00', 18, NULL, NULL, 'Revizie completă'),
+    (1, 'VISIT', 'CANCELLED', 2, 4, 4, time '10:00', time '11:00', 14, NULL, NULL, 'Echilibrare și geometrie'),
+    (1, 'VISIT', 'CONFIRMED', 2, 7, 7, time '08:00', time '09:30', 19, NULL, NULL, 'Schimb de ulei și filtru'),
+    (1, 'VISIT', 'CONFIRMED', 1, 7, 7, time '08:00', time '12:00', 13, NULL, NULL, 'Amortizoare față'),
+    (1, 'VISIT', 'CONFIRMED', NULL, 9, 9, time '10:00', time '11:00', 2, NULL, NULL, 'Aer condiționat'),
+    (1, 'VISIT', 'REQUESTED', 2, 10, 10, time '13:00', time '14:00', NULL, 'Doamna cu Clio albastru', '0700 000 131', 'Bec ars la bord'),
+    (1, 'TIME_OFF', 'CONFIRMED', 2, 8, 10, time '00:00', time '00:00', NULL, NULL, NULL, 'Concediu'),
+    (2, 'VISIT', 'CONFIRMED', 2, 0, 0, time '09:00', time '10:00', 1, NULL, NULL, 'Schimb de ulei și filtru'),
+    (2, 'VISIT', 'CONFIRMED', 2, 2, 2, time '09:00', time '12:00', 5, NULL, NULL, 'Discuri și plăcuțe față'),
+    (2, 'VISIT', 'CONFIRMED', 1, 4, 4, time '10:00', time '11:00', 3, NULL, NULL, 'Diagnoză'),
+    (2, 'VISIT', 'CONFIRMED', 2, 7, 7, time '14:00', time '16:00', 6, NULL, NULL, 'Baterie'),
+    (2, 'TIME_OFF', 'CONFIRMED', NULL, 11, 12, time '00:00', time '00:00', NULL, NULL, NULL, 'Închis')
+) AS visit (shop, kind, status, colleague, day, last_day, opens, closes, car, name, phone, notes)
+CROSS JOIN LATERAL (SELECT date_trunc('week', current_date)::date AS monday) AS week
+JOIN shops shop ON shop.id = ('01930000-0000-7000-8000-00000000000' || visit.shop)::uuid
+LEFT JOIN vehicles car ON car.id = ('01930000-0000-7000-9000-0000000' || visit.shop || lpad(visit.car::text, 4, '0'))::uuid
+     AND car.shop_id = shop.id AND car.deleted_at IS NULL
+WHERE visit.car IS NULL OR car.id IS NOT NULL
+ON CONFLICT DO NOTHING;
+
 DROP TABLE demo_lines;
 DROP TABLE demo_jobs;

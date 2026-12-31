@@ -5,6 +5,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Lock;
@@ -23,6 +24,13 @@ public interface UserRepository extends Repository<User, UUID> {
 
     @Query("select u from User u where u.id = :id and u.deletedAt is null")
     Optional<User> find(UUID id);
+
+    /** Everyone who can be booked, by name. */
+    @Query("""
+            select u from User u
+            where u.role <> com.carservice.tenancy.Role.READ_ONLY and u.active and u.deletedAt is null
+            order by u.fullName, u.id""")
+    List<User> findMechanics(Limit limit);
 
     /** Also someone who has left. */
     @Query("select u from User u where u.id = :id")

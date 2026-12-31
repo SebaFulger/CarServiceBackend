@@ -1,5 +1,6 @@
 package com.carservice.servicerecord;
 
+import com.carservice.appointment.AppointmentsOfJobs;
 import com.carservice.audit.AuditAction;
 import com.carservice.audit.AuditLog;
 import com.carservice.audit.AuditSubject;
@@ -48,6 +49,7 @@ class ServiceRecordService {
     private final WorkTypes types;
     private final MileageRule mileageRule;
     private final MaintenanceOfJobs maintenance;
+    private final AppointmentsOfJobs appointments;
     private final ServiceRecordQueries queries;
     private final VehicleRepository vehicles;
     private final UserRepository users;
@@ -63,6 +65,7 @@ class ServiceRecordService {
             WorkTypes types,
             MileageRule mileageRule,
             MaintenanceOfJobs maintenance,
+            AppointmentsOfJobs appointments,
             ServiceRecordQueries queries,
             VehicleRepository vehicles,
             UserRepository users,
@@ -76,6 +79,7 @@ class ServiceRecordService {
         this.types = types;
         this.mileageRule = mileageRule;
         this.maintenance = maintenance;
+        this.appointments = appointments;
         this.queries = queries;
         this.vehicles = vehicles;
         this.users = users;
@@ -114,6 +118,9 @@ class ServiceRecordService {
         requireOwnerToName(me, sent.mechanicId(), me.userId());
         requireOwnerToInvoice(me, sent);
         requireOwnerToOverride(me, request.mileageOverrideReason());
+        if (request.appointmentId() != null) {
+            appointments.prepareToStart(request.appointmentId());
+        }
         Vehicle vehicle = vehicles.findAndLock(request.vehicleId())
                 .orElseThrow(() -> new ApiException(ErrorCode.VEHICLE_NOT_FOUND));
         requireColleague(sent.mechanicId());
@@ -125,6 +132,14 @@ class ServiceRecordService {
         maintenance.save(vehicle.getId(), record.getId(), details);
         logSave(me, AuditAction.CREATED, record.getId(), null, details, overrideReason);
         announceNewWork(me, record.getId(), details);
+        if (request.appointmentId() != null) {
+            appointments.start(
+                    me,
+                    request.appointmentId(),
+                    record.getId(),
+                    vehicle,
+                    details.status().isFinished());
+        }
         return record.getId();
     }
 
@@ -173,6 +188,9 @@ class ServiceRecordService {
             if (!after.mechanicId().equals(before.mechanicId())) {
                 announceNewWork(me, id, after);
             }
+            if (after.status().isFinished() && !before.status().isFinished()) {
+                appointments.finish(me, id);
+            }
         }
     }
 
@@ -195,6 +213,7 @@ class ServiceRecordService {
      */
     @Transactional
     void delete(SignedInUser me, UUID id) {
+        appointments.prepareToForget(id);
         Vehicle vehicle = lockVehicleOf(id);
         ServiceRecord record = records.findAndLock(id).orElseThrow(ServiceRecordService::notFound);
         events.publishEvent(new ServiceRecordDeleted(me.shopId(), id));
@@ -202,6 +221,7 @@ class ServiceRecordService {
         auditLog.recordChange(me.userId(), AuditAction.DELETED, AuditSubject.SERVICE_RECORD, id, deleted, null);
         records.delete(record);
         maintenance.delete(vehicle.getId(), id);
+        appointments.forget(id);
     }
 
     /** Part of the transaction that deletes the vehicle, which it has already locked. */

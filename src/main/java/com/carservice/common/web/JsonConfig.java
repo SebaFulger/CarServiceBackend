@@ -1,6 +1,8 @@
 package com.carservice.common.web;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.UUID;
 import org.springframework.boot.http.converter.autoconfigure.ServerHttpMessageConvertersCustomizer;
 import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer;
@@ -28,13 +30,18 @@ class JsonConfig {
                                 .setCoercion(CoercionInputShape.Integer, CoercionAction.Fail)
                                 .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
                                 .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail))
+                // Without the seconds that Java adds, so that a time is spelled the same in both directions.
+                .withConfigOverride(LocalTime.class, time -> time.setFormat(JsonFormat.Value.forPattern("HH:mm")))
                 .addModule(new SimpleModule()
                         .addDeserializer(String.class, new TextDeserializer())
                         .addDeserializer(
                                 UUID.class, new StandardFormatDeserializer<>(UUID.class, StandardFormats::uuid))
                         .addDeserializer(
                                 LocalDate.class,
-                                new StandardFormatDeserializer<>(LocalDate.class, StandardFormats::date)));
+                                new StandardFormatDeserializer<>(LocalDate.class, StandardFormats::date))
+                        .addDeserializer(
+                                LocalTime.class,
+                                new StandardFormatDeserializer<>(LocalTime.class, StandardFormats::time)));
     }
 
     /**
