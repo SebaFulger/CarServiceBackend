@@ -185,6 +185,19 @@ class MessageDeliveryIT {
         assertThat(log).doesNotContain(email);
     }
 
+    /** Both were planned before anybody knew. */
+    @Test
+    void doesNotTryTheSecondMessageToAnAddressThatHasRefusedTheFirst() {
+        addCar(ana);
+        server.refuse(email, "550 5.1.1 unknown");
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(jdbc.sql("""
+                                SELECT concat_ws(' ', status, reason, attempts) FROM customer_messages
+                                 WHERE shop_id = ? ORDER BY 1""").param(owner.shopId()).query(String.class).list())
+                .containsExactly("FAILED ADDRESS_REFUSED 0", "FAILED ADDRESS_REFUSED 1");
+    }
+
     /** The connection is there, and then nothing more comes from the other side. */
     @Test
     void leavesAMessageAloneAfterAServerThatNeverAnswers() {

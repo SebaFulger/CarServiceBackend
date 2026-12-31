@@ -202,6 +202,28 @@ class ReminderIT {
         assertThat(mailbox.unopened(email)).hasSize(1);
     }
 
+    /** Somebody drives much less than before, so the same oil change is due again months later. */
+    @Test
+    void saysTheSameAboutWorkOnceUntilItIsDoneAgain() {
+        UUID car = addCar("CJ 12 STF", "roadTaxExpiresOn", null);
+        done(car, addTemplate("Revizie", Map.of("intervalMonths", 12)), Map.of("doneOn", "2026-01-20"));
+        clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+        mailbox.next(email);
+        jdbc.sql("UPDATE maintenance_rules SET interval_months = 18 WHERE vehicle_id = ?")
+                .param(car)
+                .update();
+
+        clock.moveTo(Instant.parse("2027-07-14T08:00:00Z"));
+        owner = shops.signIn(owner.email(), owner.password());
+        addCar("CJ 13 STF", "inspectionExpiresOn", "2027-08-12");
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(mailbox.unopened(email))
+                .extracting(Mail::subject)
+                .containsExactly("ITP-ul mașinii CJ13STF expiră pe 12.08.2027.");
+    }
+
     /**
      * The clocks change on both of these Sundays. The day before, the hour in Bucharest is another one than on the day.
      */
@@ -296,7 +318,8 @@ class ReminderIT {
         "vehicle deleted, CHANGED",
         "day changed, CHANGED",
         "shop suspended, CHANGED",
-        "customer called, CHANGED"
+        "customer called, CHANGED",
+        "customer called while it was being planned, CHANGED"
     })
     void looksAgainBeforeItLeaves(String event, String reason) {
         UUID car = addCar("CJ 12 STF", "inspectionExpiresOn", PAPERS_TODAY);
@@ -323,6 +346,13 @@ class ReminderIT {
                         .param(owner.shopId())
                         .update();
             default -> api.post("/vehicles/" + car + "/told").as(owner).send().expect(204);
+        }
+        if (event.endsWith("planned")) {
+            // The call did not see the message yet.
+            jdbc.sql(
+                            "UPDATE customer_messages SET status = 'WAITING', reason = NULL WHERE shop_id = ? AND channel = 'EMAIL'")
+                    .param(owner.shopId())
+                    .update();
         }
         clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
         messenger.send();

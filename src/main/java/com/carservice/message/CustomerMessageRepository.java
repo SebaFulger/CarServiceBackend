@@ -68,6 +68,10 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
             where m.kind = APPOINTMENT and m.status = WAITING and m.subjectId = :appointmentId""")
     boolean hasWaitingNotice(UUID appointmentId);
 
+    /** Those that waited when a backup was made, which is a few minutes of work, or an evening. */
+    @Query("select m.subjectId from CustomerMessage m where m.kind = APPOINTMENT and m.reason = RESTORED order by m.id")
+    List<UUID> findAppointmentsOfRestoredNotices();
+
     /** Whether an address has said for good that it takes nothing. */
     @Query("""
             select count(m) > 0 from CustomerMessage m
@@ -111,12 +115,14 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
     @Query("select m from CustomerMessage m where m.vehicleId = :vehicleId and m.status = WAITING order by m.id")
     List<CustomerMessage> findAndLockWaitingOf(UUID vehicleId);
 
-    /** Newest first. A filter that is null leaves nothing out. */
+    /**
+     * Newest first. A filter that is null leaves nothing out. Only the ids: with all that they name, PostgreSQL would put
+     * every message of the shop together before it finds the first twenty.
+     */
     @Query(
-            value = "select new com.carservice.message.CustomerMessageRow(m, v, t.name, u) " + LISTED
-                    + " order by m.createdAt desc, m.id desc",
+            value = "select m.id " + LISTED + " order by m.createdAt desc, m.id desc",
             countQuery = "select count(m) " + LISTED)
-    Page<CustomerMessageRow> findRows(
+    Page<UUID> findIds(
             @Nullable UUID customerId, @Nullable UUID appointmentId, @Nullable MessageStatus status, Pageable page);
 
     /** Newest first. */
@@ -124,8 +130,14 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
     List<UUID> findIdsOfCustomer(UUID customerId, Limit limit);
 
     /** Newest first. Without those that are gone, or whose customer is. */
-    @Query("select new com.carservice.message.CustomerMessageRow(m, v, t.name, u) " + FROM
-            + " and m.id in :ids order by m.createdAt desc, m.id desc")
+    @Query("""
+            select new com.carservice.message.CustomerMessageRow(m, v, t.name, u)
+            from CustomerMessage m
+                 left join Vehicle v on v.id = m.vehicleId
+                 left join JobTemplate t on t.id = m.subjectId and m.kind = MAINTENANCE
+                 left join User u on u.id = m.createdBy
+            where m.customerId is not null and m.id in :ids
+            order by m.createdAt desc, m.id desc""")
     List<CustomerMessageRow> findRows(Collection<UUID> ids);
 
     /** In all shops, if the caller has opened the system scope. */
@@ -140,16 +152,12 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
             where m.createdAt >= :since and m.customerId is not null
               and m.kind in (INSPECTION, INSURANCE, ROAD_TAX, MAINTENANCE)""";
 
-    String FROM = """
+    String LISTED = """
             from CustomerMessage m
-                 left join Vehicle v on v.id = m.vehicleId
-                 left join JobTemplate t on t.id = m.subjectId and m.kind = MAINTENANCE
-                 left join User u on u.id = m.createdBy
-            where m.customerId is not null""";
-
-    String LISTED = FROM + """
-            \sand m.customerId = coalesce(:customerId, m.customerId)
-            and (:appointmentId is null
-                 or m.subjectId = :appointmentId and m.kind in (APPOINTMENT, APPOINTMENT_REMINDER))
-            and m.status = coalesce(:status, m.status)""";
+            where m.customerId is not null
+              and m.customerId = coalesce(:customerId, m.customerId)
+              and (:appointmentId is null
+                   or m.subjectId = :appointmentId and m.kind in (APPOINTMENT, APPOINTMENT_REMINDER))
+              and m.status = coalesce(:status, m.status)
+            """;
 }

@@ -18,8 +18,11 @@ import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** The log of what customers were told, and what people change in it: that somebody has called, or wants to hear no more. */
@@ -53,12 +56,16 @@ public class CustomerMessageService {
         this.clock = clock;
     }
 
-    /** Newest first. A filter that is null leaves nothing out. */
-    @Transactional(readOnly = true)
+    /**
+     * Newest first. With one view of the database, or a message could go between the search and its row.
+     *
+     * @param customerId and the other filters null to leave nothing out
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     PageResponse<CustomerMessageResponse> list(
             @Nullable UUID customerId, @Nullable UUID appointmentId, @Nullable MessageStatus status, Pageable page) {
-        return PageResponse.from(
-                messages.findRows(customerId, appointmentId, status, page).map(CustomerMessageResponse::from));
+        Page<UUID> found = messages.findIds(customerId, appointmentId, status, page);
+        return PageResponse.from(new PageImpl<>(read(found.getContent()), page, found.getTotalElements()));
     }
 
     /** For an export of the customer, newest first. */

@@ -162,6 +162,74 @@ class AppointmentMessageIT {
         assertThat(log()).containsExactly("APPOINTMENT SENT");
     }
 
+    @Test
+    void doesNotRemindOfWhatWasOnlyAskedFor() {
+        book("2027-01-20", "15:00", "REQUESTED");
+
+        clock.moveTo(Instant.parse("2027-01-19T08:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(log()).isEmpty();
+    }
+
+    /** It begins at 12:30, and somebody corrects it at 13:00. */
+    @Test
+    void saysNothingAboutATimeThatHasPassed() {
+        UUID known = book("2027-01-12", "12:30", "CONFIRMED");
+        send(Duration.ofMinutes(6));
+        mailbox.next(email);
+        shops.tellCustomersAbout(owner);
+        UUID unknown = book("2027-01-12", "12:30", "CONFIRMED");
+        shops.tellCustomersAbout(owner, "APPOINTMENT");
+
+        clock.moveTo(Instant.parse("2027-01-12T11:00:00Z"));
+        change(unknown, with(visit("2027-01-12", "12:30", "CONFIRMED"), "notes", "Aduce piesele"));
+        move(known, "2027-01-12", "12:30", "CANCELLED");
+        send(Duration.ofMinutes(6));
+
+        assertThat(log()).containsExactly("APPOINTMENT SENT");
+    }
+
+    /** Nobody has announced it before, and a change on the morning of the reminder makes up for that. */
+    @Test
+    void doesNotRemindRightAfterItHasAnnounced() {
+        shops.tellCustomersAbout(owner);
+        UUID visit = book("2027-01-20", "15:00", "CONFIRMED");
+        shops.tellCustomersAbout(owner, "APPOINTMENT");
+        clock.moveTo(Instant.parse("2027-01-19T07:00:00Z"));
+        messenger.planFor(owner.shopId());
+        change(visit, with(visit("2027-01-20", "15:00", "CONFIRMED"), "notes", "Aduce piesele"));
+        send(Duration.ofMinutes(6));
+        assertThat(subjects()).containsExactly("Te așteptăm miercuri 20.01.2027 la 15:00 cu CJ12STF.");
+
+        clock.moveTo(Instant.parse("2027-01-19T08:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(subjects()).isEmpty();
+        assertThat(log()).containsExactlyInAnyOrder("APPOINTMENT SENT", "APPOINTMENT_REMINDER SKIPPED CHANGED");
+    }
+
+    /** The notice waited when the backup was made, so it may have left after that. */
+    @Test
+    void doesNotAnnounceAgainWhatMayHaveBeenAnnouncedBeforeARestore() {
+        UUID visit = book("2027-01-19", "10:00", "CONFIRMED");
+        jdbc.sql("UPDATE customer_messages SET status = 'SKIPPED', reason = 'RESTORED' WHERE shop_id = ?")
+                .param(owner.shopId())
+                .update();
+        jdbc.sql("UPDATE shop_settings SET messages_held = true WHERE shop_id = ?")
+                .param(owner.shopId())
+                .update();
+        messenger.planFor(owner.shopId());
+
+        change(visit, with(visit("2027-01-19", "10:00", "CONFIRMED"), "notes", "Aduce piesele"));
+        send(Duration.ofMinutes(6));
+        assertThat(subjects()).isEmpty();
+
+        move(visit, "2027-01-19", "11:00", "CONFIRMED");
+        send(Duration.ofMinutes(6));
+        assertThat(subjects()).containsExactly("Programarea pentru CJ12STF s-a mutat pe marți 19.01.2027 la 11:00.");
+    }
+
     /** At 21:00. The next morning at 9:00 is allowed for what a colleague has just done, reminders wait until 10:00. */
     @Test
     void announcesInTheMorningWhatWasConfirmedAtNight() {

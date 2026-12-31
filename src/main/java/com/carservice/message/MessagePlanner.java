@@ -1,5 +1,7 @@
 package com.carservice.message;
 
+import com.carservice.appointment.Announcements;
+import com.carservice.appointment.AppointmentStatus;
 import com.carservice.appointment.NoticeKind;
 import com.carservice.appointment.ShopSettings;
 import com.carservice.appointment.ShopSettingsRepository;
@@ -31,6 +33,7 @@ class MessagePlanner {
     private final DueItems items;
     private final DueRepository due;
     private final CustomerMessageRepository messages;
+    private final Announcements announcements;
     private final ShopSettingsRepository settings;
     private final ShopRepository shops;
     private final SendingHours hours;
@@ -40,6 +43,7 @@ class MessagePlanner {
             DueItems items,
             DueRepository due,
             CustomerMessageRepository messages,
+            Announcements announcements,
             ShopSettingsRepository settings,
             ShopRepository shops,
             SendingHours hours,
@@ -47,6 +51,7 @@ class MessagePlanner {
         this.items = items;
         this.due = due;
         this.messages = messages;
+        this.announcements = announcements;
         this.settings = settings;
         this.shops = shops;
         this.hours = hours;
@@ -69,7 +74,19 @@ class MessagePlanner {
                             : CustomerMessage.waiting(message, ContactChannel.EMAIL, now));
         }
         if (chosen.areMessagesHeld()) {
+            believeRestoredNotices(now);
             settings.releaseMessages();
+        }
+    }
+
+    /** They may have left after the backup. Otherwise the next small change of the appointment would announce it again. */
+    private void believeRestoredNotices(Instant now) {
+        for (UUID appointment : messages.findAppointmentsOfRestoredNotices()) {
+            announcements
+                    .findAndLock(appointment)
+                    .filter(visit -> visit.status() == AppointmentStatus.CONFIRMED
+                            && visit.startsAt().isAfter(now))
+                    .ifPresent(visit -> announcements.note(visit.id(), visit.startsAt()));
         }
     }
 
