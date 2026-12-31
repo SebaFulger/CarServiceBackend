@@ -33,6 +33,7 @@ public enum ErrorCode {
     LICENSE_PLATE_TAKEN(HttpStatus.CONFLICT, "Another vehicle has this license plate."),
     VIN_TAKEN(HttpStatus.CONFLICT, "Another vehicle has this VIN."),
     TEMPLATE_NAME_TAKEN(HttpStatus.CONFLICT, "Another job template has this name."),
+    MECHANIC_BUSY(HttpStatus.CONFLICT, "The colleague has something else at that time."),
     STALE_VERSION(HttpStatus.CONFLICT, "Someone else saved first, load the latest version."),
     LAST_OWNER(HttpStatus.CONFLICT, "The shop needs at least one active owner."),
     MILEAGE_CONFLICT(HttpStatus.CONFLICT, "The mileage does not fit what is already known."),

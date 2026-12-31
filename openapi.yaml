@@ -2047,6 +2047,7 @@ components:
         - LICENSE_PLATE_TAKEN
         - VIN_TAKEN
         - TEMPLATE_NAME_TAKEN
+        - MECHANIC_BUSY
         - STALE_VERSION
         - LAST_OWNER
         - MILEAGE_CONFLICT
