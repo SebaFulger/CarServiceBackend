@@ -18,7 +18,7 @@ tests them together and publishes them. A server is one machine with Docker. Eve
 database passwords, renewing certificates, and Prometheus with Grafana, but these two by themselves and not as part of a
 deploy. **Not tried yet,** because it needs accounts or a real server: everything on GitHub, the stores of Apple and
 Google, `docker login`, Let's Encrypt itself, and the tunnel to Grafana. `ci/check.sh` tries the nightly backup, `restore.sh`,
-`discard-unknown-files.sh`, `create-admin.sh`, the deletion of old backups and emails over TLS in every run, but they
+`discard-unknown-files.sh`, `create-admin.sh`, the alerts, the deletion of old backups and emails over TLS in every run, but they
 have not run on a server yet.
 
 ## What the owner has to create
@@ -36,6 +36,8 @@ Nothing of this can be in the repository. The steps are in the two sections afte
 | Passwords and a signing key | `.env` and `api.env` on each server |
 | An account with an email provider in the EU, see [Email](#email) | `SPRING_MAIL_...`, `APP_MAIL_FROM` in `api.env` |
 | A mailbox that someone reads every day, see [An owner has lost the account](#an-owner-has-lost-the-account) | `APP_MAIL_SUPPORT` in `api.env` |
+| If customers should get messages, a lawyer's yes to their words, and an address for them at the provider above, see [Messages to customers](#messages-to-customers) | `APP_MESSAGES_FROM` in `api.env` |
+| If they should get them by SMS too, an account at SMSAPI, and a decision about what it may cost | `APP_SMS_...` in `api.env` |
 | For photos and documents, storage in the EU, see [Files](#files) | `APP_STORAGE_...`, `APP_SCANNER` in `api.env`, `WEB_FILES_ORIGIN` in `.env` |
 | If wanted, two Sentry projects | `API_SENTRY_DSN`, `WEB_SENTRY_DSN` in `.env` |
 | For the phone apps, accounts at Apple and Google and three keys, see [The phone apps](#the-phone-apps) | Secrets and variables in the API's repository, `WEB_APP_ID`, `WEB_APPLE_TEAM`, `WEB_ANDROID_CERTIFICATE` in `.env` |
@@ -169,11 +171,17 @@ it is there again.
 may ask for things that an older API does not have, and nobody can take an app back from the phones. The list of runs of the
 workflow Apps names that release.
 
+**After going back to a release from before migration 17 and forward again,** the jobs that were saved in between do not
+say what kind of work they were. Customers may then be reminded of an oil change that has just been done. Tell the owners to
+open these jobs and tick the work under "Ce s-a făcut". An older release than migration 19 sends no messages to customers.
+
 **Do not run the scripts in `src/main/resources/db/rollback` to go back.** They undo a migration on a developer's machine
 and delete what it brought. The one of migration 8, for example, deletes all lines of work, templates, states and
 warranties of every shop. Only the totals stay. The one of migration 9 forgets which files there are: they stay in the storage, nothing deletes them
 any more, and the bucket has to be emptied by hand. The one of migration 16 forgets who has deleted their account, and the
-next restore would bring them back. If there is ever no other way, save the database first and ask the
+next restore would bring them back. The one of migration 17 deletes which types of work every job was, the intervals of the
+templates and what each vehicle needs next. The one of migration 18 deletes the calendar of every shop, days off, opening
+hours and settings. If there is ever no other way, save the database first and ask the
 owner.
 
 **Going back further than one release, or after a migration that damaged data,** may need the backup from before the
@@ -201,10 +209,10 @@ cd /opt/carservice &&
 ```
 
 **If a night has no backup,** the container tries again every hour. After 26 hours without a new one it becomes
-`unhealthy`. Every morning the workflow Backups on GitHub asks each server for this, and fails if it is unhealthy, stopped
-or does not answer. **GitHub then sends an email** to the person who last changed the schedule in
-`.github/workflows/backups.yml`. That person has to have emails switched on in GitHub under Settings, Notifications,
-Actions. Not tried yet, because nothing is on GitHub. To look by yourself:
+`unhealthy`. Every morning the workflow Backups on GitHub asks each server for this and for [alerts](#alerts), and fails if
+the container is unhealthy, stopped or does not answer. **GitHub then sends an email** to the person who last changed the
+schedule in `.github/workflows/backups.yml`. That person has to have emails switched on in GitHub under Settings,
+Notifications, Actions. Not tried yet, because nothing is on GitHub. To look by yourself:
 
 ```bash
 docker ps --all --filter name=carservice-backups-1 && docker logs --tail 20 carservice-backups-1
@@ -261,6 +269,11 @@ that the backup is from before shops could be closed, look at them yourself in `
 then the restore can be undone, though what was entered after it is lost: run `restore.sh` again with the file
 `<time>-restore.dump` that it has made. Every file is still there.
 
+**No customer gets a message twice.** What waited in the backup is dropped, and what is due at that moment is noted and not
+sent, because it may have left after the backup. So some customers are not told once. They are on the page "De sunat" of
+their shop: tell the owners to look there. This is also done when a restore is undone. Never restore with `pg_restore` by
+hand and start the API on it: it would write to all of them again.
+
 **If the database is lost together with its server,** see [below](#the-server-and-its-database-are-both-lost).
 
 **A restore brings back colleagues who were removed after the backup, with their old password.** Everyone has to sign in
@@ -277,7 +290,10 @@ docker exec carservice-db-1 psql -U postgres carservice -c "SELECT (SELECT count
 If the database is gone altogether, or on a new server, deploy first, which makes an empty one, and then restore the
 same way.
 
-After a restore the extension `unaccent` belongs to `postgres` and no longer to `carservice`. The API does not notice.
+**The extensions.** Migration 18 needs `btree_gist`, for the calendar. It comes with the image of PostgreSQL, and the role
+`carservice` may create it although it is no superuser. On a database of another provider look before the deploy whether
+this has a line, because without it the API does not start: `SELECT * FROM pg_available_extensions WHERE name = 'btree_gist'`.
+After a restore this extension and `unaccent` belong to `postgres` and no longer to `carservice`. The API does not notice.
 Migrations never alter or drop an extension; if that is ever needed, do it by hand as `postgres`.
 
 ### A shop has no owner after a restore
@@ -405,6 +421,7 @@ Change the file, then deploy the release that is running once more. Only what us
 | `GRAFANA_PASSWORD` | Nothing |
 | `SPRING_MAIL_PASSWORD` | Make a second password at the provider. Remove the old one after the deploy. An email that could not be sent is tried again for a day |
 | `APP_STORAGE_ACCESS_KEY`, `APP_STORAGE_SECRET_KEY` | Make a second key at the provider. Remove the old one after the deploy, but not in the first five minutes: addresses of files that were given out before stop working with it |
+| `APP_SMS_TOKEN` | Make a second token at SMSAPI. Remove the old one there after the deploy. **If it has leaked,** remove it first, because whoever has it sends at our cost: until the deploy no SMS leaves, and each is tried again for a day |
 | `APP_PUSH_APNS_KEY`, `APP_PUSH_FCM_CREDENTIALS` | Make a second key as in [Notifications](#notifications), for Apple with its new `APP_PUSH_APNS_KEY_ID`. Remove the old one at Apple or Google after the deploy. **If it has leaked,** remove it first: until the deploy phones get no notifications, and nothing else is missing |
 | `ANDROID_KEYSTORE`, `APPLE_API_KEY` | No deploy, see [If a key of the apps is lost or leaked](#if-a-key-of-the-apps-is-lost-or-leaked) |
 | The password of a platform admin | No deploy, see [Accounts for the platform](#accounts-for-the-platform) |
@@ -474,6 +491,97 @@ Once the mail server works again, this sends at once what waits:
 docker exec carservice-db-1 psql -U postgres carservice \
   -c "UPDATE outgoing_emails SET due_at = now() WHERE sent_at IS NULL"
 ```
+
+## Messages to customers
+
+Shops tell their customers about appointments, papers that expire and work that is due, by email or SMS (ADRs 0023 to 0025).
+A shop has to switch each kind on, and a customer has to agree. The words are ours and no shop can change them. **Not tried
+yet with a real provider, and a lawyer has to read the words before the first one goes to a real person.**
+
+**Email.** At the provider of [Email](#email) add an address of its own, such as `mesaje@<domain>`, with the same records in
+the DNS, and put it in `APP_MESSAGES_FROM`. Then a complaint about a message does not hurt the emails with passwords.
+
+**SMS.** Without `APP_SMS_PROVIDER` none is sent, and everything else works. The operator of the platform pays: a shop may
+use 100 parts a month, which is up to 4.40 EUR without VAT, and all together 1,000 a day.
+
+1. Open an account at SMSAPI, sign its contract for personal data, and ask where its servers are.
+2. Have the name of the sender and the domain of the site registered there. That takes about four weeks. Until then the
+   operators replace the name and may drop messages with a link.
+3. Make a token that may only send. Put it in `APP_SMS_TOKEN`, the name in `APP_SMS_SENDER`, and `smsapi` in
+   `APP_SMS_PROVIDER`. Deploy the running release once more.
+4. Send one to a phone of each network, and open the link in it.
+
+**To see what happened** in the last seven days. This shows no name, number or address:
+
+```bash
+docker exec carservice-db-1 psql -U postgres carservice \
+  -c "SELECT channel, status, reason, count(*), max(created_at) AS last FROM customer_messages
+      WHERE created_at > now() - interval '7 days' GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"
+```
+
+| `status` | What it means |
+|---|---|
+| `WAITING` | It leaves at the next chance: from 9 to 20 on the clock of the shop, reminders from 10, on Sundays only about appointments. If the provider refuses for now, it is tried again for a day |
+| `SENT` | The provider has taken it. Whether it arrived only the account of the provider knows |
+| `UNKNOWN` | **It was handed over and there was no clear answer.** It may have arrived or not, and nobody can know from here. It is marked so before it is sent, so for some seconds this is normal, and it also stays if the API was stopped in that moment. It is **never sent again, and nobody should make it wait again by hand:** the customer could get it twice. The shop sees "Nu știm dacă a ajuns" and calls |
+| `FAILED` | The address was refused, or the provider did for a whole day |
+| `SKIPPED` | It was not sent, and `reason` says why. `RESTORED`: the database was restored |
+
+### Stop all messages at once
+
+Add a line to `/opt/carservice/api.env` and deploy the release that is running once more. It takes about a minute. The emails
+about accounts go on:
+
+```text
+APP_MESSAGES_SENDCRON=-
+```
+
+To stop only SMS, empty `APP_SMS_PROVIDER` instead. Then customers who agreed to email get that, and the others are on the list
+of whom to call.
+
+What waits stays there. Without the line it leaves after the next deploy, unless it is too late for it by then. If it must
+not leave, drop it **before** you take the line out:
+
+```bash
+docker exec carservice-db-1 psql -U postgres carservice \
+  -c "UPDATE customer_messages SET status = 'SKIPPED', reason = 'STOPPED' WHERE status = 'WAITING'"
+```
+
+While messages are stopped, the alert `MessagesWait` is true. That is right: somebody should remember it.
+
+### A shop sends nonsense
+
+It cannot write a text. But the name of the shop, the names of its types of work, the days in its papers and who has agreed
+come from it, and all shops share one sender: complaints about one of them hurt all. This shows who sends the most:
+
+```bash
+docker exec -it carservice-db-1 psql -U postgres carservice
+```
+
+```sql
+SELECT s.id AS shop_id, s.name, m.kind, m.channel, count(*), count(*) FILTER (WHERE m.status = 'FAILED') AS refused
+  FROM customer_messages m JOIN shops s ON s.id = m.shop_id
+ WHERE m.created_at > now() - interval '7 days' AND m.channel <> 'PHONE' GROUP BY 1, 2, 3, 4 ORDER BY 5 DESC LIMIT 20;
+SELECT s.name, count(*) AS stopped_them FROM customers c JOIN shops s ON s.id = c.shop_id
+ WHERE c.messages_stopped_at > now() - interval '30 days' GROUP BY s.id, s.name ORDER BY 2 DESC LIMIT 20;
+```
+
+1. Switch off the messages of this shop. Everything else goes on working for it, and what waits is not sent. It has to say
+   `UPDATE 1`:
+
+   ```sql
+   UPDATE shop_settings SET notify_appointments = false, notify_inspection = false, notify_insurance = false,
+          notify_road_tax = false, notify_maintenance = false, version = version + 1, updated_at = now()
+    WHERE shop_id = '<shop_id>';
+   ```
+
+2. Write to its owners what is wrong, such as a type of work with an odd name, a wrong year in many papers, or consents that
+   were ticked for everybody. Without a yes of the customer the shop breaks the law, and so may we. **An owner can switch
+   the messages on again.** If they do it without repairing anything, or on purpose, suspend the shop in `/admin`. That
+   stops everything, also their work.
+3. Did a complaint reach the provider? Answer it there, and say what you have done.
+
+Write down which shop it was, when and why. Its log does not have what you did in the database.
 
 ## The phone apps
 
@@ -930,6 +1038,7 @@ df -h /
 | 500 | The log of the API has the cause, under the id of the request. All requests, after 5 seconds: the database is gone |
 | Everything is slow | Grafana: which route, whether requests wait for a database connection, whether the memory is full |
 | No email arrives | [Email](#email) |
+| Customers get no messages | [Messages to customers](#messages-to-customers) |
 | Only uploads fail, with 503 | The storage or the scanner does not answer, or is not set: the log of the API, then [Files](#files) |
 | Only uploads fail, with 429 | nginx takes three at once from one address and twelve from all |
 
@@ -956,8 +1065,24 @@ with the user `admin`:
 ssh -N -L 8430:127.0.0.1:8430 deploy@<server>
 ```
 
-Only a night without a backup sends an email, and so does a server that does not answer that morning, see
-[Back up and restore](#back-up-and-restore). For everything else someone has to look.
+### Alerts
+
+Every morning the workflow Backups asks each server for a night without a backup and for alerts since the day before. If there
+is one, or the server does not answer, it fails and GitHub sends an email, see [Back up and restore](#back-up-and-restore).
+**So you hear of an alert up to a day later.** For everything else someone has to look. To ask now, which prints nothing if
+all is well:
+
+```bash
+docker exec carservice-prometheus-1 promtool query instant http://127.0.0.1:9090 'ALERTS{alertstate="firing"}'
+```
+
+| Alert | What it means | What to do |
+|---|---|---|
+| `MessagesWait` | A message to a customer could have left more than an hour ago, and is still here | Were they stopped on purpose, with `APP_MESSAGES_SENDCRON`? Otherwise the mail server or SMSAPI refuses, or the job stands still: `docker logs --since 2h carservice-api-1`, then the account of the provider. For SMS look whether there is money left. Nothing is lost for a day |
+| `MessagesWithoutAnswer` | In a day more than one message in a hundred got no clear answer, and at least three | The provider is slow, or the connection to it breaks. Look at `UNKNOWN` in [Messages to customers](#messages-to-customers), by channel. Nothing is sent again, so the shops have to call. If it goes on, stop the messages until the provider answers |
+
+The rules are in `deploy/alerts.yml`. A message whose sending was cut off when the API was stopped is `UNKNOWN` in the database
+and not in the second alert.
 
 ## Find a request
 
