@@ -1,5 +1,6 @@
 package com.carservice.support;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import tools.jackson.databind.JsonNode;
@@ -137,6 +138,49 @@ public final class TestShops {
         String path = "/vehicles/" + vehicle + "/maintenance/" + template;
         api.put(path).as(caller).json(Bodies.maintenance()).send().expect(200);
         return path;
+    }
+
+    /**
+     * Gives the shop a phone, a street and an email, and has its customers told about these.
+     *
+     * @param notices such as INSPECTION
+     */
+    public void tellCustomersAbout(Session owner, String... notices) {
+        int version = api.get("/shop")
+                .as(owner)
+                .send()
+                .expect(200)
+                .json()
+                .get("version")
+                .intValue();
+        api.put("/shop")
+                .as(owner)
+                .json(Bodies.with(Bodies.with(Bodies.shopChange(version), "name", "Auto Popescu"), "language", "RO"))
+                .send()
+                .expect(200);
+        int settings = api.get("/shop/settings")
+                .as(owner)
+                .send()
+                .expect(200)
+                .json()
+                .get("version")
+                .intValue();
+        api.put("/shop/settings")
+                .as(owner)
+                .json(Bodies.with(Bodies.settingsChange(settings), "notices", List.of(notices)))
+                .send()
+                .expect(200);
+    }
+
+    /** Somebody who has agreed to emails, and to nothing else. */
+    public UUID addCustomerWithEmail(Session caller, String email) {
+        var customer = Bodies.with(Bodies.with(Bodies.newCustomer(), "email", email), "smsConsent", false);
+        return api.post("/customers")
+                .as(caller)
+                .json(customer)
+                .send()
+                .expect(201)
+                .id();
     }
 
     /** For somebody whose car nobody knows, and with nobody who does it. */

@@ -6,6 +6,7 @@ import com.carservice.audit.AuditSubject;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
+import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.SignedInUser;
 import java.time.Clock;
 import java.time.DayOfWeek;
@@ -22,12 +23,19 @@ class ShopSettingsService {
 
     private final ShopSettingsRepository settings;
     private final OpeningDayRepository days;
+    private final ShopRepository shops;
     private final AuditLog auditLog;
     private final Clock clock;
 
-    ShopSettingsService(ShopSettingsRepository settings, OpeningDayRepository days, AuditLog auditLog, Clock clock) {
+    ShopSettingsService(
+            ShopSettingsRepository settings,
+            OpeningDayRepository days,
+            ShopRepository shops,
+            AuditLog auditLog,
+            Clock clock) {
         this.settings = settings;
         this.days = days;
+        this.shops = shops;
         this.auditLog = auditLog;
         this.clock = clock;
     }
@@ -36,49 +44,49 @@ class ShopSettingsService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     ShopSettingsResponse get() {
         return settings.find()
-                .map(saved -> answer(storedHours(), saved.getVersion()))
-                .orElseGet(() -> answer(OpeningHours.USUAL, ShopSettings.NEVER_SAVED));
+                .map(saved -> answer(storedHours(), saved.notices(), saved.getVersion()))
+                .orElseGet(() -> answer(OpeningHours.USUAL, List.of(), ShopSettings.NEVER_SAVED));
     }
 
     @Transactional
     ShopSettingsResponse update(SignedInUser me, UpdateShopSettingsRequest request) {
         requirePossible(request.openingHours());
-        if (!request.notices().isEmpty()) {
-            // Nothing sends messages yet, and nobody should believe that they are on.
+        // Whoever gets a message has to be able to call the shop.
+        if (!request.notices().isEmpty()
+                && shops.findById(me.shopId()).orElseThrow().details().phone() == null) {
             throw ApiException.invalidField("notices", FieldErrorCode.INVALID_VALUE);
         }
         ShopSettings saved = settings.findAndLock().orElse(null);
         if (request.version() != (saved == null ? ShopSettings.NEVER_SAVED : saved.getVersion())) {
             throw new ApiException(ErrorCode.STALE_VERSION);
         }
-        List<OpeningHours> before = saved == null ? OpeningHours.USUAL : storedHours();
-        List<OpeningHours> after = request.openingHours().stream()
+        var before = saved == null
+                ? ShopSettingsDetails.of(OpeningHours.USUAL, List.of())
+                : ShopSettingsDetails.of(storedHours(), saved.notices());
+        List<OpeningHours> hours = request.openingHours().stream()
                 .sorted(Comparator.comparing(OpeningHours::weekday))
                 .toList();
+        List<NoticeKind> notices =
+                request.notices().stream().distinct().sorted().toList();
+        var after = ShopSettingsDetails.of(hours, notices);
         if (saved == null || !after.equals(before)) {
             // There is no row to lock before the first time. Then the database refuses the second of two owners.
             saved = saved == null ? new ShopSettings() : saved;
-            saved.changed(clock.instant());
+            saved.change(notices, clock.instant());
             settings.saveAndFlush(saved);
             days.deleteAll();
-            days.saveAll(after.stream().map(OpeningDay::new).toList());
-            auditLog.recordChange(
-                    me.userId(),
-                    AuditAction.UPDATED,
-                    AuditSubject.SHOP,
-                    me.shopId(),
-                    new ShopSettingsDetails(before),
-                    new ShopSettingsDetails(after));
+            days.saveAll(hours.stream().map(OpeningDay::new).toList());
+            auditLog.recordChange(me.userId(), AuditAction.UPDATED, AuditSubject.SHOP, me.shopId(), before, after);
         }
-        return answer(after, saved.getVersion());
+        return answer(hours, notices, saved.getVersion());
     }
 
     private List<OpeningHours> storedHours() {
         return days.findAllByOrderByWeekday().stream().map(OpeningDay::hours).toList();
     }
 
-    private static ShopSettingsResponse answer(List<OpeningHours> hours, int version) {
-        return new ShopSettingsResponse(hours, List.of(), SmsUsage.NONE, version);
+    private static ShopSettingsResponse answer(List<OpeningHours> hours, List<NoticeKind> notices, int version) {
+        return new ShopSettingsResponse(hours, notices, SmsUsage.NONE, version);
     }
 
     private static void requirePossible(List<OpeningHours> hours) {

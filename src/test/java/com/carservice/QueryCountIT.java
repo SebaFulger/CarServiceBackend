@@ -2,6 +2,7 @@ package com.carservice;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.carservice.message.Messenger;
 import com.carservice.support.ApiClient;
 import com.carservice.support.Bodies;
 import com.carservice.support.IntegrationTest;
@@ -27,6 +28,9 @@ class QueryCountIT {
 
     @Autowired
     private TestShops shops;
+
+    @Autowired
+    private Messenger messenger;
 
     @Autowired
     private EntityManagerFactory database;
@@ -59,6 +63,8 @@ class QueryCountIT {
             shops.invite(owner, Bodies.newEmail(), "MECHANIC");
             shops.addTemplate(owner);
             shops.share(owner, car);
+            UUID customer = shops.addCustomer(owner, "Ana Pop");
+            messenger.sendALink(owner.shopId(), customer, shops.addVehicle(owner, customer));
         }
 
         for (String list : List.of(
@@ -70,6 +76,7 @@ class QueryCountIT {
                 "/service-records?q=dacia",
                 "/job-templates",
                 "/audit-log",
+                "/messages",
                 "/attachments?vehicleId=" + car,
                 "/share-links?vehicleId=" + car)) {
             String size = list + (list.contains("?") ? "&" : "?") + "size=";

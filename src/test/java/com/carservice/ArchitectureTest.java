@@ -241,13 +241,20 @@ class ArchitectureTest {
     static final ArchRule repositoriesHaveNoNativeQueries =
             noMethods().should().beAnnotatedWith(NATIVE_QUERY).allowEmptyShould(true);
 
-    /** Finding someone by email, and deleting ended sessions, happen before any shop is known. */
+    /**
+     * Finding someone by email, and deleting ended sessions, happen before any shop is known. So does finding which messages
+     * are due, and whom a link in one of them went to.
+     */
     @ArchTest
-    static final ArchRule theSystemScopeStaysInTwoClasses = noClasses()
+    static final ArchRule theSystemScopeStaysInFourClasses = noClasses()
             .that()
             .doNotHaveFullyQualifiedName("com.carservice.user.Accounts")
             .and()
             .doNotHaveFullyQualifiedName("com.carservice.auth.SessionCleanup")
+            .and()
+            .doNotHaveFullyQualifiedName("com.carservice.message.MessageQueue")
+            .and()
+            .doNotHaveFullyQualifiedName("com.carservice.message.MessageLinks")
             .should()
             .callMethodWhere(describe(
                     "it opens the system scope",

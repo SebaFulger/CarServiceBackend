@@ -12,11 +12,14 @@ record DueVehicleResponse(
         @Nullable Integer mileageKm,
         List<DueItemResponse> due) {
 
-    static DueVehicleResponse from(DueVehicleRow row, List<DueItem> due) {
+    static DueVehicleResponse from(DueVehicleRow row, List<DueItem> due, TellingHistory history) {
         return new DueVehicleResponse(
                 row.vehicle(),
                 row.customer(),
                 row.mileageKm(),
-                due.stream().map(DueItem::answer).toList());
+                due.stream()
+                        .map(item -> DueItemResponse.from(
+                                item, history.lastTold(item.topic()).orElse(null)))
+                        .toList());
     }
 }

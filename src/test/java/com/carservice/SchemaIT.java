@@ -38,7 +38,8 @@ class SchemaIT {
             "maintenance_rules",
             "appointments",
             "opening_hours",
-            "shop_settings");
+            "shop_settings",
+            "customer_messages");
 
     /** Each car with its customer and its mileage, and each job with its total, which its lines have to add up to. */
     private static final String CARS = """
@@ -167,6 +168,7 @@ class SchemaIT {
         long types = count(database, "work_types");
         long rules = count(database, "maintenance_rules");
         long appointments = count(database, "appointments");
+        long messages = count(database, "customer_messages");
 
         run("db/demo/R__demo_data.sql", database);
 
@@ -180,6 +182,7 @@ class SchemaIT {
         assertThat(count(database, "work_types")).isGreaterThan(records).isEqualTo(types);
         assertThat(count(database, "maintenance_rules")).isPositive().isEqualTo(rules);
         assertThat(count(database, "appointments")).isPositive().isEqualTo(appointments);
+        assertThat(count(database, "customer_messages")).isPositive().isEqualTo(messages);
     }
 
     @Test
@@ -205,8 +208,11 @@ class SchemaIT {
                     .isEmpty();
             schema.assertThat(tablesWhere(database, """
                     EXISTS (SELECT FROM pg_attribute a WHERE attrelid = t.oid AND attname LIKE '%\\_id'
+                            AND (relname, attname) NOT IN (('customer_messages', 'vehicle_id'), ('customer_messages', 'subject_id'))
                             AND NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid = t.oid AND contype = 'f'
                                             AND a.attnum = ANY (conkey)))"""))
+                    // What a message was about may be erased with its new owner, and the message stays with the old
+                    // one.
                     .as("tables with an id of something else that no foreign key checks")
                     .isEmpty();
             schema.assertThat(tablesWhere(database, """
@@ -223,7 +229,7 @@ class SchemaIT {
         return tables(database).stream()
                 .filter(table -> !NEW_TABLES.contains(table))
                 .flatMap(table -> rows(database, """
-                        SELECT '%1$s ' || (to_jsonb(t) - 'customer_name' - 'customer_phone' - 'search_text' - 'interval_km' - 'interval_months')::text
+                        SELECT '%1$s ' || (to_jsonb(t) - 'customer_name' - 'customer_phone' - 'search_text' - 'interval_km' - 'interval_months' - 'messages_stopped_at')::text
                           FROM %1$s t
                          WHERE to_jsonb(t) ->> 'kind' IS DISTINCT FROM 'USER' ORDER BY 1""".formatted(table)).stream())
                 .toList();

@@ -45,7 +45,7 @@ class NumbersService {
         return new TodayResponse(
                 today,
                 work.countOpen(mechanic ? me.userId() : null),
-                dueVehicles.count(me),
+                dueVehicles.countToCall(me),
                 mechanic ? null : monthUntil(today),
                 mechanic ? null : monthUntil(today.minusMonths(1)));
     }

@@ -28,6 +28,9 @@ app:
     from: CarService <no-reply@carservice.test>
     support: ajutor@carservice.test
     secure: false
+  messages:
+    from-hour: 0
+    to-hour: 24
   site:
     # Where npm start serves the web app.
     url: http://localhost:4200

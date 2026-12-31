@@ -317,5 +317,24 @@ LEFT JOIN vehicles car ON car.id = ('01930000-0000-7000-9000-0000000' || visit.s
 WHERE visit.car IS NULL OR car.id IS NOT NULL
 ON CONFLICT DO NOTHING;
 
+-- What customers who have agreed to emails were told about their papers. One of them may not have arrived. Nothing more is
+-- sent, because an owner has to switch messages on first.
+INSERT INTO customer_messages (id, shop_id, customer_id, vehicle_id, kind, subject_id, occasion, about_on, channel,
+                               recipient, status, due_at, expires_at, attempts, parts, created_at, sent_at)
+SELECT md5('demo-message-' || car.id || '-' || paper.kind)::uuid, car.shop_id, person.id, car.id, paper.kind, car.id,
+       paper.expires_on || '/30', paper.expires_on, 'EMAIL', person.email,
+       CASE WHEN row_number() OVER (ORDER BY car.id, paper.kind) = 2 THEN 'UNKNOWN' ELSE 'SENT' END,
+       paper.left_at, paper.expires_on, 1, 0, paper.left_at - interval '9 hours', paper.left_at
+FROM vehicles car
+JOIN customers person ON person.shop_id = car.shop_id AND person.id = car.customer_id
+     AND person.email_consent_at IS NOT NULL AND person.email IS NOT NULL
+JOIN shops shop ON shop.id = car.shop_id
+CROSS JOIN LATERAL (
+    SELECT kind, expires_on, (expires_on - 30 + time '10:00') AT TIME ZONE shop.time_zone AS left_at
+    FROM (VALUES ('INSPECTION', car.inspection_expires_on), ('INSURANCE', car.insurance_expires_on),
+                 ('ROAD_TAX', car.road_tax_expires_on)) AS papers (kind, expires_on)) AS paper
+WHERE car.deleted_at IS NULL AND paper.expires_on BETWEEN current_date AND current_date + 29
+ON CONFLICT DO NOTHING;
+
 DROP TABLE demo_lines;
 DROP TABLE demo_jobs;

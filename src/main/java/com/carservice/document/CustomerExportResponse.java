@@ -1,7 +1,9 @@
 package com.carservice.document;
 
+import com.carservice.appointment.AppointmentResponse;
 import com.carservice.common.stream.Parts;
 import com.carservice.customer.CustomerResponse;
+import com.carservice.message.CustomerMessageResponse;
 import com.carservice.servicerecord.ServiceRecordResponse;
 import com.carservice.vehicle.VehicleResponse;
 import java.time.Instant;
@@ -19,4 +21,6 @@ record CustomerExportResponse(
         CustomerResponse customer,
         Collection<VehicleResponse> vehicles,
         Collection<ServiceRecordResponse> serviceRecords,
-        Collection<ExportedAttachmentResponse> attachments) {}
+        Collection<ExportedAttachmentResponse> attachments,
+        Collection<AppointmentResponse> appointments,
+        Collection<CustomerMessageResponse> messages) {}

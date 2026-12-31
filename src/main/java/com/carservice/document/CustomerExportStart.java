@@ -12,4 +12,6 @@ record CustomerExportStart(
         CustomerResponse customer,
         List<UUID> vehicles,
         List<UUID> serviceRecords,
-        List<UUID> attachments) {}
+        List<UUID> attachments,
+        List<UUID> appointments,
+        List<UUID> messages) {}

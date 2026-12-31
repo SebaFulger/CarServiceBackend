@@ -53,7 +53,9 @@ class RateLimitFilter extends RequestLimit {
                             CONFIRM_EMAIL_CHANGE,
                             LOOK_UP_INVITATION,
                             ACCEPT_INVITATION,
-                            OPEN_SHARE_LINK -> Kind.LINK;
+                            OPEN_SHARE_LINK,
+                            LOOK_UP_MESSAGE_LINK,
+                            STOP_MESSAGES -> Kind.LINK;
                     case DOWNLOAD_SHARED_REPORT -> Kind.DOCUMENT;
                     case CSRF, LOGOUT, MOBILE_LOGOUT -> Kind.OTHER;
                 })

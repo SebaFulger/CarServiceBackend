@@ -38,7 +38,8 @@ class CustomerExportReaderTest {
     private final CustomerExportRepository rows = mock();
     private final ShopRepository shops = mock();
     private final AuditLog auditLog = mock();
-    private final CustomerExportReader reader = new CustomerExportReader(customers, rows, mock(), shops, auditLog);
+    private final CustomerExportReader reader =
+            new CustomerExportReader(customers, rows, mock(), mock(), mock(), shops, auditLog);
 
     @BeforeEach
     void storeACustomer() {

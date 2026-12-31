@@ -1,6 +1,7 @@
 package com.carservice.support;
 
 import jakarta.mail.MessagingException;
+import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
@@ -12,17 +13,26 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /** Speaks enough SMTP to take an email, and keeps it. */
 public final class MailServer implements AutoCloseable {
 
     private final List<Mail> received = new CopyOnWriteArrayList<>();
+
+    /** What an address gets instead of a yes. */
+    private final Map<String, String> refusals = new ConcurrentHashMap<>();
+
+    private final Set<String> silentAfterTaking = ConcurrentHashMap.newKeySet();
     private final int port;
     private ServerSocket socket;
 
     /** @param recipient as in the envelope */
-    public record Mail(String recipient, String from, String subject, String contentType, String text) {}
+    public record Mail(
+            String recipient, String from, String answersTo, String subject, String contentType, String text) {}
 
     public MailServer() {
         socket = open(0);
@@ -37,6 +47,20 @@ public final class MailServer implements AutoCloseable {
     /** Everything so far, the oldest first. */
     public List<Mail> received() {
         return received;
+    }
+
+    /** @param answer to the address, such as {@code 550 5.1.1 unknown} */
+    public void refuse(String recipient, String answer) {
+        refusals.put(recipient, answer);
+    }
+
+    public void takeAgain(String recipient) {
+        refusals.remove(recipient);
+    }
+
+    /** Takes whatever comes for this address, and never says so. */
+    public void keepSilentAbout(String recipient) {
+        silentAfterTaking.add(recipient);
     }
 
     /** From now on nobody answers, until {@link #comeBack}. */
@@ -84,11 +108,13 @@ public final class MailServer implements AutoCloseable {
             for (String line = in.readLine(); line != null; line = in.readLine()) {
                 if (line.startsWith("RCPT TO:")) {
                     recipient = line.substring(line.indexOf('<') + 1, line.lastIndexOf('>'));
-                    say(client, "250 ok");
+                    say(client, refusals.getOrDefault(recipient, "250 ok"));
                 } else if (line.equals("DATA")) {
                     say(client, "354 go on");
                     received.add(read(recipient, in));
-                    say(client, "250 ok");
+                    if (!silentAfterTaking.contains(recipient)) {
+                        say(client, "250 ok");
+                    }
                 } else if (line.equals("QUIT")) {
                     say(client, "221 bye");
                     return;
@@ -110,7 +136,8 @@ public final class MailServer implements AutoCloseable {
                 null, new ByteArrayInputStream(content.toString().getBytes(StandardCharsets.UTF_8)));
         return new Mail(
                 recipient,
-                message.getFrom()[0].toString(),
+                ((InternetAddress) message.getFrom()[0]).toUnicodeString(),
+                ((InternetAddress) message.getReplyTo()[0]).toUnicodeString(),
                 message.getSubject(),
                 message.getContentType(),
                 message.getContent().toString().replace("\r\n", "\n"));

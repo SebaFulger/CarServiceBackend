@@ -101,6 +101,10 @@ public final class RunningJar implements AutoCloseable {
         return new TestShops(api, new Mailbox(mailServer, () -> {}));
     }
 
+    public MailServer mailServer() {
+        return mailServer;
+    }
+
     public JdbcClient jdbc() {
         return JdbcClient.create(database);
     }

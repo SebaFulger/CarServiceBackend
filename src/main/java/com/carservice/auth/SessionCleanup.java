@@ -3,6 +3,7 @@ package com.carservice.auth;
 import com.carservice.appointment.AppointmentService;
 import com.carservice.common.security.LoginThrottle;
 import com.carservice.document.ShareLinkService;
+import com.carservice.message.CustomerMessageService;
 import com.carservice.requestkey.RequestKeys;
 import com.carservice.tenancy.TenantScope;
 import com.carservice.user.InvitationService;
@@ -24,6 +25,7 @@ class SessionCleanup {
     private final ShareLinkService shareLinks;
     private final RequestKeys requestKeys;
     private final AppointmentService appointments;
+    private final CustomerMessageService messages;
 
     SessionCleanup(
             SessionService sessions,
@@ -32,7 +34,8 @@ class SessionCleanup {
             InvitationService invitations,
             ShareLinkService shareLinks,
             RequestKeys requestKeys,
-            AppointmentService appointments) {
+            AppointmentService appointments,
+            CustomerMessageService messages) {
         this.sessions = sessions;
         this.throttle = throttle;
         this.registrations = registrations;
@@ -40,6 +43,7 @@ class SessionCleanup {
         this.shareLinks = shareLinks;
         this.requestKeys = requestKeys;
         this.appointments = appointments;
+        this.messages = messages;
     }
 
     @Scheduled(cron = "${app.session.cleanup-cron}")
@@ -51,15 +55,18 @@ class SessionCleanup {
         int expiredShares = TenantScope.inSystem(shareLinks::deleteExpired);
         int oldKeys = TenantScope.inSystem(requestKeys::deleteOld);
         int oldContacts = TenantScope.inSystem(appointments::forgetOldContacts);
+        int oldMessages = TenantScope.inSystem(messages::deleteOld);
         log.info(
                 "Deleted {} ended sessions, {} expired sign-in counters, {} unconfirmed registrations, {} old"
-                        + " invitations, {} expired share links, {} old keys of requests and {} names without a customer",
+                        + " invitations, {} expired share links, {} old keys of requests, {} names without a customer"
+                        + " and {} old messages",
                 endedSessions,
                 endedLocks,
                 unconfirmed,
                 unanswered,
                 expiredShares,
                 oldKeys,
-                oldContacts);
+                oldContacts,
+                oldMessages);
     }
 }

@@ -1,5 +1,7 @@
 package com.carservice.document;
 
+import com.carservice.appointment.AppointmentResponse;
+import com.carservice.appointment.AppointmentService;
 import com.carservice.audit.AuditAction;
 import com.carservice.audit.AuditLog;
 import com.carservice.audit.AuditSubject;
@@ -8,6 +10,8 @@ import com.carservice.common.error.ErrorCode;
 import com.carservice.customer.Customer;
 import com.carservice.customer.CustomerRepository;
 import com.carservice.customer.CustomerResponse;
+import com.carservice.message.CustomerMessageResponse;
+import com.carservice.message.CustomerMessageService;
 import com.carservice.servicerecord.ServiceRecordResponse;
 import com.carservice.servicerecord.WorkLines;
 import com.carservice.shop.ShopRepository;
@@ -35,6 +39,8 @@ class CustomerExportReader {
     private final CustomerRepository customers;
     private final CustomerExportRepository rows;
     private final WorkLines lines;
+    private final AppointmentService appointments;
+    private final CustomerMessageService messages;
     private final ShopRepository shops;
     private final AuditLog auditLog;
 
@@ -42,11 +48,15 @@ class CustomerExportReader {
             CustomerRepository customers,
             CustomerExportRepository rows,
             WorkLines lines,
+            AppointmentService appointments,
+            CustomerMessageService messages,
             ShopRepository shops,
             AuditLog auditLog) {
         this.customers = customers;
         this.rows = rows;
         this.lines = lines;
+        this.appointments = appointments;
+        this.messages = messages;
         this.shops = shops;
         this.auditLog = auditLog;
     }
@@ -62,7 +72,9 @@ class CustomerExportReader {
                 CustomerResponse.from(customer, vehicles.size()),
                 vehicles,
                 all(rows.findWork(customerId, ONE_TOO_MANY)),
-                all(rows.findAttachments(customerId, ONE_TOO_MANY)));
+                all(rows.findAttachments(customerId, ONE_TOO_MANY)),
+                all(appointments.findOfCustomer(customerId, ONE_TOO_MANY)),
+                all(messages.findOfCustomer(customerId, ONE_TOO_MANY)));
         auditLog.record(me.userId(), AuditAction.EXPORTED, AuditSubject.CUSTOMER, customerId);
         return start;
     }
@@ -84,6 +96,14 @@ class CustomerExportReader {
     @Transactional(readOnly = true)
     List<ExportedAttachmentResponse> readAttachments(UUID customerId, List<UUID> ids) {
         return rows.readAttachments(customerId, ids);
+    }
+
+    List<AppointmentResponse> readAppointments(SignedInUser me, List<UUID> ids) {
+        return appointments.read(me.shopId(), ids);
+    }
+
+    List<CustomerMessageResponse> readMessages(List<UUID> ids) {
+        return messages.read(ids);
     }
 
     private static List<UUID> all(List<UUID> found) {

@@ -99,7 +99,9 @@ class ExportService {
                     new Parts<>(start.vehicles(), JOBS_AT_ONCE, ids -> customers.readVehicles(customerId, ids)),
                     new Parts<>(
                             start.serviceRecords(), JOBS_AT_ONCE, ids -> customers.readServiceRecords(customerId, ids)),
-                    new Parts<>(start.attachments(), ROWS_AT_ONCE, ids -> customers.readAttachments(customerId, ids)));
+                    new Parts<>(start.attachments(), ROWS_AT_ONCE, ids -> customers.readAttachments(customerId, ids)),
+                    new Parts<>(start.appointments(), ROWS_AT_ONCE, ids -> customers.readAppointments(me, ids)),
+                    new Parts<>(start.messages(), ROWS_AT_ONCE, customers::readMessages));
             json.writeValue(new UntilDeadline(destination.open(), clock, now.plus(settings.longestExport())), export);
         } catch (JacksonIOException e) {
             // The client is gone or too slow. Everything else that fails is unexpected.

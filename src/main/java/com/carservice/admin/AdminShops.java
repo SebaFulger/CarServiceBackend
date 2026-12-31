@@ -123,6 +123,7 @@ class AdminShops {
                 row.getLong("vehicles"),
                 row.getLong("service_records"),
                 row.getLong("stored_bytes"),
+                row.getLong("sms_last_30_days"),
                 row.getInt("version"));
     }
 

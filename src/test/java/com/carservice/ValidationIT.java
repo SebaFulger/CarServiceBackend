@@ -4,6 +4,7 @@ import static com.carservice.support.Bodies.newEmail;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.params.provider.Arguments.argumentSet;
 
+import com.carservice.message.Messenger;
 import com.carservice.support.ApiClient;
 import com.carservice.support.ApiDescription;
 import com.carservice.support.ApiResponse;
@@ -62,6 +63,9 @@ class ValidationIT {
 
     @Autowired
     private TestAdmins admins;
+
+    @Autowired
+    private Messenger messenger;
 
     @Autowired
     private ShopRows rows;
@@ -591,6 +595,9 @@ class ValidationIT {
         valid.put("PUT /shop/settings", new Request("/shop/settings", Bodies.settingsChange(-1), 200));
         valid.put("POST /share-links", new Request("/share-links", Bodies.newShareLink(vehicle), 201));
         String shared = shops.share(caller, vehicle);
+        String linked = messenger.sendALink(caller.shopId(), customer, vehicle);
+        valid.put("POST /messages/link/lookup", new Request("/messages/link/lookup", Bodies.link(linked), 200));
+        valid.put("POST /messages/link/stop", new Request("/messages/link/stop", Bodies.link(linked), 204));
         valid.put("POST /share/report", new Request("/share/report", Bodies.link(shared), 200));
         valid.put("POST /share/report.pdf", new Request("/share/report.pdf", Bodies.link(shared), 200));
         valid.put(

@@ -27,6 +27,9 @@ public class Customer extends BusinessEntity {
     private Instant emailConsentAt;
     private Instant marketingConsentAt;
 
+    /** Until somebody notes a new consent. */
+    private Instant messagesStoppedAt;
+
     /** Computed by the database from name, phone and email. Only for queries. */
     @Column(insertable = false, updatable = false)
     private String searchText;
@@ -49,6 +52,25 @@ public class Customer extends BusinessEntity {
         this.smsConsentAt = consent(details.smsConsent(), smsConsentAt, now);
         this.emailConsentAt = consent(details.emailConsent(), emailConsentAt, now);
         this.marketingConsentAt = consent(details.marketingConsent(), marketingConsentAt, now);
+        if (agreesToAnything()) {
+            this.messagesStoppedAt = null;
+        }
+    }
+
+    /** With the link in a message. Nobody is asked which ones they mean. */
+    void stopMessages(Instant now) {
+        this.smsConsentAt = null;
+        this.emailConsentAt = null;
+        this.marketingConsentAt = null;
+        this.messagesStoppedAt = now;
+    }
+
+    public boolean agreesToAnything() {
+        return smsConsentAt != null || emailConsentAt != null || marketingConsentAt != null;
+    }
+
+    public boolean agreesToEmail() {
+        return emailConsentAt != null;
     }
 
     /** The shop has to be able to say since when it may write, so saving again does not move the time. */
@@ -80,7 +102,7 @@ public class Customer extends BusinessEntity {
         this.archivedAt = null;
     }
 
-    boolean isArchived() {
+    public boolean isArchived() {
         return archivedAt != null;
     }
 
@@ -97,6 +119,15 @@ public class Customer extends BusinessEntity {
     @Nullable
     Instant getMarketingConsentAt() {
         return marketingConsentAt;
+    }
+
+    @Nullable
+    Instant getMessagesStoppedAt() {
+        return messagesStoppedAt;
+    }
+
+    public @Nullable String getEmail() {
+        return email;
     }
 
     @Nullable

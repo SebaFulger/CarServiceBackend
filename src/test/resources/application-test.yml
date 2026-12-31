@@ -19,6 +19,10 @@ app:
     # Postman sends them when a test wants it.
     send-cron: "-"
     cleanup-cron: "-"
+  messages:
+    # Messenger plans and sends them when a test wants it.
+    plan-cron: "-"
+    send-cron: "-"
   invitations:
     per-day: 1000
   email-changes:

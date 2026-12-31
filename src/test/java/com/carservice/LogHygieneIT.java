@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
+import com.carservice.message.Messenger;
 import com.carservice.support.ApiClient;
 import com.carservice.support.ApiResponse;
 import com.carservice.support.Bodies;
@@ -61,6 +62,9 @@ class LogHygieneIT {
     private Mailbox mailbox;
 
     @Autowired
+    private Messenger messenger;
+
+    @Autowired
     private JdbcClient jdbc;
 
     @Test
@@ -79,6 +83,7 @@ class LogHygieneIT {
             api.get("/search?q=Aurel").as(owner).send().expect(200);
             handleFiles(owner);
             links.addAll(openSharedReports(owner));
+            links.addAll(openMessageLinks(owner));
             api.get("/clients/Aurel").as(owner).send().expectError(404, "NOT_FOUND");
 
             assertClean(log, owner);
@@ -248,6 +253,25 @@ class LogHygieneIT {
         for (String page : List.of("/share/report", "/share/report.pdf")) {
             api.post(page).json(Bodies.link(token)).send().expect(200);
             api.post(page).json(Bodies.link(unknown)).send().expectError(404, "LINK_NOT_VALID");
+        }
+        return List.of(token, unknown);
+    }
+
+    /** @return the tokens of the links, one that works and one that does not */
+    private List<String> openMessageLinks(Session owner) {
+        UUID customer = shops.addCustomer(owner, "Pătrașcu Aurel");
+        String token = messenger.sendALink(owner.shopId(), customer, shops.addVehicle(owner, customer));
+        String unknown = token.substring(0, 11) + "x".repeat(11);
+        for (String action : List.of("lookup", "stop")) {
+            api.post("/messages/link/" + action)
+                    .json(Bodies.link(unknown))
+                    .send()
+                    .expectError(404, "LINK_NOT_VALID");
+            assertThat(api.post("/messages/link/" + action)
+                            .json(Bodies.link(token))
+                            .send()
+                            .status())
+                    .isLessThan(300);
         }
         return List.of(token, unknown);
     }

@@ -1,0 +1,17 @@
+{
+  "inspection": "ITP-ul mașinii {plate} expiră pe {day}.",
+  "insurance": "RCA-ul mașinii {plate} expiră pe {day}.",
+  "roadTax": "rovinieta mașinii {plate} expiră pe {day}.",
+  "maintenanceByDay": "{plate} se apropie de {work} ({day}).",
+  "maintenanceByKm": "{plate} se apropie de {work} ({km} km).",
+  "maintenanceByDayOrKm": "{plate} se apropie de {work} ({day} sau {km} km).",
+  "maintenanceDayPassed": "{plate} a trecut de {work} ({day}).",
+  "maintenanceKmPassed": "{plate} a trecut de {work} ({km} km).",
+  "appointmentConfirmed": "te așteptăm {weekday} {day} la {time} cu {plate}.",
+  "appointmentTomorrow": "te așteptăm mâine, {day}, la {time} cu {plate}.",
+  "appointmentMoved": "programarea pentru {plate} s-a mutat pe {weekday} {day} la {time}.",
+  "appointmentCancelled": "programarea din {day}, ora {time}, pentru {plate} este anulată.",
+  "sender": "{shop} prin CarService",
+  "phone": "Tel {phone}",
+  "whyEmail": "Primești acest mesaj pentru că i-ai spus service-ului {shop} că îți poate scrie pe email. Dacă nu mai vrei: {link}"
+}

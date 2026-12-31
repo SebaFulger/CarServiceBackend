@@ -27,8 +27,8 @@ class AdminShopServiceTest {
     private static final State ACTIVE = new State(false, 3);
     private static final State SUSPENDED = new State(true, 3);
     private static final ChangeShopStateRequest REQUEST = new ChangeShopStateRequest("Trimite spam", 3);
-    private static final AdminShopResponse ANSWER =
-            new AdminShopResponse(SHOP, "Atelier Nord", ShopState.ACTIVE, Instant.EPOCH, null, null, 1, 0, 0, 0, 0, 4);
+    private static final AdminShopResponse ANSWER = new AdminShopResponse(
+            SHOP, "Atelier Nord", ShopState.ACTIVE, Instant.EPOCH, null, null, 1, 0, 0, 0, 0, 0, 4);
 
     private final AdminShops shops = mock();
     private final AuditLog auditLog = mock();

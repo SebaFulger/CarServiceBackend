@@ -56,7 +56,7 @@ spring:
     scheduling:
       pool:
         # One for each job, so that emails do not wait for a storage that is slow.
-        size: 5
+        size: 7
   servlet:
     multipart:
       enabled: false
@@ -148,6 +148,20 @@ app:
     per-hour-and-address: 3
     send-cron: "*/2 * * * * *"
     cleanup-cron: "0 10 * * * *"
+  messages:
+    # To customers, in the name of a shop. APP_MESSAGES_FROM can give them an address of their own, so that a complaint about
+    # them does not hurt the emails with passwords. Empty means the one of all others.
+    from: ""
+    # On the clock of the shop. 0 and 24 mean at any time, on Sundays too, which is only for a local stack.
+    from-hour: 9
+    to-hour: 20
+    per-customer: 5
+    per-shop: 300
+    # In its first 14 days.
+    per-new-shop: 30
+    plan-cron: "0 */15 * * * *"
+    # "-" stops all messages at once. Those that wait are looked at again before they leave.
+    send-cron: "*/10 * * * * *"
   invitations:
     per-day: 20
   email-changes:

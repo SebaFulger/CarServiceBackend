@@ -201,6 +201,9 @@ class AdminIT {
         api.delete("/vehicles/" + shops.addVehicle(owner)).as(owner).send().expect(204);
         shops.addWork(owner, car);
         shops.addFile(owner, car);
+        addMessage(owner, 2, 29);
+        addMessage(owner, 1, 0);
+        addMessage(owner, 2, 31);
 
         JsonNode page = list("?q=" + encoded(name)).json();
 
@@ -218,6 +221,7 @@ class AdminIT {
                         "vehicles",
                         "serviceRecords",
                         "storedBytes",
+                        "smsLast30Days",
                         "version");
         assertThat(shop.get("id").stringValue()).isEqualTo(owner.shopId().toString());
         assertThat(shop.get("users").intValue()).isEqualTo(2);
@@ -225,6 +229,7 @@ class AdminIT {
         assertThat(shop.get("vehicles").intValue()).isEqualTo(1);
         assertThat(shop.get("serviceRecords").intValue()).isEqualTo(1);
         assertThat(shop.get("storedBytes").intValue()).isPositive();
+        assertThat(shop.get("smsLast30Days").intValue()).isEqualTo(3);
         // The page of the one shop says the same, whatever has happened to it.
         assertThat(as(token, api.get("/admin/shops/" + owner.shopId()))
                         .send()
@@ -416,5 +421,14 @@ class AdminIT {
                 .json(closure(owner.password()))
                 .send()
                 .expect(200);
+    }
+
+    /** An SMS of so many parts. Nothing sends one yet. */
+    private void addMessage(Session owner, int parts, int daysAgo) {
+        jdbc.sql("""
+                        INSERT INTO customer_messages (id, shop_id, kind, channel, status, due_at, expires_at, attempts, parts,
+                                                       created_at)
+                        SELECT gen_random_uuid(), ?, 'INSPECTION', 'SMS', 'SENT', day, day, 1, ?, day
+                          FROM (SELECT now() - make_interval(days => ?) AS day) AS sent""").params(owner.shopId(), parts, daysAgo).update();
     }
 }

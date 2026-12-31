@@ -125,6 +125,11 @@ public class Shop implements Versioned {
         return LocalDate.now(clock.withZone(timeZone));
     }
 
+    /** Whether it was opened less than this ago. */
+    public boolean isYoungerThan(Duration age, Instant now) {
+        return now.isBefore(createdAt.plus(age));
+    }
+
     public UUID getId() {
         return id;
     }

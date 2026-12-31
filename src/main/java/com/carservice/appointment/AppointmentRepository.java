@@ -29,6 +29,19 @@ interface AppointmentRepository extends Repository<Appointment, UUID> {
     @Query("select a from Appointment a where a.serviceRecordId = :serviceRecordId")
     Optional<Appointment> findAndLockByServiceRecord(UUID serviceRecordId);
 
+    @Query("""
+            select new com.carservice.appointment.AnnouncedVisit(
+                a.id, a.status, a.vehicleId, a.customerId, a.startsAt, a.announcedStartsAt)
+            from Appointment a where a.id = :id""")
+    Optional<AnnouncedVisit> findAnnounced(UUID id);
+
+    @Modifying
+    @Query("update Appointment a set a.announcedStartsAt = :startsAt where a.id = :id")
+    void setAnnounced(UUID id, @Nullable Instant startsAt);
+
+    @Query("select a.customerId from Appointment a where a.id = :id")
+    Optional<UUID> findCustomer(UUID id);
+
     @Query(ROWS + " where a.id = :id")
     Optional<AppointmentRow> findRow(UUID id);
 
@@ -40,6 +53,10 @@ interface AppointmentRepository extends Repository<Appointment, UUID> {
             order by a.startsAt, a.id""")
     List<AppointmentRow> findRows(
             Instant from, Instant to, @Nullable UUID mechanicId, @Nullable UUID vehicleId, Limit limit);
+
+    /** By start. Those the customer has made, also with a vehicle they have sold since. */
+    @Query("select a.id from Appointment a where a.customerId = :customerId order by a.startsAt, a.id")
+    List<UUID> findIdsOfCustomer(UUID customerId, Limit limit);
 
     /** By start. Without those that are gone. */
     @Query(ROWS + " where a.id in :ids order by a.startsAt, a.id")
@@ -71,7 +88,7 @@ interface AppointmentRepository extends Repository<Appointment, UUID> {
 
     @Modifying
     @Query("""
-            update versioned Appointment a set a.customerId = :to, a.updatedAt = :now
+            update versioned Appointment a set a.customerId = :to, a.announcedStartsAt = null, a.updatedAt = :now
             where a.vehicleId = :vehicleId and a.customerId is not distinct from :from""")
     void replaceCustomer(UUID vehicleId, @Nullable UUID from, @Nullable UUID to, Instant now);
 

@@ -7,6 +7,9 @@ INSERT INTO login_throttles (email_hash, attempts, resets_at) VALUES ('hash', 2,
 
 INSERT INTO audit_log (id, shop_id, occurred_at, actor_kind, action, subject_type, subject, reason)
 SELECT gen_random_uuid(), id, now(), 'PLATFORM_ADMIN', 'SUSPENDED', 'SHOP', id, 'Trimite spam' FROM shops;
+-- The release before has to live with what a customer has done.
+INSERT INTO audit_log (id, shop_id, occurred_at, actor_kind, action, subject_type, subject, changes)
+SELECT gen_random_uuid(), shop_id, now(), 'CUSTOMER', 'UPDATED', 'CUSTOMER', id, '[]' FROM customers;
 INSERT INTO registrations (id, email, language, token_hash, created_at, expires_at)
 VALUES (gen_random_uuid(), 'asteapta@client.test', 'RO', 'registration', now(), now());
 INSERT INTO invitations (id, shop_id, email, role, invited_by, token_hash, created_at, expires_at)

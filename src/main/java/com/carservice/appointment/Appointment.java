@@ -2,8 +2,10 @@ package com.carservice.appointment;
 
 import jakarta.persistence.DiscriminatorValue;
 import jakarta.persistence.Entity;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.Objects;
 import java.util.UUID;
 
 /** A visit of a customer, or of somebody whose car nobody knows yet. */
@@ -20,6 +22,9 @@ class Appointment extends CalendarEntry {
     private String contactPhone;
     private UUID serviceRecordId;
 
+    /** The time the customer was told last. Only {@link AppointmentRepository#setAnnounced} sets it. */
+    private Instant announcedStartsAt;
+
     protected Appointment() {}
 
     Appointment(AppointmentDetails details, ZoneId zone) {
@@ -28,6 +33,10 @@ class Appointment extends CalendarEntry {
 
     final void change(AppointmentDetails details, ZoneId zone) {
         set(details.slot(zone), details.mechanicId(), details.status(), details.notes());
+        if (!Objects.equals(customerId, details.customerId())) {
+            // Another customer has heard of nothing yet.
+            this.announcedStartsAt = null;
+        }
         this.vehicleId = details.vehicleId();
         this.customerId = details.customerId();
         this.contactName = details.contactName();
@@ -49,5 +58,9 @@ class Appointment extends CalendarEntry {
                 contactPhone,
                 getNotes(),
                 serviceRecordId);
+    }
+
+    AnnouncedVisit announced() {
+        return new AnnouncedVisit(getId(), getStatus(), vehicleId, customerId, slot().startsAt(), announcedStartsAt);
     }
 }

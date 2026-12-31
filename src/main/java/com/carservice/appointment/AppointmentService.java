@@ -7,6 +7,7 @@ import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
 import com.carservice.common.time.Days;
+import com.carservice.customer.CustomerRepository;
 import com.carservice.requestkey.KeyedOperation;
 import com.carservice.requestkey.RequestKeys;
 import com.carservice.shop.Shop;
@@ -27,6 +28,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,28 +50,34 @@ public class AppointmentService {
     private final AppointmentRepository appointments;
     private final TimeOffRepository timeOff;
     private final UserRepository users;
+    private final CustomerRepository customers;
     private final VehicleRepository vehicles;
     private final ShopRepository shops;
     private final RequestKeys requestKeys;
     private final AuditLog auditLog;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
     AppointmentService(
             AppointmentRepository appointments,
             TimeOffRepository timeOff,
             UserRepository users,
+            CustomerRepository customers,
             VehicleRepository vehicles,
             ShopRepository shops,
             RequestKeys requestKeys,
             AuditLog auditLog,
+            ApplicationEventPublisher events,
             Clock clock) {
         this.appointments = appointments;
         this.timeOff = timeOff;
         this.users = users;
+        this.customers = customers;
         this.vehicles = vehicles;
         this.shops = shops;
         this.requestKeys = requestKeys;
         this.auditLog = auditLog;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -112,6 +120,12 @@ public class AppointmentService {
                 .orElseThrow(AppointmentService::notFound);
     }
 
+    /** For an export of the customer, by start. */
+    @Transactional(readOnly = true)
+    public List<UUID> findOfCustomer(UUID customerId, Limit limit) {
+        return appointments.findIdsOfCustomer(customerId, limit);
+    }
+
     /** By start. Without those that are gone. */
     @Transactional(readOnly = true)
     public List<AppointmentResponse> read(UUID shopId, Collection<UUID> ids) {
@@ -143,6 +157,7 @@ public class AppointmentService {
                                 sent.vehicleId(), lockVehicle(sent.vehicleId()).getCustomerId());
         UUID id = appointments.saveAndFlush(new Appointment(details, zone)).getId();
         auditLog.recordChange(me.userId(), AuditAction.CREATED, AuditSubject.APPOINTMENT, id, null, details);
+        events.publishEvent(new AppointmentSaved(me.shopId(), id));
         return id;
     }
 
@@ -158,6 +173,8 @@ public class AppointmentService {
         }
         // Of two mechanics only the new one: nobody has to wait to become free.
         Optional<User> mechanic = lockUser(sent.mechanicId());
+        // A message about the appointment names its customer. An erasure of theirs must not be in the middle of it.
+        appointments.findCustomer(id).ifPresent(customers::findAndLockShared);
         Vehicle vehicle = sent.vehicleId() == null ? null : lockVehicle(sent.vehicleId());
         Appointment appointment = appointments.findAndLock(id).orElseThrow(AppointmentService::notFound);
         appointment.requireVersion(request.version());
@@ -174,6 +191,7 @@ public class AppointmentService {
             appointment.change(after, zone);
             appointments.saveAndFlush(appointment);
             auditLog.recordChange(me.userId(), AuditAction.UPDATED, AuditSubject.APPOINTMENT, id, before, after);
+            events.publishEvent(new AppointmentSaved(me.shopId(), id));
         }
         return get(me, id);
     }

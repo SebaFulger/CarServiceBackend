@@ -6,33 +6,52 @@ import java.time.LocalDate;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-/** One thing that a vehicle needs. The constructors are for the queries. */
-record DueItem(UUID vehicleId, DueItemResponse answer) {
+/**
+ * One thing that a vehicle needs. The other constructors are for the queries.
+ *
+ * @param byMonths when maintenance comes back by its months. Null if it only does by kilometres, and for a paper
+ * @param dueKm when it comes back by its kilometres, or null
+ * @param jobTemplate null for a paper
+ */
+record DueItem(
+        Topic topic,
+        LocalDate dueOn,
+        @Nullable LocalDate byMonths,
+        @Nullable Integer dueKm,
+        @Nullable JobTemplateSummary jobTemplate) {
 
     /** One of the papers. */
-    DueItem(UUID vehicleId, NoticeKind paper, LocalDate dueOn) {
-        this(vehicleId, new DueItemResponse(paper, dueOn, null, false, null));
+    DueItem(UUID vehicleId, UUID customerId, MessageKind paper, LocalDate expiresOn) {
+        this(new Topic(customerId, vehicleId, paper, vehicleId, expiresOn), expiresOn, null, null, null);
     }
 
-    /** @param byMonths null if it only comes back by kilometres */
     DueItem(
             UUID vehicleId,
+            UUID customerId,
             LocalDate dueOn,
             @Nullable LocalDate byMonths,
             @Nullable Integer dueKm,
             UUID jobTemplateId,
-            String jobTemplate) {
+            String jobTemplate,
+            LocalDate lastDoneOn) {
         this(
-                vehicleId,
-                new DueItemResponse(
-                        NoticeKind.MAINTENANCE,
-                        dueOn,
-                        dueKm,
-                        !dueOn.equals(byMonths),
-                        new JobTemplateSummary(jobTemplateId, jobTemplate)));
+                new Topic(customerId, vehicleId, MessageKind.MAINTENANCE, jobTemplateId, lastDoneOn),
+                dueOn,
+                byMonths,
+                dueKm,
+                new JobTemplateSummary(jobTemplateId, jobTemplate));
     }
 
-    LocalDate dueOn() {
-        return answer.dueOn();
+    UUID vehicleId() {
+        return topic.vehicleId();
+    }
+
+    NoticeKind kind() {
+        return topic.kind().setting();
+    }
+
+    /** Whether the day comes from the kilometres and not from the months. */
+    boolean isEstimated() {
+        return jobTemplate != null && !dueOn.equals(byMonths);
     }
 }

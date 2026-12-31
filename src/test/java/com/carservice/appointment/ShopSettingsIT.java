@@ -1,6 +1,7 @@
 package com.carservice.appointment;
 
 import static com.carservice.support.Bodies.settingsChange;
+import static com.carservice.support.Bodies.shopChange;
 import static com.carservice.support.Bodies.with;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -115,13 +116,33 @@ class ShopSettingsIT {
         assertThat(rows.of(owner.shopId())).isEqualTo(before);
     }
 
-    /** Nobody should believe that customers are told something. */
+    /** Whoever gets a message has to be able to call the shop. */
     @Test
-    void switchesNoMessagesOnAsLongAsNoneAreSent() {
-        save(with(settingsChange(-1), "notices", List.of("INSPECTION")))
-                .expectError(400, "VALIDATION_FAILED", "notices INVALID_VALUE");
-
+    void switchesMessagesOnOnlyWithAPhoneOfTheShop() {
+        var some = with(settingsChange(-1), "notices", List.of("ROAD_TAX", "APPOINTMENT", "ROAD_TAX"));
+        save(some).expectError(400, "VALIDATION_FAILED", "notices INVALID_VALUE");
         assertThat(get()).isEqualTo(UNTIL_SOMEBODY_CHANGES_THEM);
+        api.put("/shop").as(owner).json(shopChange(0)).send().expect(200);
+
+        assertThat(save(some).expect(200).text()).contains("\"notices\":[\"APPOINTMENT\",\"ROAD_TAX\"]");
+
+        assertThat(get()).contains("\"notices\":[\"APPOINTMENT\",\"ROAD_TAX\"]");
+        for (String each : List.of("APPOINTMENT", "INSPECTION", "INSURANCE", "ROAD_TAX", "MAINTENANCE")) {
+            int version = api.get("/shop/settings")
+                    .as(owner)
+                    .send()
+                    .json()
+                    .get("version")
+                    .intValue();
+            save(with(settingsChange(version), "notices", List.of(each))).expect(200);
+            assertThat(get()).contains("\"notices\":[\"" + each + "\"]");
+        }
+        assertThat(api.get("/audit-log?action=UPDATED&size=1&page=5&subjectId=" + owner.shopId())
+                        .as(owner)
+                        .send()
+                        .expect(200)
+                        .text())
+                .contains("{\"field\":\"notices\",\"after\":\"APPOINTMENT, ROAD_TAX\"}");
     }
 
     @Test

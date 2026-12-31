@@ -236,6 +236,42 @@ class CalendarOverlapIT {
     }
 
     /**
+     * The appointment is of somebody who has sold the car, so the vehicle does not make the two take turns. Moving it writes
+     * a message that names them.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void erasesACustomerWhileTheirAppointmentForASoldCarIsMoved(boolean erasureFirst) {
+        shops.tellCustomersAbout(owner, "APPOINTMENT");
+        UUID visit = bookedByNobody("10:00");
+        api.put("/vehicles/" + car + "/customer")
+                .as(owner)
+                .json(ownerChange(shops.addCustomer(owner, "Dan Rus"), "TRANSFER", 0))
+                .send()
+                .expect(200);
+
+        List<ApiResponse> answers = meet(
+                "customers",
+                ana,
+                erasureFirst,
+                () -> erase(owner),
+                () -> api.put("/appointments/" + visit)
+                        .as(owner)
+                        .json(with(withoutMechanic("14:00"), "version", 0))
+                        .send());
+
+        answers.getFirst().expect(204);
+        if (erasureFirst) {
+            answers.getLast().expectError(404, "APPOINTMENT_NOT_FOUND");
+        } else {
+            answers.getLast().expect(200);
+        }
+        assertThat(count("appointments WHERE id = ?", visit)).isZero();
+        assertThat(count("customer_messages WHERE shop_id = ? AND customer_id IS NOT NULL", owner.shopId()))
+                .isZero();
+    }
+
+    /**
      * The hour is that of an appointment which is being erased. Its job goes first, which writes the appointment again, so the
      * other booking has to wait at the mechanic. It would be compared with half of an erasure otherwise.
      */
@@ -364,6 +400,19 @@ class CalendarOverlapIT {
 
     private UUID booked(Session mechanic, UUID vehicle, String start) {
         return book(mechanic, vehicle, start).expect(201).id();
+    }
+
+    private Map<String, Object> withoutMechanic(String start) {
+        return with(visit(vlad, car, start), "mechanicId", null);
+    }
+
+    private UUID bookedByNobody(String start) {
+        return api.post("/appointments")
+                .as(owner)
+                .json(withoutMechanic(start))
+                .send()
+                .expect(201)
+                .id();
     }
 
     private ApiResponse move(UUID id, Session mechanic, UUID vehicle, String start) {

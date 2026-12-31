@@ -223,8 +223,8 @@ class ExportServiceTest {
 
     private static CustomerExportStart start(List<UUID> jobs) {
         var ana = new CustomerResponse(
-                CUSTOMER, "Ana Pop", null, null, null, null, null, null, null, null, 0, null, NOW, NOW, 0);
-        return new CustomerExportStart("Atelier Nord", ana, List.of(), jobs, List.of());
+                CUSTOMER, "Ana Pop", null, null, null, null, null, null, null, null, null, 0, null, NOW, NOW, 0);
+        return new CustomerExportStart("Atelier Nord", ana, List.of(), jobs, List.of(), List.of(), List.of());
     }
 
     private static ServiceRecordResponse job(UUID id) {

@@ -58,6 +58,14 @@ public class AuditLog {
         }
     }
 
+    /** For what customers do with the link in a message. The subject is the customer. */
+    public <T extends Record> void recordChangeByCustomer(UUID customerId, T before, T after) {
+        List<AuditChange> changes = AuditChange.between(before, after);
+        if (!changes.isEmpty()) {
+            store(AuditActor.CUSTOMER, null, AuditAction.UPDATED, AuditSubject.CUSTOMER, customerId, changes, null);
+        }
+    }
+
     /**
      * For a change with a lower mileage that an owner has insisted on.
      *

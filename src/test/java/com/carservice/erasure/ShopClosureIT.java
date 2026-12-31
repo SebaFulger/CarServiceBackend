@@ -15,6 +15,7 @@ import static com.carservice.support.Bodies.with;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carservice.storage.StorageCleaner;
+import com.carservice.message.Messenger;
 import com.carservice.support.ApiClient;
 import com.carservice.support.ApiResponse;
 import com.carservice.support.IntegrationTest;
@@ -58,6 +59,9 @@ class ShopClosureIT {
 
     @Autowired
     private TestShops shops;
+
+    @Autowired
+    private Messenger messenger;
 
     @Autowired
     private ShopRows rows;
@@ -299,6 +303,7 @@ class ShopClosureIT {
         shops.addAppointment(owner);
         shops.addTimeOff(owner);
         api.put("/shop/settings").as(owner).json(settingsChange(-1)).send().expect(200);
+        messenger.sendALink(owner.shopId(), customer, car);
         shops.share(owner, car);
         shops.askForNewPassword(owner.email());
         api.post("/invitations").as(owner).json(invitation(newEmail())).send().expect(201);

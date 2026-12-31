@@ -37,6 +37,7 @@ import static com.carservice.support.Bodies.vinCheck;
 import static com.carservice.support.Bodies.workChange;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.carservice.message.Messenger;
 import com.carservice.support.ApiClient;
 import com.carservice.support.ApiClient.Call;
 import com.carservice.support.ApiResponse;
@@ -140,6 +141,10 @@ class RolesIT {
             GET /shop/settings            | 200 200 200 401
             PUT /shop/settings            | 200 403 403 401
             GET /reminders                | 200 200 200 401
+            POST /vehicles/{id}/told      | 204 204 403 401
+            GET /messages                 | 200 200 200 401
+            POST /messages/link/lookup    | 200 200 200 200
+            POST /messages/link/stop      | 204 204 204 204
             GET /today                    | 200 200 200 401
             GET /reports/work             | 200 403 200 401
             GET /service-records          | 200 200 200 401
@@ -183,6 +188,9 @@ class RolesIT {
 
     @Autowired
     private TestAdmins admins;
+
+    @Autowired
+    private Messenger messenger;
 
     @Autowired
     private ShopRows rows;
@@ -372,7 +380,14 @@ class RolesIT {
                 api.put("/appointments/" + shops.addAppointment(team.owner())).json(appointmentChange(0));
             case "POST /time-off" -> api.post("/time-off").json(newTimeOff());
             case "DELETE /time-off/{id}" -> api.delete("/time-off/" + shops.addTimeOff(team.owner()));
-            case "GET /reminders", "GET /today" -> api.get(pathOf(cell));
+            case "GET /reminders", "GET /today", "GET /messages" -> api.get(pathOf(cell));
+            case "POST /vehicles/{id}/told" -> api.post("/vehicles/" + addVehicle() + "/told");
+            case "POST /messages/link/lookup", "POST /messages/link/stop" -> {
+                UUID customer = addCustomer();
+                UUID vehicle = shops.addVehicle(team.owner(), customer);
+                yield api.post(pathOf(cell))
+                        .json(link(messenger.sendALink(team.owner().shopId(), customer, vehicle)));
+            }
             case "GET /reports/work" -> api.get("/reports/work?from=2026-01-01&to=2026-12-31");
             case "GET /shop/settings" -> api.get("/shop/settings");
             // Nobody has saved any before the owner does.

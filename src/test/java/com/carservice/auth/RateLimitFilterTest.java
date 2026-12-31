@@ -94,6 +94,8 @@ class RateLimitFilterTest {
         assertRefused("/api/v1/auth/invitations/accept", "10.0.0.1");
         assertRefused("/api/v1/auth/email-change/confirm", "10.0.0.1");
         assertRefused("/api/v1/share/report", "10.0.0.1");
+        assertRefused("/api/v1/messages/link/lookup", "10.0.0.1");
+        assertRefused("/api/v1/messages/link/stop", "10.0.0.1");
         assertAllowed(2, REGISTER, "10.0.0.1");
     }
 
@@ -152,8 +154,8 @@ class RateLimitFilterTest {
     }
 
     private MockHttpServletResponse send(String path, String address) throws Exception {
-        var request =
-                new MockHttpServletRequest(path.contains("/auth/") || path.contains("/share/") ? "POST" : "GET", path);
+        var request = new MockHttpServletRequest(
+                path.contains("/auth/") || path.matches(".*/(share|link)/.*") ? "POST" : "GET", path);
         request.setRemoteAddr(address);
         var response = new MockHttpServletResponse();
         filter.doFilter(request, response, (req, res) -> {});

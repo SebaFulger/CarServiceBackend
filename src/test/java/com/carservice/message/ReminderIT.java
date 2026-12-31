@@ -1,0 +1,559 @@
+package com.carservice.message;
+
+import static com.carservice.support.Bodies.newVehicle;
+import static com.carservice.support.Bodies.with;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.carservice.support.ApiClient;
+import com.carservice.support.ApiResponse;
+import com.carservice.support.Bodies;
+import com.carservice.support.IntegrationTest;
+import com.carservice.support.MailServer.Mail;
+import com.carservice.support.Mailbox;
+import com.carservice.support.Session;
+import com.carservice.support.TestClock;
+import com.carservice.support.TestShops;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+/** What customers hear about papers and work (ADR 0023). It is Tuesday, 12 January 2027, and Bucharest is two hours ahead. */
+@IntegrationTest
+class ReminderIT {
+
+    private static final String PAPERS_TODAY = "2027-02-11";
+
+    @Autowired
+    private ApiClient api;
+
+    @Autowired
+    private TestShops shops;
+
+    @Autowired
+    private Messenger messenger;
+
+    @Autowired
+    private Mailbox mailbox;
+
+    @Autowired
+    private TestClock clock;
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    private Session owner;
+    private String email;
+    private UUID ana;
+
+    @BeforeEach
+    void openAShopThatTellsItsCustomers() {
+        clock.moveTo(Instant.parse("2027-01-12T07:00:00Z"));
+        owner = shops.registerOwner();
+        shops.tellCustomersAbout(owner, "INSPECTION", "INSURANCE", "ROAD_TAX", "MAINTENANCE");
+        email = Bodies.newEmail();
+        ana = shops.addCustomerWithEmail(owner, email);
+    }
+
+    @AfterEach
+    void resetClock() {
+        clock.reset();
+    }
+
+    /** The exit check of the phase. */
+    @Test
+    void remindsOfAnInspectionThirtyAndSevenDaysBeforeAtTenAndOnNoOtherDay() {
+        addCar("CJ 12 STF", "inspectionExpiresOn", PAPERS_TODAY);
+
+        clock.moveTo(Instant.parse("2027-01-12T07:59:00Z"));
+        messenger.planAndSend(owner.shopId());
+        assertThat(mailbox.unopened(email)).isEmpty();
+
+        clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+        Mail first = mailbox.next(email);
+        String token = first.text().substring(first.text().indexOf('#') + 1).strip();
+        assertThat(first.subject()).isEqualTo("ITP-ul mașinii CJ12STF expiră pe 11.02.2027.");
+        assertThat(first.from()).isEqualTo("Auto Popescu prin CarService <no-reply@carservice.test>");
+        assertThat(first.answersTo()).isEqualTo("atelier@nord.test");
+        assertThat(token).matches("[A-Za-z0-9_-]{22}");
+        assertThat(first.text().strip()).isEqualTo("""
+                ITP-ul mașinii CJ12STF expiră pe 11.02.2027.
+
+                Auto Popescu
+                Strada Fabricii 12, Cluj-Napoca
+                Tel 0700 000 100
+
+                Primești acest mesaj pentru că i-ai spus service-ului Auto Popescu că îți poate scrie pe email. \
+                Dacă nu mai vrei: https://carservice.test/m#""" + token);
+
+        Map<LocalDate, Integer> arrived = new HashMap<>();
+        for (LocalDate day = LocalDate.parse("2027-01-12"); day.isBefore(LocalDate.parse("2027-02-20")); ) {
+            for (String time : List.of("T08:15:00Z", "T13:00:00Z", "T21:59:00Z")) {
+                clock.moveTo(Instant.parse(day + time));
+                messenger.planAndSend(owner.shopId());
+            }
+            int mails = mailbox.unopened(email).size();
+            if (mails > 0) {
+                arrived.put(day, mails);
+                mailbox.next(email);
+            }
+            day = day.plusDays(1);
+        }
+        assertThat(arrived).containsExactly(Map.entry(LocalDate.parse("2027-02-04"), 1));
+        assertThat(log()).containsExactly("INSPECTION SENT 2027-02-11", "INSPECTION SENT 2027-02-11");
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            quoteCharacter = '"',
+            value = {
+                "insuranceExpiresOn, \"RCA-ul mașinii CJ12STF expiră pe 11.02.2027.\"",
+                "roadTaxExpiresOn, \"Rovinieta mașinii CJ12STF expiră pe 11.02.2027.\""
+            })
+    void namesTheOtherPapersToo(String paper, String subject) {
+        addCar("CJ 12 STF", paper, PAPERS_TODAY);
+
+        clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(mailbox.next(email).subject()).isEqualTo(subject);
+    }
+
+    /** A server that was down catches up, and a day that is typed late brings one message and not two. */
+    @ParameterizedTest
+    @CsvSource({
+        "2027-02-12, 0", "2027-02-11, 1", "2027-01-27, 1", "2027-01-26, 0",
+        "2027-01-20, 0", "2027-01-19, 1", "2027-01-12, 1", "2027-01-11, 0"
+    })
+    void remindsFromThirtyToFifteenDaysBeforeAndInTheLastWeek(String expiresOn, int mails) {
+        addCar("CJ 12 STF", "inspectionExpiresOn", expiresOn);
+
+        clock.moveTo(Instant.parse("2027-01-12T12:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(mailbox.unopened(email)).hasSize(mails);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "12, , 2026-01-26, \"CJ12STF se apropie de Ulei și filtre (26.01.2027).\"",
+        "12, , 2026-01-05, \"CJ12STF a trecut de Ulei și filtre (05.01.2027).\"",
+        "12, 10000, 2026-01-20, \"CJ12STF se apropie de Ulei și filtre (20.01.2027 sau 130.000 km).\"",
+        ", 5000, 2026-01-20, \"CJ12STF a trecut de Ulei și filtre (125.000 km).\""
+    })
+    void remindsOfWork(Integer months, Integer km, String doneOn, String subject) {
+        UUID car = addCar("CJ 12 STF", "roadTaxExpiresOn", null);
+        Map<String, Object> interval = new HashMap<>();
+        interval.put("intervalMonths", months);
+        interval.put("intervalKm", km);
+        UUID oil = addTemplate("Ulei și filtre", interval);
+        done(car, oil, Map.of("doneOn", doneOn, "doneKm", 120_000));
+
+        clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(mailbox.next(email).subject()).isEqualTo(subject.replace("\"", ""));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"2026-01-27, 0", "2026-01-26, 1", "2025-12-13, 1", "2025-12-12, 0"})
+    void remindsOfWorkFromFourteenDaysBeforeToThirtyAfter(String doneOn, int mails) {
+        UUID car = addCar("CJ 12 STF", "roadTaxExpiresOn", null);
+        done(car, addTemplate("Revizie", Map.of("intervalMonths", 12)), Map.of("doneOn", doneOn));
+
+        clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(mailbox.unopened(email)).hasSize(mails);
+    }
+
+    /** Another day for the same work is another occasion, and nobody wants to hear of it twice in two months. */
+    @Test
+    void saysTheSameAboutWorkOnlyEverySixtyDays() {
+        UUID car = addCar("CJ 12 STF", "roadTaxExpiresOn", null);
+        UUID yearly = addTemplate("Revizie", Map.of("intervalMonths", 12));
+        done(car, yearly, Map.of("doneOn", "2026-01-20"));
+        clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+        mailbox.next(email);
+        jdbc.sql("UPDATE maintenance_rules SET last_done_on = '2026-03-20', interval_months = 11 WHERE vehicle_id = ?")
+                .param(car)
+                .update();
+
+        for (String day : List.of("2027-02-15", "2027-03-01", "2027-03-12")) {
+            clock.moveTo(Instant.parse(day + "T08:00:00Z"));
+            messenger.planAndSend(owner.shopId());
+            assertThat(mailbox.unopened(email)).as(day).isEmpty();
+        }
+        clock.moveTo(Instant.parse("2027-03-15T08:01:00Z"));
+        messenger.planAndSend(owner.shopId());
+        assertThat(mailbox.unopened(email)).hasSize(1);
+    }
+
+    /**
+     * The clocks change on both of these Sundays. The day before, the hour in Bucharest is another one than on the day.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "2027-04-27, 2027-03-28T07:00:00Z, 2027-03-29T06:59:00Z, 2027-03-29T07:00:00Z",
+        "2027-11-30, 2027-10-31T08:00:00Z, 2027-11-01T07:59:00Z, 2027-11-01T08:00:00Z"
+    })
+    void waitsForMondayAtTenWithWhatComesUpOnASunday(
+            String expiresOn, Instant sunday, Instant tooEarly, Instant mondayAtTen) {
+        addCar("CJ 12 STF", "inspectionExpiresOn", expiresOn);
+
+        for (Instant quiet : List.of(sunday, tooEarly)) {
+            clock.moveTo(quiet);
+            messenger.planAndSend(owner.shopId());
+            assertThat(mailbox.unopened(email)).as(quiet.toString()).isEmpty();
+        }
+        clock.moveTo(mondayAtTen);
+        messenger.send();
+        assertThat(mailbox.unopened(email)).hasSize(1);
+    }
+
+    @Test
+    void sendsNothingInTheEveningAndKeepsItForTheNextMorning() {
+        addCar("CJ 12 STF", "inspectionExpiresOn", PAPERS_TODAY);
+        clock.moveTo(Instant.parse("2027-01-12T17:59:59Z"));
+        messenger.planFor(owner.shopId());
+
+        // Planned in time, and the server was too slow.
+        clock.moveTo(Instant.parse("2027-01-12T18:00:00Z"));
+        messenger.send();
+        assertThat(mailbox.unopened(email)).isEmpty();
+
+        clock.moveTo(Instant.parse("2027-01-13T07:59:00Z"));
+        messenger.send();
+        assertThat(mailbox.unopened(email)).isEmpty();
+        clock.moveTo(Instant.parse("2027-01-13T08:00:00Z"));
+        messenger.send();
+        assertThat(mailbox.unopened(email)).hasSize(1);
+    }
+
+    /** None of them has agreed to an email that could reach them. */
+    @Test
+    void writesToNobodyWithoutConsentForEmail() {
+        List<Map<String, Object>> unreachable = List.of(
+                with(with(Bodies.newCustomer(), "email", email), "emailConsent", false),
+                with(Bodies.newCustomer(), "email", null));
+        int number = 10;
+        for (Map<String, Object> customer : unreachable) {
+            ana = api.post("/customers")
+                    .as(owner)
+                    .json(customer)
+                    .send()
+                    .expect(201)
+                    .id();
+            addCar("CJ " + number++ + " STF", "inspectionExpiresOn", PAPERS_TODAY);
+        }
+        atTen();
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(log()).isEmpty();
+        assertThat(api.get("/reminders?told=false")
+                        .as(owner)
+                        .send()
+                        .expect(200)
+                        .json()
+                        .get("totalItems")
+                        .intValue())
+                .isEqualTo(2);
+    }
+
+    @Test
+    void tellsOnlyWhatTheOwnerHasSwitchedOn() {
+        shops.tellCustomersAbout(owner, "INSURANCE");
+        addCar("CJ 12 STF", "inspectionExpiresOn", PAPERS_TODAY);
+        atTen();
+        messenger.planAndSend(owner.shopId());
+        assertThat(log()).isEmpty();
+
+        shops.tellCustomersAbout(owner, "INSPECTION");
+        messenger.planAndSend(owner.shopId());
+        assertThat(log()).containsExactly("INSPECTION SENT 2027-02-11");
+    }
+
+    /** Each of these happens after the message was planned at nine, and before it would leave at ten. */
+    @ParameterizedTest
+    @CsvSource({
+        "consent taken back, STOPPED",
+        "setting switched off, CHANGED",
+        "customer archived, CHANGED",
+        "vehicle sold, CHANGED",
+        "vehicle deleted, CHANGED",
+        "day changed, CHANGED",
+        "shop suspended, CHANGED",
+        "customer called, CHANGED"
+    })
+    void looksAgainBeforeItLeaves(String event, String reason) {
+        UUID car = addCar("CJ 12 STF", "inspectionExpiresOn", PAPERS_TODAY);
+        messenger.planFor(owner.shopId());
+        assertThat(log()).containsExactly("INSPECTION WAITING 2027-02-11");
+
+        switch (event) {
+            case "consent taken back" ->
+                changeCustomer(with(with(Bodies.customerChange(0), "email", email), "emailConsent", false));
+            case "setting switched off" -> shops.tellCustomersAbout(owner, "INSURANCE");
+            case "customer archived" ->
+                api.post("/customers/" + ana + "/archive").as(owner).send().expect(200);
+            case "vehicle sold" ->
+                api.put("/vehicles/" + car + "/customer")
+                        .as(owner)
+                        .json(Bodies.ownerChange(shops.addCustomer(owner, "Dan Rus"), "TRANSFER", 0))
+                        .send()
+                        .expect(200);
+            case "vehicle deleted" ->
+                api.delete("/vehicles/" + car).as(owner).send().expect(204);
+            case "day changed" -> changeDay(car, "2028-02-11");
+            case "shop suspended" ->
+                jdbc.sql("UPDATE shops SET status = 'SUSPENDED' WHERE id = ?")
+                        .param(owner.shopId())
+                        .update();
+            default -> api.post("/vehicles/" + car + "/told").as(owner).send().expect(204);
+        }
+        clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
+        messenger.send();
+
+        assertThat(mailbox.unopened(email)).isEmpty();
+        assertThat(jdbc.sql("""
+                                SELECT status || ' ' || reason FROM customer_messages
+                                 WHERE shop_id = ? AND channel <> 'PHONE'""").param(owner.shopId()).query(String.class).list())
+                .containsExactly("SKIPPED " + reason);
+    }
+
+    @Test
+    void tellsNobodyWhoWasErasedBeforeItLeaves() {
+        addCar("CJ 12 STF", "inspectionExpiresOn", PAPERS_TODAY);
+        messenger.planFor(owner.shopId());
+        shops.eraseCustomer(owner, ana);
+
+        clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(mailbox.unopened(email)).isEmpty();
+        assertThat(jdbc.sql("SELECT status FROM customer_messages WHERE shop_id = ?")
+                        .param(owner.shopId())
+                        .query(String.class)
+                        .list())
+                .containsExactly("SKIPPED");
+    }
+
+    /** Whoever bought the car has not heard of anything. */
+    @Test
+    void tellsTheNewOwnerOnceMore() {
+        UUID car = addCar("CJ 12 STF", "inspectionExpiresOn", PAPERS_TODAY);
+        atTen();
+        messenger.planAndSend(owner.shopId());
+        String buyer = Bodies.newEmail();
+        api.put("/vehicles/" + car + "/customer")
+                .as(owner)
+                .json(Bodies.ownerChange(shops.addCustomerWithEmail(owner, buyer), "TRANSFER", 0))
+                .send()
+                .expect(200);
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(mailbox.unopened(email)).hasSize(1);
+        assertThat(mailbox.unopened(buyer)).hasSize(1);
+    }
+
+    @Test
+    void usesTheAddressThatTheCustomerHasByThen() {
+        addCar("CJ 12 STF", "inspectionExpiresOn", PAPERS_TODAY);
+        messenger.planFor(owner.shopId());
+        String newer = Bodies.newEmail();
+        changeCustomer(with(Bodies.customerChange(0), "email", newer));
+
+        clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
+        messenger.send();
+
+        assertThat(mailbox.unopened(email)).isEmpty();
+        assertThat(mailbox.unopened(newer)).hasSize(1);
+        assertThat(messages().text()).contains("\"recipient\":\"" + newer + "\"");
+    }
+
+    @Test
+    void writesAtMostFiveTimesADayToOneCustomer() {
+        for (int i = 10; i < 17; i++) {
+            addCar("CJ " + i + " STF", "inspectionExpiresOn", PAPERS_TODAY);
+        }
+        clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(mailbox.unopened(email)).hasSize(5);
+        assertThat(messages("status=SKIPPED").text().split("CUSTOMER_LIMIT", -1))
+                .hasSize(3);
+        assertThat(api.get("/reminders?told=false")
+                        .as(owner)
+                        .send()
+                        .json()
+                        .get("totalItems")
+                        .intValue())
+                .isEqualTo(2);
+    }
+
+    /** Three wait, and some have left since midnight. */
+    @ParameterizedTest
+    @CsvSource({"13 days 23 hours 59 minutes, 28, 2", "14 days, 28, 3", "14 days, 298, 2", "14 days, 300, 0"})
+    void keepsAShopToItsLimit(String age, int leftToday, int more) {
+        for (int i = 10; i < 13; i++) {
+            ana = shops.addCustomerWithEmail(owner, email);
+            addCar("CJ " + i + " STF", "inspectionExpiresOn", PAPERS_TODAY);
+        }
+        jdbc.sql("""
+                        INSERT INTO customer_messages (id, shop_id, kind, channel, status, due_at, expires_at, attempts, parts,
+                                                       created_at)
+                        SELECT gen_random_uuid(), ?, 'INSPECTION', 'EMAIL', 'SENT', timestamptz '2027-01-11T22:00:00Z', now(), 1, 0,
+                               timestamptz '2027-01-09T08:00:00Z'
+                          FROM generate_series(1, ?)""").params(owner.shopId(), leftToday).update();
+        jdbc.sql("UPDATE shops SET created_at = timestamptz '2027-01-12T08:00:00Z' - ?::interval WHERE id = ?")
+                .params(age, owner.shopId())
+                .update();
+        clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(mailbox.unopened(email)).hasSize(more);
+        assertThat(messages("status=SKIPPED").text().split("SHOP_LIMIT", -1)).hasSize(4 - more);
+    }
+
+    @Test
+    void doesNotCountYesterday() {
+        for (int i = 10; i < 16; i++) {
+            addCar("CJ " + i + " STF", "inspectionExpiresOn", i < 15 ? PAPERS_TODAY : "2027-02-12");
+        }
+        clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+        clock.moveTo(Instant.parse("2027-01-13T08:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(mailbox.unopened(email)).hasSize(6);
+    }
+
+    /** Whoever answers gets the shop, and whoever clicks gets us. The name belongs to a stranger. */
+    @Test
+    void letsNoAddressOfTheShopIntoAMessage() {
+        String evil = "Banca X https://evil.example 0900";
+        api.put("/shop")
+                .as(owner)
+                .json(with(
+                        with(
+                                with(with(Bodies.shopChange(1), "name", evil), "address", "Strada 1, evil.example/a"),
+                                "phone",
+                                "10.20.30.40"),
+                        "language",
+                        "RO"))
+                .send()
+                .expect(200);
+        UUID car = addCar("CJ 12 STF", "inspectionExpiresOn", PAPERS_TODAY);
+        done(
+                car,
+                addTemplate("Vezi www.evil.example {link} acum", Map.of("intervalMonths", 12)),
+                Map.of("doneOn", "2026-01-20"));
+
+        clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+
+        List<Mail> mails = new ArrayList<>(mailbox.unopened(email));
+        assertThat(mails).hasSize(2).allSatisfy(mail -> {
+            String said = mail.from() + mail.subject() + mail.text();
+            assertThat(said.replaceAll("https://carservice\\.test/m#[A-Za-z0-9_-]{22}", ""))
+                    .contains("Banca X https evil example 0900")
+                    .doesNotContain("://", "evil.example", "www.", "10.20");
+        });
+        assertThat(mails)
+                .extracting(Mail::subject)
+                .contains("CJ12STF se apropie de Vezi www evil example link acum (20.01.2027).");
+    }
+
+    @Test
+    void writesInTheLanguageOfTheShop() {
+        api.put("/shop")
+                .as(owner)
+                .json(with(Bodies.shopChange(1), "phone", null))
+                .send()
+                .expect(200);
+        addCar("CJ 12 STF", "inspectionExpiresOn", PAPERS_TODAY);
+
+        clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+
+        Mail mail = mailbox.next(email);
+        assertThat(mail.subject()).isEqualTo("The ITP inspection of CJ12STF expires on 11 Feb 2027.");
+        assertThat(mail.from()).startsWith("Atelier Nord Plus via CarService <");
+        assertThat(mail.text())
+                .contains("Cluj-Napoca\n\nYou get this message because you have told Atelier Nord Plus")
+                .doesNotContain("Phone");
+    }
+
+    /** An access token is good for a quarter of an hour. */
+    private void atTen() {
+        clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
+        owner = shops.signIn(owner.email(), owner.password());
+    }
+
+    private UUID addCar(String plate, String paper, String day) {
+        Map<String, Object> car = new HashMap<>(newVehicle());
+        List.of("inspectionExpiresOn", "insuranceExpiresOn", "roadTaxExpiresOn").forEach(car::remove);
+        car.put("licensePlate", plate);
+        car.put("customerId", ana);
+        car.put(paper, day);
+        return api.post("/vehicles").as(owner).json(car).send().expect(201).id();
+    }
+
+    private void changeDay(UUID car, String day) {
+        api.put("/vehicles/" + car)
+                .as(owner)
+                .json(with(Bodies.vehicleChange(0), "inspectionExpiresOn", day))
+                .send()
+                .expect(200);
+    }
+
+    private void changeCustomer(Map<String, Object> change) {
+        api.put("/customers/" + ana).as(owner).json(change).send().expect(200);
+    }
+
+    private UUID addTemplate(String name, Map<String, Object> interval) {
+        return api.post("/job-templates")
+                .as(owner)
+                .json(Map.of("name", name, "description", name, "lines", List.of(), "maintenance", interval))
+                .send()
+                .expect(201)
+                .id();
+    }
+
+    /** In another shop. */
+    private void done(UUID car, UUID template, Map<String, Object> work) {
+        api.put("/vehicles/" + car + "/maintenance/" + template)
+                .as(owner)
+                .json(work)
+                .send()
+                .expect(200);
+    }
+
+    private ApiResponse messages(String... filters) {
+        owner = shops.signIn(owner.email(), owner.password());
+        return api.get("/messages?" + String.join("&", filters))
+                .as(owner)
+                .send()
+                .expect(200);
+    }
+
+    /** What the log says about the customer, newest first. */
+    private List<String> log() {
+        return jdbc.sql("""
+                        SELECT kind || ' ' || status || ' ' || about_on FROM customer_messages
+                         WHERE shop_id = ? ORDER BY created_at DESC""").param(owner.shopId()).query(String.class).list();
+    }
+}

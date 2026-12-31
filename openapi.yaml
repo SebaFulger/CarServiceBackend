@@ -49,6 +49,8 @@ info:
     - **Two fields differ from "a field that is left out is cleared"**, because apps from before do not know them:
       `jobTemplateIds` of a job and `maintenance` of a template. Left out, they stay as they are. An empty list or object
       clears them.
+    - `/m#<token>` is a page of the web app too. Its link is in every message to a customer. Its button calls
+      `lookUpMessageLink`, then `stopMessages`.
 servers:
   - url: /api/v1
 security:
@@ -1354,6 +1356,12 @@ paths:
         Roles: any. Vehicles with something due in the next 30 days, or overdue for up to 60, by the earliest of these days and
         then by `id`. Left out are vehicles without a customer and those of archived customers.
       parameters:
+        - name: told
+          in: query
+          description: |
+            `false`: only vehicles with something that the customer has not heard of from the shop. That is the list of whom to
+            call. `true`: only those of which the customer knows everything. Left out: all.
+          schema: { type: boolean }
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
       responses:
@@ -1362,6 +1370,91 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/DueVehiclePage" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /vehicles/{id}/told:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [reminders]
+      operationId: markCustomerTold
+      summary: Note that somebody has spoken to the customer
+      description: |
+        Roles: OWNER, MECHANIC. For everything that `listDueVehicles` shows for this vehicle now. It goes into the log of messages
+        as `PHONE`, and no more messages follow about the same thing. Doing it again changes nothing.
+      responses:
+        "204": { description: Noted }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /messages:
+    get:
+      tags: [reminders]
+      operationId: listMessages
+      summary: What customers were told, or will be
+      description: |
+        Roles: any. Newest first. Filters combine. An id that does not exist in the shop gives an empty page. Messages of erased
+        customers are not in it. Older than 24 months are deleted.
+      parameters:
+        - name: customerId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: appointmentId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/MessageStatus" }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: One page of messages
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomerMessagePage" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /messages/link/lookup:
+    post:
+      tags: [reminders]
+      operationId: lookUpMessageLink
+      summary: Which shop a link in a message belongs to
+      description: |
+        For the customer, who has no account. 404 `LINK_NOT_VALID` if the token is unknown, or the customer was erased. Works also
+        if the shop is suspended or closed.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LinkRequest" }
+      responses:
+        "200":
+          description: The shop
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessageLink" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /messages/link/stop:
+    post:
+      tags: [reminders]
+      operationId: stopMessages
+      summary: Stop all messages of a shop
+      description: |
+        Takes back the consent for SMS, email and offers at once, and drops what waits. The link works again and again, and a
+        second time changes nothing. 404 `LINK_NOT_VALID` as in `lookUpMessageLink`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LinkRequest" }
+      responses:
+        "204": { description: No more messages }
+        "404": { $ref: "#/components/responses/NotFound" }
         default: { $ref: "#/components/responses/Error" }
 
   /today:
@@ -2670,6 +2763,10 @@ components:
         smsConsentAt: { type: string, format: date-time, description: Left out without consent. }
         emailConsentAt: { type: string, format: date-time, description: Left out without consent. }
         marketingConsentAt: { type: string, format: date-time, description: Left out without consent. }
+        messagesStoppedAt:
+          type: string
+          format: date-time
+          description: When they stopped all messages with the link in one. Left out once a new consent is noted.
         vehicleCount: { type: integer, format: int32 }
         archivedAt: { type: string, format: date-time }
         createdAt: { type: string, format: date-time }
@@ -2755,7 +2852,7 @@ components:
 
     CustomerExport:
       type: object
-      required: [exportedAt, shopName, customer, vehicles, serviceRecords, attachments]
+      required: [exportedAt, shopName, customer, vehicles, serviceRecords, attachments, appointments, messages]
       properties:
         exportedAt: { type: string, format: date-time }
         shopName: { type: string }
@@ -2769,6 +2866,12 @@ components:
         attachments:
           type: array
           items: { $ref: "#/components/schemas/ExportedAttachment" }
+        appointments:
+          type: array
+          items: { $ref: "#/components/schemas/Appointment" }
+        messages:
+          type: array
+          items: { $ref: "#/components/schemas/CustomerMessage" }
 
     ExportedAttachment:
       type: object
@@ -3353,6 +3456,17 @@ components:
         jobTemplate:
           description: For `MAINTENANCE`.
           $ref: "#/components/schemas/JobTemplateSummary"
+        told:
+          description: The last time the customer heard of it, or will. Left out if never.
+          $ref: "#/components/schemas/Told"
+
+    Told:
+      type: object
+      required: [channel, status, at]
+      properties:
+        channel: { $ref: "#/components/schemas/ContactChannel" }
+        status: { $ref: "#/components/schemas/MessageStatus" }
+        at: { type: string, format: date-time }
 
     DueVehicle:
       type: object
@@ -3377,6 +3491,68 @@ components:
         size: { type: integer, format: int32 }
         totalItems: { type: integer, format: int64 }
         totalPages: { type: integer, format: int32 }
+
+    MessageKind:
+      type: string
+      enum: [INSPECTION, INSURANCE, ROAD_TAX, MAINTENANCE, APPOINTMENT, APPOINTMENT_REMINDER]
+
+    MessageStatus:
+      type: string
+      description: |
+        `SENT` means that the provider has taken it. `UNKNOWN` means that there was no clear answer: it may have arrived, and it is
+        never sent again.
+      enum: [WAITING, UNKNOWN, SENT, FAILED, SKIPPED]
+
+    MessageReason:
+      type: string
+      description: |
+        Why it is `FAILED`: `ADDRESS_REFUSED`, `GAVE_UP`. Why it is `SKIPPED`: `CHANGED`, it was no longer true; `STOPPED`, no consent
+        any more; `SHOP_LIMIT`, `CUSTOMER_LIMIT`; `RESTORED`, it may have been sent before the database was restored.
+      enum: [ADDRESS_REFUSED, GAVE_UP, CHANGED, STOPPED, SHOP_LIMIT, CUSTOMER_LIMIT, RESTORED]
+
+    CustomerMessage:
+      type: object
+      required: [id, kind, aboutOn, channel, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/MessageKind" }
+        aboutOn: { type: string, format: date, description: The day it is about. }
+        channel: { $ref: "#/components/schemas/ContactChannel" }
+        status: { $ref: "#/components/schemas/MessageStatus" }
+        reason: { $ref: "#/components/schemas/MessageReason" }
+        vehicle:
+          description: Left out if it was deleted.
+          $ref: "#/components/schemas/VehicleSummary"
+        jobTemplate: { $ref: "#/components/schemas/JobTemplateSummary" }
+        recipient: { type: string, description: The number or address that was used. }
+        by:
+          description: The colleague who called.
+          $ref: "#/components/schemas/MechanicSummary"
+        createdAt: { type: string, format: date-time }
+        dueAt: { type: string, format: date-time, description: "When it leaves, while it is `WAITING`." }
+        sentAt: { type: string, format: date-time }
+
+    CustomerMessagePage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/CustomerMessage" }
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
+
+    MessageLink:
+      type: object
+      description: Nothing about the customer, because a message can reach the wrong phone.
+      required: [shopName, language, stopped]
+      properties:
+        shopName: { type: string }
+        shopPhone: { type: string }
+        language: { $ref: "#/components/schemas/Language" }
+        stopped: { type: boolean, description: Whether there are no more messages already. }
 
     JobsAndTotal:
       type: object
@@ -3761,7 +3937,7 @@ components:
 
     AdminShop:
       type: object
-      required: [id, name, state, createdAt, users, customers, vehicles, serviceRecords, storedBytes, version]
+      required: [id, name, state, createdAt, users, customers, vehicles, serviceRecords, storedBytes, smsLast30Days, version]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -3774,6 +3950,7 @@ components:
         vehicles: { type: integer, format: int64 }
         serviceRecords: { type: integer, format: int64 }
         storedBytes: { type: integer, format: int64 }
+        smsLast30Days: { type: integer, format: int64, description: "Parts that were sent, which is what the provider bills." }
         version: { type: integer, format: int32 }
 
     AdminShopPage:

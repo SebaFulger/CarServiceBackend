@@ -2,11 +2,16 @@ package com.carservice.message;
 
 import static java.util.stream.Collectors.groupingBy;
 
+import com.carservice.appointment.NoticeKind;
 import com.carservice.common.paging.PageResponse;
+import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.SignedInUser;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -14,7 +19,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import org.springframework.data.domain.Limit;
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -28,27 +33,39 @@ public class DueVehicles {
     private static final int DAYS_AHEAD = 30;
     private static final int DAYS_OVERDUE = 60;
 
-    /** Of each kind. About ten times what a shop with 10,000 vehicles has, so that no shop fills the memory of all. */
-    private static final Limit MOST = Limit.of(20_000);
+    /** What was said before that is about something else by now, or long forgotten. */
+    static final Duration HISTORY = Duration.ofDays(120);
 
     /** An id by its text, as PostgreSQL has it. {@link UUID#compareTo} takes half of them for negative. */
     private static final Comparator<DueItem> THE_EARLIEST_FIRST = Comparator.comparing(DueItem::dueOn)
             .thenComparing(item -> item.vehicleId().toString());
 
+    private final DueItems items;
     private final DueRepository due;
+    private final CustomerMessageRepository messages;
     private final ShopRepository shops;
     private final Clock clock;
 
-    DueVehicles(DueRepository due, ShopRepository shops, Clock clock) {
+    DueVehicles(
+            DueItems items, DueRepository due, CustomerMessageRepository messages, ShopRepository shops, Clock clock) {
+        this.items = items;
         this.due = due;
+        this.messages = messages;
         this.shops = shops;
         this.clock = clock;
     }
 
-    /** With one view of the database, or a vehicle could be gone between the days and its name. */
+    /**
+     * With one view of the database, or a vehicle could be gone between the days and its name.
+     *
+     * @param told whether the customer knows of everything, or null for all vehicles
+     */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    PageResponse<DueVehicleResponse> list(SignedInUser me, Pageable page) {
+    PageResponse<DueVehicleResponse> list(SignedInUser me, @Nullable Boolean told, Pageable page) {
         Map<UUID, List<DueItem>> byVehicle = findAll(me);
+        if (told != null) {
+            keepOnly(told, byVehicle);
+        }
         List<UUID> shown = byVehicle.values().stream()
                 .map(List::getFirst)
                 .sorted(THE_EARLIEST_FIRST)
@@ -58,30 +75,51 @@ public class DueVehicles {
                 .toList();
         Map<UUID, DueVehicleRow> rows = due.read(shown).stream()
                 .collect(Collectors.toMap(row -> row.vehicle().id(), Function.identity()));
-        List<DueVehicleResponse> items = shown.stream()
-                .map(id -> DueVehicleResponse.from(rows.get(id), byVehicle.get(id)))
+        var history = new TellingHistory(messages.findPastOf(shown, startOfHistory()));
+        List<DueVehicleResponse> answers = shown.stream()
+                .map(id -> DueVehicleResponse.from(rows.get(id), byVehicle.get(id), history))
                 .toList();
-        return PageResponse.from(new PageImpl<>(items, page, byVehicle.size()));
+        return PageResponse.from(new PageImpl<>(answers, page, byVehicle.size()));
     }
 
-    /** How many are in the list. */
+    /** How many are in the list of whom to call. */
     @Transactional(readOnly = true)
-    public int count(SignedInUser me) {
-        return findAll(me).size();
+    public int countToCall(SignedInUser me) {
+        Map<UUID, List<DueItem>> byVehicle = findAll(me);
+        keepOnly(false, byVehicle);
+        return byVehicle.size();
+    }
+
+    /** All that the list shows for this vehicle, the earliest first. */
+    List<DueItem> findOf(Shop shop, UUID vehicleId) {
+        LocalDate today = shop.today(clock);
+        return kinds().flatMap(kind ->
+                        items
+                                .findOf(vehicleId, kind, today.minusDays(DAYS_OVERDUE), today.plusDays(DAYS_AHEAD))
+                                .stream())
+                .sorted(Comparator.comparing(DueItem::dueOn))
+                .toList();
+    }
+
+    private void keepOnly(boolean told, Map<UUID, List<DueItem>> byVehicle) {
+        var history = new TellingHistory(messages.findPast(startOfHistory()));
+        byVehicle.values().removeIf(needs -> told != needs.stream().allMatch(item -> history.knows(item.topic())));
+    }
+
+    private Instant startOfHistory() {
+        return clock.instant().minus(HISTORY);
     }
 
     /** By vehicle, the earliest first. */
     private Map<UUID, List<DueItem>> findAll(SignedInUser me) {
         LocalDate today = shops.findById(me.shopId()).orElseThrow().today(clock);
-        LocalDate from = today.minusDays(DAYS_OVERDUE);
-        LocalDate to = today.plusDays(DAYS_AHEAD);
-        return Stream.of(
-                        due.findInspections(from, to, MOST),
-                        due.findInsurances(from, to, MOST),
-                        due.findRoadTaxes(from, to, MOST),
-                        due.findMaintenance(from, to, MOST))
-                .flatMap(List::stream)
+        return kinds().flatMap(
+                        kind -> items.find(kind, today.minusDays(DAYS_OVERDUE), today.plusDays(DAYS_AHEAD)).stream())
                 .sorted(Comparator.comparing(DueItem::dueOn))
                 .collect(groupingBy(DueItem::vehicleId));
+    }
+
+    private static Stream<NoticeKind> kinds() {
+        return Arrays.stream(NoticeKind.values());
     }
 }

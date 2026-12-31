@@ -1,6 +1,7 @@
 package com.carservice.shop;
 
 import jakarta.persistence.LockModeType;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.Lock;
@@ -14,6 +15,10 @@ public interface ShopRepository extends Repository<Shop, UUID> {
     Shop saveAndFlush(Shop shop);
 
     Optional<Shop> findById(UUID id);
+
+    /** For a job that opens the scope of one after the other. */
+    @Query("select s.id from Shop s where s.status = ACTIVE order by s.id")
+    List<UUID> findActiveIds();
 
     /** Keeps the currency as it is until this transaction is over. */
     @Lock(LockModeType.PESSIMISTIC_READ)

@@ -17,4 +17,5 @@ record AdminShopResponse(
         long vehicles,
         long serviceRecords,
         long storedBytes,
+        long smsLast30Days,
         int version) {}

@@ -1,0 +1,49 @@
+package com.carservice.message;
+
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.Optional;
+
+/**
+ * When a customer is reminded of something that is due (ADR 0023). A window and not a day, so that a server that was down
+ * catches up, and with a gap between the two of a paper, so that a day entered late does not bring both at once.
+ *
+ * @param occasion names this reminder, see {@link Topic}
+ * @param lastDay after which it is too late for it
+ */
+record ReminderWindow(String occasion, LocalDate lastDay) {
+
+    /** The longest that a paper is looked ahead for. */
+    static final int PAPER_DAYS_AHEAD = 30;
+
+    private static final int FIRST_ENDS = 15;
+    private static final int SECOND = 7;
+
+    static final int WORK_DAYS_AHEAD = 14;
+    static final int WORK_DAYS_OVERDUE = 30;
+
+    /** The first day on which something that is due matters to a reminder today. */
+    static LocalDate from(MessageKind kind, LocalDate today) {
+        return kind == MessageKind.MAINTENANCE ? today.minusDays(WORK_DAYS_OVERDUE) : today;
+    }
+
+    static LocalDate to(MessageKind kind, LocalDate today) {
+        return today.plusDays(kind == MessageKind.MAINTENANCE ? WORK_DAYS_AHEAD : PAPER_DAYS_AHEAD);
+    }
+
+    /** @param item due in the days between the two above. Empty if this is not the time to say so */
+    static Optional<ReminderWindow> of(DueItem item, LocalDate today) {
+        if (item.topic().kind() == MessageKind.MAINTENANCE) {
+            return Optional.of(
+                    new ReminderWindow(item.topic().occasion(), item.dueOn().plusDays(WORK_DAYS_OVERDUE)));
+        }
+        long daysLeft = ChronoUnit.DAYS.between(today, item.dueOn());
+        if (daysLeft >= FIRST_ENDS) {
+            return Optional.of(new ReminderWindow(
+                    item.topic().occasion(PAPER_DAYS_AHEAD), item.dueOn().minusDays(FIRST_ENDS)));
+        }
+        return daysLeft <= SECOND
+                ? Optional.of(new ReminderWindow(item.topic().occasion(SECOND), item.dueOn()))
+                : Optional.empty();
+    }
+}

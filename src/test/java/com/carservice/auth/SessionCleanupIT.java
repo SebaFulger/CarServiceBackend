@@ -3,6 +3,7 @@ package com.carservice.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carservice.common.Sha256;
+import com.carservice.message.Messenger;
 import com.carservice.support.ApiClient;
 import com.carservice.support.Bodies;
 import com.carservice.support.IntegrationTest;
@@ -12,6 +13,7 @@ import com.carservice.support.TestClock;
 import com.carservice.support.TestShops;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -33,6 +35,9 @@ class SessionCleanupIT {
 
     @Autowired
     private Mailbox mailbox;
+
+    @Autowired
+    private Messenger messenger;
 
     @Autowired
     private TestClock clock;
@@ -142,6 +147,29 @@ class SessionCleanupIT {
 
         assertThat(count("SELECT count(*) FROM share_links WHERE shop_id = ?", owner.shopId()))
                 .isEqualTo(1);
+    }
+
+    /** The links in them end with them. */
+    @Test
+    void forgetsWhatCustomersWereToldAfterTwoYearsInEveryShop() {
+        List<Session> owners = List.of(shops.registerOwner(), shops.registerOwner());
+        List<String> tokens = owners.stream()
+                .map(owner -> {
+                    UUID ana = shops.addCustomer(owner, "Ana Pop");
+                    return messenger.sendALink(owner.shopId(), ana, shops.addVehicle(owner, ana));
+                })
+                .toList();
+
+        clock.advance(Duration.ofDays(729));
+        cleanup.deleteEnded();
+        for (String token : tokens) {
+            api.post("/messages/link/lookup").json(Bodies.link(token)).send().expect(200);
+        }
+        clock.advance(Duration.ofDays(3));
+        cleanup.deleteEnded();
+        for (String token : tokens) {
+            api.post("/messages/link/lookup").json(Bodies.link(token)).send().expectError(404, "LINK_NOT_VALID");
+        }
     }
 
     /** A link works for 7 days, and the owner sees for 30 more that nobody has answered. */

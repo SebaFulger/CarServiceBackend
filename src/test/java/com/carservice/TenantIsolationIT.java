@@ -38,6 +38,7 @@ import static com.carservice.support.Bodies.workChange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
+import com.carservice.message.Messenger;
 import com.carservice.support.ApiClient;
 import com.carservice.support.ApiClient.Call;
 import com.carservice.support.ApiResponse;
@@ -149,13 +150,17 @@ class TenantIsolationIT {
     private record Mine(Session owner, UUID customer, UUID vehicle, UUID work) {}
 
     /** From links in emails to us that nobody has used. */
-    private record Tokens(String registration, String password, String email, String invitation, String share) {}
+    private record Tokens(
+            String registration, String password, String email, String invitation, String share, String message) {}
 
     @Autowired
     private ApiClient api;
 
     @Autowired
     private TestShops shops;
+
+    @Autowired
+    private Messenger messenger;
 
     @Autowired
     private ShopRows rows;
@@ -224,6 +229,7 @@ class TenantIsolationIT {
                 car.get("licensePlate").toString().replace(" ", ""),
                 car.get("vin").toString(),
                 "Pavel");
+        messenger.sendALink(stranger.shopId(), customer, vehicle);
         mine = openShop();
         myTemplate = shops.addTemplate(mine.owner());
         myAppointment = shops.addAppointment(mine.owner());
@@ -233,7 +239,8 @@ class TenantIsolationIT {
                 shops.askForNewPassword(mine.owner().email()),
                 shops.askForNewEmail(colleague, newEmail()),
                 shops.invite(mine.owner(), newEmail(), "MECHANIC"),
-                shops.share(mine.owner(), mine.vehicle()));
+                shops.share(mine.owner(), mine.vehicle()),
+                messenger.sendALink(mine.owner().shopId(), mine.customer(), mine.vehicle()));
         myPhone = shops.signInOnMobile(mine.owner().email(), mine.owner().password());
     }
 
@@ -459,6 +466,32 @@ class TenantIsolationIT {
                         "jobTemplateId",
                         "MAINTENANCE_NOT_FOUND",
                         their -> api.delete("/vehicles/" + mine.vehicle() + "/maintenance/" + their.template())),
+                new Borrowing(
+                        "POST /vehicles/{id}/told",
+                        "id",
+                        "VEHICLE_NOT_FOUND",
+                        their -> api.post("/vehicles/" + their.vehicle() + "/told")),
+                new Borrowing(
+                        "GET /messages",
+                        "customerId",
+                        "empty page",
+                        their -> api.get("/messages?customerId=" + their.customer())),
+                new Borrowing(
+                        "GET /messages",
+                        "appointmentId",
+                        "empty page",
+                        their -> api.get("/messages?appointmentId=" + their.appointment())),
+                // The token names no shop. With one letter of another it is nobody's.
+                new Borrowing(
+                        "POST /messages/link/lookup",
+                        null,
+                        "LINK_NOT_VALID",
+                        their -> api.post("/messages/link/lookup").json(link("x" + tokens.message()))),
+                new Borrowing(
+                        "POST /messages/link/stop",
+                        null,
+                        "LINK_NOT_VALID",
+                        their -> api.post("/messages/link/stop").json(link("x" + tokens.message()))),
                 new Borrowing(
                         "GET /search", null, "nothing found", their -> api.get("/search?q=" + their.customerName())),
                 new Borrowing("GET /search", null, "nothing found", their -> api.get("/search?q=" + their.plate())),
@@ -748,6 +781,10 @@ class TenantIsolationIT {
                             .send()
                             .expect(200);
                     return api.get("/reminders");
+                }),
+                new Own("GET /messages", 200, me -> {
+                    messenger.sendALink(me.owner().shopId(), me.customer(), me.vehicle());
+                    return api.get("/messages");
                 }),
                 // Only numbers. NumbersIT compares them with those of a shop that has the same work.
                 new Own("GET /today", 200, me -> api.get("/today")),

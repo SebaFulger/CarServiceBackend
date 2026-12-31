@@ -4,10 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.carservice.appointment.NoticeKind;
 import com.carservice.common.Language;
 import com.carservice.common.paging.PageResponse;
 import com.carservice.shop.Shop;
@@ -39,8 +39,8 @@ class DueVehiclesTest {
 
     private final DueRepository due = mock();
     private final ShopRepository shops = mock();
-    private final DueVehicles vehicles =
-            new DueVehicles(due, shops, Clock.fixed(Instant.parse("2027-01-12T22:30:00Z"), ZoneOffset.UTC));
+    private final DueVehicles vehicles = new DueVehicles(
+            new DueItems(due), due, mock(), shops, Clock.fixed(Instant.parse("2027-01-12T22:30:00Z"), ZoneOffset.UTC));
 
     @BeforeEach
     void openAShopInBucharest() {
@@ -52,14 +52,17 @@ class DueVehiclesTest {
     void putsAllKindsTogetherTheEarliestVehicleFirst() {
         LocalDate from = LocalDate.of(2026, 11, 14);
         LocalDate to = LocalDate.of(2027, 2, 12);
-        when(due.findInspections(eq(from), eq(to), any()))
+        when(due.findInspections(eq(from), eq(to), isNull(), eq(false), any()))
                 .thenReturn(List.of(paper(NEGATIVE, "2027-01-20"), paper(POSITIVE, "2027-01-20")));
-        when(due.findInsurances(eq(from), eq(to), any())).thenReturn(List.of(paper(NEGATIVE, "2027-01-20")));
-        when(due.findRoadTaxes(eq(from), eq(to), any())).thenReturn(List.of(paper(OTHER, "2027-02-12")));
-        when(due.findMaintenance(eq(from), eq(to), any())).thenReturn(List.of(paper(OTHER, "2026-11-14")));
+        when(due.findInsurances(eq(from), eq(to), isNull(), eq(false), any()))
+                .thenReturn(List.of(paper(NEGATIVE, "2027-01-20")));
+        when(due.findRoadTaxes(eq(from), eq(to), isNull(), eq(false), any()))
+                .thenReturn(List.of(paper(OTHER, "2027-02-12")));
+        when(due.findMaintenance(eq(from), eq(to), isNull(), eq(false), any()))
+                .thenReturn(List.of(paper(OTHER, "2026-11-14")));
         when(due.read(any())).then(call -> rows(call.getArgument(0)));
 
-        PageResponse<DueVehicleResponse> page = vehicles.list(ME, PageRequest.of(0, 2));
+        PageResponse<DueVehicleResponse> page = vehicles.list(ME, null, PageRequest.of(0, 2));
 
         assertThat(page.items())
                 .extracting(item -> item.vehicle().id(), item -> item.due().size())
@@ -68,14 +71,14 @@ class DueVehiclesTest {
                 .extracting(DueItemResponse::dueOn)
                 .containsExactly(LocalDate.of(2026, 11, 14), LocalDate.of(2027, 2, 12));
         assertThat(page.totalItems()).isEqualTo(3);
-        assertThat(vehicles.count(ME)).isEqualTo(3);
-        assertThat(vehicles.list(ME, PageRequest.of(1, 2)).items())
+        assertThat(vehicles.countToCall(ME)).isEqualTo(3);
+        assertThat(vehicles.list(ME, null, PageRequest.of(1, 2)).items())
                 .extracting(item -> item.vehicle().id())
                 .containsExactly(NEGATIVE);
     }
 
     private static DueItem paper(UUID vehicle, String day) {
-        return new DueItem(vehicle, NoticeKind.INSPECTION, LocalDate.parse(day));
+        return new DueItem(vehicle, UUID.randomUUID(), MessageKind.INSPECTION, LocalDate.parse(day));
     }
 
     /** In no order, as the database has them. */
