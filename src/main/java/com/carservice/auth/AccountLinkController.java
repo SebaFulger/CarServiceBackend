@@ -1,6 +1,7 @@
 package com.carservice.auth;
 
 import com.carservice.common.openapi.Refuses;
+import com.carservice.common.web.LinkRequest;
 import com.carservice.tenancy.SignedInUser;
 import jakarta.annotation.security.PermitAll;
 import jakarta.annotation.security.RolesAllowed;

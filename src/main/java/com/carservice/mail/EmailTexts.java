@@ -7,9 +7,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.EnumMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
@@ -47,18 +44,5 @@ class EmailTexts {
     }
 
     /** The subject has no values: some of them come from people, and a line break would start another header. */
-    record Template(String subject, String body) {
-
-        private static final Pattern VALUE = Pattern.compile("\\{(\\w+)}");
-        private static final Pattern SPACES = Pattern.compile("\\s+");
-
-        /** Each value stays within its line, so that a name cannot pass for a paragraph of ours. */
-        String bodyWith(Map<String, String> values) {
-            return VALUE.matcher(body).replaceAll(found -> {
-                String value = Optional.ofNullable(values.get(found.group(1)))
-                        .orElseThrow(() -> new IllegalStateException("No value for " + found.group()));
-                return Matcher.quoteReplacement(SPACES.matcher(value).replaceAll(" "));
-            });
-        }
-    }
+    record Template(String subject, String body) {}
 }

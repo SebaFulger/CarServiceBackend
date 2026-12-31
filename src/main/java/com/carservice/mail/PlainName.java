@@ -1,7 +1,9 @@
 package com.carservice.mail;
 
 import java.text.Normalizer;
+import java.util.Arrays;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * A name that people chose, as it may stand in an email of ours. Mail programs turn "Auto-Moto.ro" into a link, and the
@@ -24,5 +26,13 @@ public final class PlainName {
         return plain.codePointCount(0, plain.length()) <= MAX_LENGTH
                 ? plain
                 : plain.substring(0, plain.offsetByCodePoints(0, MAX_LENGTH)).strip();
+    }
+
+    /** Of a street and a town. The commas stay, because each has a space behind it and so makes no link. */
+    public static String ofPlace(String place) {
+        return Arrays.stream(place.split(","))
+                .filter(part -> !part.isBlank())
+                .map(PlainName::of)
+                .collect(Collectors.joining(", "));
     }
 }

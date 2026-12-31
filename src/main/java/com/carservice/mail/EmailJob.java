@@ -9,9 +9,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.core.NestedExceptionUtils;
 import org.springframework.mail.MailException;
-import org.springframework.mail.MailSendException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -50,7 +48,7 @@ class EmailJob {
             queue.close(due.id());
         } catch (MailException e) {
             // Not the exception itself: its message quotes the recipient.
-            log.warn("Email {} could not be sent: {}", due.id(), reasonOf(e));
+            log.warn("Email {} could not be sent: {}", due.id(), MailServerAnswer.nameOf(e));
             giveUpAfterTheLastAttempt(due);
         } catch (RuntimeException e) {
             log.error("Email {} could not be written", due.id(), e);
@@ -68,12 +66,5 @@ class EmailJob {
             queue.giveUp(due.id());
             log.error("Gave up email {} of kind {}", due.id(), due.kind());
         }
-    }
-
-    private static String reasonOf(MailException e) {
-        Exception[] refusals =
-                e instanceof MailSendException sending ? sending.getMessageExceptions() : new Exception[0];
-        Throwable reason = refusals.length > 0 ? refusals[0] : NestedExceptionUtils.getMostSpecificCause(e);
-        return reason.getClass().getSimpleName();
     }
 }

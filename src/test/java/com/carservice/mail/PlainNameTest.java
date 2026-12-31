@@ -41,4 +41,11 @@ class PlainNameTest {
         // Two units of UTF-16 for one letter.
         assertThat(PlainName.of("𠀀".repeat(61))).isEqualTo("𠀀".repeat(60));
     }
+
+    @Test
+    void keepsTheCommasOfAPlace() {
+        assertThat(PlainName.ofPlace("Str. Fabricii nr. 12, bl. A/2,Cluj-Napoca,"))
+                .isEqualTo("Str Fabricii nr 12, bl A 2, Cluj-Napoca");
+        assertThat(PlainName.ofPlace("Strada 1,evil.example/a")).isEqualTo("Strada 1, evil example a");
+    }
 }

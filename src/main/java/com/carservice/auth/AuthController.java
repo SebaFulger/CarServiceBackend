@@ -1,6 +1,7 @@
 package com.carservice.auth;
 
 import com.carservice.common.openapi.Refuses;
+import com.carservice.common.web.LinkRequest;
 import jakarta.annotation.security.PermitAll;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
