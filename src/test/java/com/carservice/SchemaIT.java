@@ -31,6 +31,9 @@ class SchemaIT {
 
     private static final MigrationVersion LAST_BEFORE_THE_APPS = MigrationVersion.fromVersion("12");
 
+    private static final Set<String> NEW_TABLES =
+            Set.of("request_keys", "push_devices", "work_types", "maintenance_rules");
+
     /** Each car with its customer and its mileage, and each job with its total, which its lines have to add up to. */
     private static final String CARS = """
             SELECT concat_ws(', ', license_plate, name, customers.phone, mileage_km)
@@ -155,6 +158,8 @@ class SchemaIT {
         long records = count(database, "service_records");
         long lines = count(database, "work_lines");
         long templates = count(database, "job_templates");
+        long types = count(database, "work_types");
+        long rules = count(database, "maintenance_rules");
 
         run("db/demo/R__demo_data.sql", database);
 
@@ -165,6 +170,8 @@ class SchemaIT {
         assertThat(count(database, "service_records")).isPositive().isEqualTo(records);
         assertThat(count(database, "work_lines")).isGreaterThan(2 * records).isEqualTo(lines);
         assertThat(count(database, "job_templates")).isPositive().isEqualTo(templates);
+        assertThat(count(database, "work_types")).isGreaterThan(records).isEqualTo(types);
+        assertThat(count(database, "maintenance_rules")).isPositive().isEqualTo(rules);
     }
 
     @Test
@@ -203,12 +210,13 @@ class SchemaIT {
         });
     }
 
-    /** Without the tables that belong to the apps, the erasures of people, and what is only a copy of a customer. */
+    /** Without what came after that release, the erasures of people, and what is only a copy of a customer. */
     private static List<String> everyRow(DataSource database) {
         return tables(database).stream()
-                .filter(table -> !Set.of("request_keys", "push_devices").contains(table))
+                .filter(table -> !NEW_TABLES.contains(table))
                 .flatMap(table -> rows(database, """
-                        SELECT '%1$s ' || (to_jsonb(t) - 'customer_name' - 'customer_phone' - 'search_text')::text FROM %1$s t
+                        SELECT '%1$s ' || (to_jsonb(t) - 'customer_name' - 'customer_phone' - 'search_text' - 'interval_km' - 'interval_months')::text
+                          FROM %1$s t
                          WHERE to_jsonb(t) ->> 'kind' IS DISTINCT FROM 'USER' ORDER BY 1""".formatted(table)).stream())
                 .toList();
     }

@@ -132,21 +132,22 @@ FROM (VALUES
 ) AS car (shop, n, plate, vin, brand, model, year, engine, fuel, colour, notes, customer)
 ON CONFLICT DO NOTHING;
 
--- What the shops do every week. The names are those of the templates.
+-- What the shops do every week. The names are those of the templates. At the end: after how many kilometres and months it
+-- comes back.
 CREATE TEMPORARY TABLE demo_jobs AS SELECT * FROM (VALUES
-    (0, 'Schimb de ulei și filtru', 'Schimb de ulei și filtru, resetat intervalul de service', NULL),
-    (1, 'Revizie completă', 'Revizie completă: ulei, filtre de ulei, aer, polen și combustibil', NULL),
-    (2, 'Plăcuțe de frână față', 'Înlocuit plăcuțele de frână față', '12 luni la piese'),
-    (3, 'Discuri și plăcuțe față', 'Înlocuit discurile și plăcuțele de frână față, probă pe drum', '12 luni la piese'),
-    (4, 'Distribuție cu pompă de apă', 'Înlocuit kitul de distribuție și pompa de apă', '24 de luni sau 40.000 km la kit și manoperă'),
-    (5, 'Baterie', 'Înlocuit bateria, verificat alternatorul', '24 de luni la baterie'),
-    (6, 'Aer condiționat', 'Încărcat instalația de aer condiționat, verificat etanșeitatea', NULL),
-    (7, 'Bucșe și bielete față', 'Înlocuit bucșele de la brațele față și bieletele antiruliu', '12 luni la piese'),
-    (8, 'Echilibrare și geometrie', 'Echilibrat roțile și reglat geometria direcției', NULL),
-    (9, 'Amortizoare față', 'Înlocuit amortizoarele față și flanșele', '12 luni la piese și manoperă'),
-    (10, 'Diagnoză și sondă lambda', 'Diagnoză: martor motor aprins, înlocuit sonda lambda', '12 luni la sondă'),
-    (11, 'Schimb de anvelope', 'Montat anvelopele de iarnă, verificat presiunea', NULL)
-) AS job (n, name, description, warranty_note);
+    (0, 'Schimb de ulei și filtru', 'Schimb de ulei și filtru, resetat intervalul de service', NULL, 10000, 12),
+    (1, 'Revizie completă', 'Revizie completă: ulei, filtre de ulei, aer, polen și combustibil', NULL, NULL, NULL),
+    (2, 'Plăcuțe de frână față', 'Înlocuit plăcuțele de frână față', '12 luni la piese', NULL, NULL),
+    (3, 'Discuri și plăcuțe față', 'Înlocuit discurile și plăcuțele de frână față, probă pe drum', '12 luni la piese', NULL, NULL),
+    (4, 'Distribuție cu pompă de apă', 'Înlocuit kitul de distribuție și pompa de apă', '24 de luni sau 40.000 km la kit și manoperă', 60000, 60),
+    (5, 'Baterie', 'Înlocuit bateria, verificat alternatorul', '24 de luni la baterie', NULL, NULL),
+    (6, 'Aer condiționat', 'Încărcat instalația de aer condiționat, verificat etanșeitatea', NULL, NULL, 24),
+    (7, 'Bucșe și bielete față', 'Înlocuit bucșele de la brațele față și bieletele antiruliu', '12 luni la piese', NULL, NULL),
+    (8, 'Echilibrare și geometrie', 'Echilibrat roțile și reglat geometria direcției', NULL, NULL, NULL),
+    (9, 'Amortizoare față', 'Înlocuit amortizoarele față și flanșele', '12 luni la piese și manoperă', NULL, NULL),
+    (10, 'Diagnoză și sondă lambda', 'Diagnoză: martor motor aprins, înlocuit sonda lambda', '12 luni la sondă', NULL, NULL),
+    (11, 'Schimb de anvelope', 'Montat anvelopele de iarnă, verificat presiunea', NULL, NULL, 6)
+) AS job (n, name, description, warranty_note, interval_km, interval_months);
 
 -- An hour costs what the shop asks for one. In a template that price is left out, and so is one that depends on the car.
 CREATE TEMPORARY TABLE demo_lines AS SELECT * FROM (VALUES
@@ -188,9 +189,10 @@ CREATE TEMPORARY TABLE demo_lines AS SELECT * FROM (VALUES
 ) AS line (job, position, kind, description, quantity, unit_price, same_for_every_car);
 
 WITH added AS (
-    INSERT INTO job_templates (id, shop_id, name, description, warranty_note, version, created_at, updated_at)
+    INSERT INTO job_templates (id, shop_id, name, description, warranty_note, interval_km, interval_months, version,
+                               created_at, updated_at)
     SELECT md5('demo-template-' || shop.id || '-' || job.n)::uuid, shop.id, job.name, job.description, job.warranty_note,
-           0, now() - interval '700 days', now() - interval '700 days'
+           job.interval_km, job.interval_months, 0, now() - interval '700 days', now() - interval '700 days'
     FROM shops shop CROSS JOIN demo_jobs job
     WHERE shop.id::text LIKE '01930000-0000-7000-8000-00000000000_'
     ON CONFLICT DO NOTHING
@@ -239,6 +241,40 @@ INSERT INTO work_lines (id, shop_id, service_record_id, position, kind, descript
 SELECT md5('demo-line-' || visit.id || '-' || line.position)::uuid, visit.shop_id, visit.id, line.position, line.kind,
        line.description, line.quantity, line.unit_price
 FROM added JOIN visit USING (id) JOIN demo_lines line ON line.job = visit.job;
+
+-- On a database from before the intervals, unless somebody has changed the template.
+UPDATE job_templates template SET interval_km = job.interval_km, interval_months = job.interval_months
+FROM demo_jobs job
+WHERE template.id = md5('demo-template-' || template.shop_id || '-' || job.n)::uuid AND template.version = 0
+  AND template.interval_km IS NULL AND template.interval_months IS NULL
+  AND coalesce(job.interval_km, job.interval_months) IS NOT NULL;
+
+-- Which types of work the visits were. A full service (1) is an oil change (0) too.
+INSERT INTO work_types (id, shop_id, vehicle_id, job_template_id, service_record_id, done_on, done_km)
+SELECT md5('demo-type-' || work.id || '-' || job.n)::uuid, work.shop_id, work.vehicle_id, template.id, work.id,
+       CASE WHEN work.status IN ('DONE', 'INVOICED') THEN work.service_date END,
+       CASE WHEN work.status IN ('DONE', 'INVOICED') THEN work.mileage_km END
+FROM service_records work
+JOIN demo_jobs done ON done.description = work.description
+JOIN demo_jobs job ON job.n = done.n OR done.n = 1 AND job.n = 0
+JOIN job_templates template ON template.shop_id = work.shop_id
+     AND template.id = md5('demo-template-' || work.shop_id || '-' || job.n)::uuid AND template.deleted_at IS NULL
+WHERE work.id IN (SELECT md5('demo-visit-' || work.vehicle_id || '-' || nth)::uuid FROM generate_series(0, 2) AS nth)
+  AND work.deleted_at IS NULL
+ON CONFLICT DO NOTHING;
+
+-- What that means for each car. They all go 38 km a day, see above.
+INSERT INTO maintenance_rules (id, shop_id, vehicle_id, job_template_id, interval_km, interval_months, own_interval,
+                               last_done_on, last_done_km, estimated_on, version, created_at, updated_at)
+SELECT DISTINCT ON (done.vehicle_id, template.id)
+       md5('demo-rule-' || done.vehicle_id || '-' || template.id)::uuid, done.shop_id, done.vehicle_id, template.id,
+       template.interval_km, template.interval_months, false, done.done_on, done.done_km,
+       done.done_on + ceil(template.interval_km / 38.0)::integer, 0, now(), now()
+FROM work_types done JOIN job_templates template ON template.shop_id = done.shop_id AND template.id = done.job_template_id
+WHERE done.id IN (SELECT md5('demo-type-' || done.service_record_id || '-' || n)::uuid FROM demo_jobs)
+  AND done.done_on IS NOT NULL AND coalesce(template.interval_km, template.interval_months) IS NOT NULL
+ORDER BY done.vehicle_id, template.id, done.done_on DESC
+ON CONFLICT DO NOTHING;
 
 DROP TABLE demo_lines;
 DROP TABLE demo_jobs;
