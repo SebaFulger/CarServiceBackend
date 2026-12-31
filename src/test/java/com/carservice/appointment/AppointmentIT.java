@@ -290,6 +290,11 @@ class AppointmentIT {
         assertThat(known.has("contactName")).isFalse();
         assertThat(book(with(stranger, "vehicleId", car)).expect(201).json().has("contactName"))
                 .isFalse();
+
+        JsonNode strangerAgain = change(visit, 2, stranger).expect(200).json();
+        assertThat(strangerAgain.get("contactName").stringValue()).isEqualTo("Ion");
+        assertThat(strangerAgain.has("vehicle") || strangerAgain.has("customer"))
+                .isFalse();
     }
 
     @Test

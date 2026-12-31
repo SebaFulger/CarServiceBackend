@@ -106,6 +106,7 @@ public class AccountErasingService {
     }
 
     private void erase(Shop shop, UUID id) {
+        // The sessions go anyway. This is for whatever else counts on them.
         events.publishEvent(new UserLostAccess(id));
         erasures.eraseUser(shop.getId(), id, texts.in(shop.getLanguage(), AccountText.DELETED_ACCOUNT));
     }

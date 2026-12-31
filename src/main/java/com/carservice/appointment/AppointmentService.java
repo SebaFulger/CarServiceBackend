@@ -181,7 +181,7 @@ public class AppointmentService {
         return get(me, id);
     }
 
-    /** In all shops at once. The page for erasing says that names without a customer go this way. */
+    /** In all shops at once. No erasure finds these names, because there is no customer. */
     @Transactional
     public int forgetOldContacts() {
         return appointments.forgetContactsBefore(clock.instant().minus(CONTACT_KEPT_FOR));

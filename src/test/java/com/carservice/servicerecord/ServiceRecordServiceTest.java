@@ -209,6 +209,20 @@ class ServiceRecordServiceTest {
     }
 
     @Test
+    void locksTheMechanicBeforeTheVehicleToDeleteAJobToo() {
+        ServiceRecord stored = records.findById(RECORD).orElseThrow();
+        when(records.findAndLock(RECORD)).thenReturn(Optional.of(stored));
+
+        service.delete(OWNER, RECORD);
+
+        var order = inOrder(appointments, vehicles, records);
+        order.verify(appointments).prepareToForget(RECORD);
+        order.verify(vehicles).findAndLock(VEHICLE);
+        order.verify(records).delete(stored);
+        order.verify(appointments).forget(RECORD);
+    }
+
+    @Test
     void finishesTheAppointmentOnlyWithTheJobItself() {
         UUID visit = UUID.randomUUID();
         service.create(OWNER, null, workFrom(visit, ServiceRecordStatus.INVOICED));

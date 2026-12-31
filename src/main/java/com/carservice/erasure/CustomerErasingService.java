@@ -73,6 +73,7 @@ public class CustomerErasingService {
         if (provenCaller.lockAsOwner(me, provenHash).isEmpty()) {
             return false;
         }
+        // The database deletes jobs and appointments later, and whoever books one of those hours has to wait here.
         mechanics.lockThoseOfCustomer(id);
         // And whoever gives this customer a vehicle waits here, so it is counted or stays where it was.
         customers.findAndLock(id).orElseThrow(CustomerErasingService::notFound);
