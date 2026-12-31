@@ -10,5 +10,7 @@ public enum AuditSubject {
     SERVICE_RECORD,
     JOB_TEMPLATE,
     ATTACHMENT,
-    SHARE_LINK
+    SHARE_LINK,
+    /** Time off too. Nothing writes it yet: this release has to read it after a rollback (ADR 0007). */
+    APPOINTMENT
 }

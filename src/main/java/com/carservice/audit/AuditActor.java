@@ -4,5 +4,7 @@ package com.carservice.audit;
 enum AuditActor {
     USER,
     SYSTEM,
-    PLATFORM_ADMIN
+    PLATFORM_ADMIN,
+    /** Somebody with the link in a message. Nothing writes it yet: this release has to read it after a rollback (ADR 0007). */
+    CUSTOMER
 }

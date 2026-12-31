@@ -2966,11 +2966,11 @@ components:
 
     AuditSubject:
       type: string
-      enum: [SHOP, USER, INVITATION, CUSTOMER, VEHICLE, SERVICE_RECORD, JOB_TEMPLATE, ATTACHMENT, SHARE_LINK]
+      enum: [SHOP, USER, INVITATION, CUSTOMER, VEHICLE, SERVICE_RECORD, JOB_TEMPLATE, ATTACHMENT, SHARE_LINK, APPOINTMENT]
 
     AuditActor:
       type: string
-      enum: [USER, SYSTEM, PLATFORM_ADMIN]
+      enum: [USER, SYSTEM, PLATFORM_ADMIN, CUSTOMER]
 
     AuditEntry:
       type: object

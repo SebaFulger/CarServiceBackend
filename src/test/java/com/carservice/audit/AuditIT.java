@@ -23,6 +23,7 @@ import com.carservice.support.Session;
 import com.carservice.support.Team;
 import com.carservice.support.TestClock;
 import com.carservice.support.TestShops;
+import com.carservice.tenancy.TenantScope;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -32,7 +33,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
 @IntegrationTest
@@ -54,6 +58,12 @@ class AuditIT {
 
     @Autowired
     private JdbcClient jdbc;
+
+    @Autowired
+    private AuditLogService log;
+
+    @Autowired
+    private PlatformTransactionManager transactions;
 
     @AfterEach
     void resetClock() {
@@ -422,6 +432,32 @@ class AuditIT {
                                 "RO12345678",
                                 "Garan",
                                 "nord.test"));
+    }
+
+    /** The next release lets the database take this actor. Here that is only so until the transaction is rolled back. */
+    @Test
+    void showsWhatTheNextReleaseWrites() {
+        UUID shop = shops.registerOwner().shopId();
+        UUID appointment = UUID.randomUUID();
+
+        List<AuditEntryResponse> entries = TenantScope.inShop(
+                shop,
+                () -> new TransactionTemplate(transactions).execute(transaction -> {
+                    transaction.setRollbackOnly();
+                    jdbc.sql("ALTER TABLE audit_log DROP CONSTRAINT ck_audit_log_actor")
+                            .update();
+                    jdbc.sql("""
+                            INSERT INTO audit_log (id, shop_id, occurred_at, actor_kind, action, subject_type, subject,
+                                                   changes)
+                            VALUES (gen_random_uuid(), ?, now(), 'CUSTOMER', 'UPDATED', 'APPOINTMENT', ?, '[]')""").params(shop, appointment).update();
+                    var filter = new AuditFilter(appointment, null, null, null, null);
+                    return log.list(shop, filter, Pageable.ofSize(20)).items();
+                }));
+
+        assertThat(entries).singleElement().satisfies(entry -> {
+            assertThat(entry.actor()).isEqualTo(AuditActor.CUSTOMER);
+            assertThat(entry.subject()).isEqualTo(AuditSubject.APPOINTMENT);
+        });
     }
 
     @ParameterizedTest
