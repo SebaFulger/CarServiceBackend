@@ -181,7 +181,8 @@ warranties of every shop. Only the totals stay. The one of migration 9 forgets w
 any more, and the bucket has to be emptied by hand. The one of migration 16 forgets who has deleted their account, and the
 next restore would bring them back. The one of migration 17 deletes which types of work every job was, the intervals of the
 templates and what each vehicle needs next. The one of migration 18 deletes the calendar of every shop, days off, opening
-hours and settings. If there is ever no other way, save the database first and ask the
+hours and settings. The one of migration 19 deletes what customers were told, so after going forward again they would be told
+once more, unless every shop is held as `restore.sh` does it. If there is ever no other way, save the database first and ask the
 owner.
 
 **Going back further than one release, or after a migration that damaged data,** may need the backup from before the
