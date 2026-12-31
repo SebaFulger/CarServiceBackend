@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Puts a backup in the place of the database: restore.sh <file>. It saves what is there now, ends all sessions, and
-# keeps what has to outlive it: who was erased, which shops are closed or suspended, and which files there are. After a
-# failure run it again, also with another file. See docs/runbook.md.
+# keeps what has to outlive it: who was erased, which shops are closed or suspended, and which files there are. No customer
+# gets a message twice. After a failure run it again, also with another file. See docs/runbook.md.
 set -euo pipefail
 
 if [[ $# -ne 1 || ! -f $1 ]]; then
@@ -22,7 +22,8 @@ finish() {
   if [[ -z $changed ]]; then
     echo "The restore failed before it changed anything." >&2
   else
-    echo "The restore is not finished. Run it again: until then, people who were erased can be back." >&2
+    echo "The restore is not finished. Run it again: until then, people who were erased can be back, and customers can" \
+      "get messages twice." >&2
   fi
 }
 trap finish EXIT
@@ -45,8 +46,26 @@ if [[ $(sql --command "SELECT count(*) FROM pg_database WHERE datname = 'carserv
   mv "$home/backups/unfinished" "$home/backups/$(date -u +%Y%m%dT%H%M%SZ)-restore.dump"
 fi
 
+# What waits in a backup may have left since, and so may what is due and not in it yet. The first is dropped here. The mark
+# has the API note the second without sending it (ADR 0023). A shop without settings gets a row, because it may have made
+# them after the backup. Prints nothing if this database knows no messages.
+hold_messages() {
+  sql --dbname carservice --single-transaction <<'SQL'
+SELECT statement FROM (VALUES
+    (1, $$INSERT INTO shop_settings (id, shop_id, version, created_at, updated_at)
+          SELECT gen_random_uuid(), id, 0, now(), now() FROM shops ON CONFLICT (shop_id) DO NOTHING$$),
+    (2, $$UPDATE shop_settings SET messages_held = true$$),
+    (3, $$WITH dropped AS (UPDATE customer_messages SET status = 'SKIPPED', reason = 'RESTORED' WHERE status = 'WAITING' RETURNING 1)
+          SELECT count(*) FROM dropped$$)) AS hold (place, statement)
+ WHERE EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'shop_settings' AND column_name = 'messages_held')
+ ORDER BY place \gexec
+SQL
+}
+
 echo "Restoring $file"
 in_database pg_restore --username postgres --dbname postgres --clean --if-exists --create --exit-on-error <"$file"
+# First of all, because a deploy after a failure would start the API.
+held=$(hold_messages)
 sql --dbname carservice --command "UPDATE user_sessions SET revoked_at = now() WHERE revoked_at IS NULL"
 sql --dbname carservice <<'SQL'
 SELECT 'DELETE FROM platform_admin_sessions' WHERE to_regclass('platform_admin_sessions') IS NOT NULL \gexec
@@ -108,6 +127,11 @@ fi
 # This also adds what the schema of an older backup does not have, such as the table for the next step.
 echo "Starting the API"
 compose start --wait --wait-timeout 180 api
+# In a backup from before there were messages, every shop has them switched off, so this is in time.
+if [[ -z $held ]]; then held=$(hold_messages); fi
+if [[ -n $held ]]; then
+  echo "Messages to customers that waited and are not sent: $held. What else is due now is not sent either, and is on the list of whom to call."
+fi
 
 erased=$(in_replaced erasures subject kind shop_id erased_at)
 if [[ -n $erased ]]; then
