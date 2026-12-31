@@ -3,9 +3,6 @@ package com.carservice.appointment;
 import com.carservice.audit.AuditAction;
 import com.carservice.audit.AuditLog;
 import com.carservice.audit.AuditSubject;
-import com.carservice.common.error.ApiException;
-import com.carservice.common.error.ErrorCode;
-import com.carservice.common.error.FieldErrorCode;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.SignedInUser;
 import com.carservice.vehicle.Vehicle;
@@ -49,22 +46,23 @@ public class AppointmentsOfJobs {
     }
 
     /**
-     * After the job is saved.
+     * After the job is saved. Nothing happens if there is no such appointment, or if it is for another vehicle by now. The
+     * log says nothing about it either, so an id of another shop looks like one that somebody made up.
      *
      * @param vehicle of the job, which the caller has locked
      */
     public void start(SignedInUser me, UUID appointmentId, UUID serviceRecordId, Vehicle vehicle, boolean finished) {
-        Appointment appointment = appointments
-                .findAndLock(appointmentId)
-                .orElseThrow(() -> new ApiException(ErrorCode.APPOINTMENT_NOT_FOUND));
-        // Held already, unless it was given to somebody else at this very moment. The vehicle came first then, which
-        // only
-        // a third request about the same vehicle could run into.
-        mechanics.lockThatOf(appointmentId);
+        Appointment appointment = appointments.findAndLock(appointmentId).orElse(null);
+        if (appointment == null) {
+            return;
+        }
         AppointmentDetails before = appointment.details(zoneOf(me));
         if (before.vehicleId() != null && !before.vehicleId().equals(vehicle.getId())) {
-            throw ApiException.invalidField("appointmentId", FieldErrorCode.INVALID_VALUE);
+            return;
         }
+        // The mechanic is locked already, unless the appointment was given to another one a moment ago. That one is
+        // locked after the vehicle, against the usual order. Only a third request about the same vehicle could mind.
+        mechanics.lockThatOf(appointmentId);
         AppointmentDetails ofVehicle =
                 before.vehicleId() == null ? before.withVehicle(vehicle.getId(), vehicle.getCustomerId()) : before;
         change(me, appointment, before, ofVehicle.withJob(serviceRecordId, statusOnceStarted(before, finished)));

@@ -1414,8 +1414,8 @@ paths:
         that do not exist in the shop are left out, so that a job from a phone is not lost over a deleted template.
 
         `appointmentId` ties the job to its appointment. That one becomes `IN_SHOP` if it was `CONFIRMED`, and `DONE` with the job.
-        An appointment without a vehicle gets this one, with its customer. 404 `APPOINTMENT_NOT_FOUND`, and `INVALID_VALUE` on
-        `appointmentId` if it is for another vehicle.
+        An appointment without a vehicle gets this one, with its customer. If there is no such appointment in the shop, or if
+        it is for another vehicle by now, the job is saved without it: it may have been written hours ago without a signal.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:

@@ -96,14 +96,15 @@ class TenantIsolationIT {
             "POST /auth/mobile/login", "the shop follows from the account whose password is proven");
 
     /**
-     * Any key may be new in this shop, also one that the other has used. RequestKeyIT looks at what it does here. Types that
-     * do not exist are left out of a job, and MaintenanceIT compares those of another shop with made-up ones.
+     * Any key may be new in this shop, also one that the other has used. RequestKeyIT looks at what it does here. Types and an
+     * appointment that do not exist are left out of a job. MaintenanceIT and AppointmentsOfJobsIT compare those of another
+     * shop with made-up ones.
      */
     private static final Map<String, Set<String>> IDS_THAT_NAME_NOTHING = Map.of(
             "POST /customers", Set.of("idempotencyKey"),
             "POST /appointments", Set.of("idempotencyKey"),
             "POST /vehicles", Set.of("idempotencyKey"),
-            "POST /service-records", Set.of("idempotencyKey", "jobTemplateIds"),
+            "POST /service-records", Set.of("idempotencyKey", "jobTemplateIds", "appointmentId"),
             "PUT /service-records/{id}", Set.of("idempotencyKey", "jobTemplateIds"),
             "POST /uploads/attachments", Set.of("idempotencyKey"));
 
@@ -291,15 +292,6 @@ class TenantIsolationIT {
                         "mechanicId",
                         "USER_NOT_FOUND",
                         their -> api.post("/service-records").json(newWork(mine.vehicle(), their.user()))),
-                new Borrowing(
-                        "POST /service-records",
-                        "appointmentId",
-                        "APPOINTMENT_NOT_FOUND",
-                        their -> api.post("/service-records")
-                                .json(with(
-                                        newWork(mine.vehicle(), mine.owner().userId()),
-                                        "appointmentId",
-                                        their.appointment()))),
                 new Borrowing(
                         "GET /appointments/{id}",
                         "id",

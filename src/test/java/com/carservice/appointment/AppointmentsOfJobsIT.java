@@ -147,26 +147,32 @@ class AppointmentsOfJobsIT {
         assertThat(get(visit).get("contactPhone").stringValue()).isEqualTo("0744 123 456");
     }
 
+    /** It may have been written hours ago without a signal, and the form does not show the appointment. */
     @Test
-    void refusesTheAppointmentOfAnotherVehicle() {
-        UUID visit = book("CONFIRMED", shops.addVehicle(owner));
-        List<String> before = rows.of(owner.shopId());
+    void isLeftOutOfAJobThatItIsNotFor() {
+        Session stranger = shops.registerOwner();
+        UUID ofAnotherVehicle = book("CONFIRMED", shops.addVehicle(owner));
+        UUID ofAnotherShop = shops.addAppointment(stranger);
+        String before = get(ofAnotherVehicle).toString();
+        List<String> theirs = rows.of(stranger.shopId());
 
-        start(visit, car, "IN_PROGRESS").expectError(400, "VALIDATION_FAILED", "appointmentId INVALID_VALUE");
+        for (UUID wrong : List.of(ofAnotherVehicle, ofAnotherShop, shops.addTimeOff(owner), UUID.randomUUID())) {
+            List<String> logged = log();
 
-        assertThat(rows.of(owner.shopId())).isEqualTo(before);
-    }
+            ApiResponse job = start(wrong, car, "IN_PROGRESS").expect(201);
 
-    @Test
-    void refusesWhatIsNoAppointment() {
-        UUID away = shops.addTimeOff(owner);
-        List<String> before = rows.of(owner.shopId());
-
-        for (UUID wrong : List.of(away, UUID.randomUUID())) {
-            start(wrong, car, "IN_PROGRESS").expectError(404, "APPOINTMENT_NOT_FOUND");
+            assertThat(job.text()).doesNotContain(wrong.toString());
+            // Not even that there was one, or the log would tell an id of another shop from a made-up one.
+            assertThat(log())
+                    .filteredOn(entry -> !logged.contains(entry))
+                    .singleElement()
+                    .asString()
+                    .contains(job.id().toString())
+                    .doesNotContain(wrong.toString(), "appointment");
         }
 
-        assertThat(rows.of(owner.shopId())).isEqualTo(before);
+        assertThat(get(ofAnotherVehicle)).hasToString(before);
+        assertThat(rows.of(stranger.shopId())).isEqualTo(theirs);
     }
 
     @Test
@@ -193,6 +199,12 @@ class AppointmentsOfJobsIT {
 
         assertThat(get(visit).has("serviceRecordId")).isFalse();
         assertThat(get(visit).get("status").stringValue()).isEqualTo("CONFIRMED");
+    }
+
+    private List<String> log() {
+        return rows.of(owner.shopId()).stream()
+                .filter(row -> row.startsWith("audit_log "))
+                .toList();
     }
 
     private static Map<String, Object> visitAtTen(String status) {
