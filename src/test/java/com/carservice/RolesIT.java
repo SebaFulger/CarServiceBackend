@@ -139,6 +139,9 @@ class RolesIT {
             DELETE /time-off/{id}         | 204 403 403 401
             GET /shop/settings            | 200 200 200 401
             PUT /shop/settings            | 200 403 403 401
+            GET /reminders                | 200 200 200 401
+            GET /today                    | 200 200 200 401
+            GET /reports/work             | 200 403 200 401
             GET /service-records          | 200 200 200 401
             POST /service-records         | 201 201 403 401
             GET /service-records/{id}     | 200 200 200 401
@@ -369,6 +372,8 @@ class RolesIT {
                 api.put("/appointments/" + shops.addAppointment(team.owner())).json(appointmentChange(0));
             case "POST /time-off" -> api.post("/time-off").json(newTimeOff());
             case "DELETE /time-off/{id}" -> api.delete("/time-off/" + shops.addTimeOff(team.owner()));
+            case "GET /reminders", "GET /today" -> api.get(pathOf(cell));
+            case "GET /reports/work" -> api.get("/reports/work?from=2026-01-01&to=2026-12-31");
             case "GET /shop/settings" -> api.get("/shop/settings");
             // Nobody has saved any before the owner does.
             case "PUT /shop/settings" -> api.put("/shop/settings").json(settingsChange(-1));

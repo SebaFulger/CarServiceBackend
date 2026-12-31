@@ -20,6 +20,14 @@ public final class Days {
         }
     }
 
+    /** For what needs both {@code from} and {@code to}. Both days count. */
+    public static void requirePeriod(LocalDate from, LocalDate to, int mostDays) {
+        requireInOrder(from, to);
+        if (to.isAfter(from.plusDays(mostDays - 1))) {
+            throw ApiException.invalidField("to", FieldErrorCode.OUT_OF_RANGE);
+        }
+    }
+
     /** For the day of something that was done. */
     public static void requireNotAfter(LocalDate today, LocalDate day, String field) {
         if (day.isBefore(FIRST)) {

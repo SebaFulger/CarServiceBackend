@@ -22,6 +22,7 @@ import io.swagger.v3.oas.models.servers.Server;
 import jakarta.annotation.security.PermitAll;
 import jakarta.annotation.security.RolesAllowed;
 import java.time.LocalTime;
+import java.time.YearMonth;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -68,6 +69,8 @@ class OpenApiConfig {
         SpringDocUtils.getConfig().addRequestWrapperToIgnore(CsrfToken.class);
         // Springdoc describes a time of day as an object with nanoseconds.
         SpringDocUtils.getConfig().replaceWithSchema(LocalTime.class, new StringSchema().pattern(StandardFormats.TIME));
+        SpringDocUtils.getConfig()
+                .replaceWithSchema(YearMonth.class, new StringSchema().pattern("^[0-9]{4}-[0-9]{2}$"));
     }
 
     /** The API itself refuses every path outside its own. */

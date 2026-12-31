@@ -77,10 +77,7 @@ public class AppointmentService {
     @Transactional(readOnly = true)
     CalendarResponse calendar(
             SignedInUser me, LocalDate from, LocalDate to, @Nullable UUID mechanicId, @Nullable UUID vehicleId) {
-        Days.requireInOrder(from, to);
-        if (to.isAfter(from.plusDays(MOST_DAYS - 1))) {
-            throw ApiException.invalidField("to", FieldErrorCode.OUT_OF_RANGE);
-        }
+        Days.requirePeriod(from, to, MOST_DAYS);
         ZoneId zone = zoneOf(me.shopId());
         Slot days = Slot.ofDays(from, to, zone);
         Slot reachingInto = Slot.ofDays(from.minusDays(TimeOffService.MOST_DAYS), from, zone);

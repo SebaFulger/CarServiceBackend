@@ -201,7 +201,9 @@ class TenantIsolationIT {
         Session stranger = shops.registerOwner();
         Session theirMechanic = shops.addColleague(stranger, "MECHANIC");
         UUID customer = shops.addCustomer(stranger, "Străinescu Pavel");
-        Map<String, Object> car = with(newVehicle(), "customerId", customer);
+        // Due, so that it would be in the list of whom to call.
+        Map<String, Object> car =
+                with(with(newVehicle(), "customerId", customer), "inspectionExpiresOn", LocalDate.now());
         UUID vehicle =
                 api.post("/vehicles").as(stranger).json(car).send().expect(201).id();
         theirs = new Belongings(
@@ -738,6 +740,17 @@ class TenantIsolationIT {
                         "PUT /vehicles/{id}",
                         200,
                         me -> api.put("/vehicles/" + me.vehicle()).json(theirCar(vehicleChange(0)))),
+                new Own("GET /reminders", 200, me -> {
+                    api.put("/vehicles/" + me.vehicle())
+                            .as(me.owner())
+                            .json(with(vehicleChange(0), "inspectionExpiresOn", LocalDate.now()))
+                            .send()
+                            .expect(200);
+                    return api.get("/reminders");
+                }),
+                // Only numbers. NumbersIT compares them with those of a shop that has the same work.
+                new Own("GET /today", 200, me -> api.get("/today")),
+                new Own("GET /reports/work", 200, me -> api.get("/reports/work?from=2026-01-01&to=2026-12-31")),
                 new Own("GET /service-records", 200, me -> api.get("/service-records")),
                 new Own("GET /job-templates", 200, me -> {
                     shops.addTemplate(me.owner());

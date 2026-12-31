@@ -1,7 +1,7 @@
 package com.carservice.appointment;
 
 /** What a shop can have its customers told about. */
-enum NoticeKind {
+public enum NoticeKind {
     APPOINTMENT,
     INSPECTION,
     INSURANCE,

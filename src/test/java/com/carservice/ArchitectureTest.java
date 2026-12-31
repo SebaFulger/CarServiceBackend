@@ -69,8 +69,9 @@ class ArchitectureTest {
     private static final List<Set<String>> LAYERS = List.of(
             Set.of("auth"),
             Set.of("push"),
-            Set.of("document", "offline"),
+            Set.of("document", "offline", "report"),
             Set.of("erasure"),
+            Set.of("message"),
             Set.of("attachment"),
             Set.of("servicerecord"),
             Set.of("appointment"),

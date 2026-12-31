@@ -84,6 +84,9 @@ class GrowingDataIT {
             DELETE /time-off/{id}                | a fixed few rows
             GET /shop/settings                   | seven days
             PUT /shop/settings                   | seven days
+            GET /reminders                       | a page, of 20,000 due days of each kind at most
+            GET /today                           | the database counts jobs. Of vehicles 20,000 due days of each kind at most
+            GET /reports/work                    | 13 months, ten types and ten customers. The database counts
             GET /service-records                 | a page
             POST /service-records                | one with at most 50 lines, 200 rules and the 500 newest mileages of its vehicle
             GET /service-records/{id}            | one with at most 50 lines
