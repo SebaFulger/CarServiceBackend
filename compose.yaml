@@ -56,6 +56,9 @@ services:
       APP_MESSAGES_FROM: messages@carservice.test
       APP_MESSAGES_FROMHOUR: "0"
       APP_MESSAGES_TOHOUR: "24"
+      # Nobody here wants to wait 15 minutes for them.
+      APP_MESSAGES_PLANCRON: "*/2 * * * * *"
+      APP_MESSAGES_SENDCRON: "*/2 * * * * *"
       # An SMS arrives as an email to <number>@sms.invalid. The API starts with this only if emails need no TLS.
       APP_SMS_PROVIDER: mail
       APP_STORAGE_ENDPOINT: http://storage:7070
