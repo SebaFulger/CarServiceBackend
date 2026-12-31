@@ -103,6 +103,7 @@ class TenantIsolationIT {
     private static final Map<String, Set<String>> IDS_THAT_NAME_NOTHING = Map.of(
             "POST /customers", Set.of("idempotencyKey"),
             "POST /appointments", Set.of("idempotencyKey"),
+            "POST /time-off", Set.of("idempotencyKey"),
             "POST /vehicles", Set.of("idempotencyKey"),
             "POST /service-records", Set.of("idempotencyKey", "jobTemplateIds", "appointmentId"),
             "PUT /service-records/{id}", Set.of("idempotencyKey", "jobTemplateIds"),

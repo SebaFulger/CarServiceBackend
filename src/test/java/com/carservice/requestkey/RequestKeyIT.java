@@ -2,6 +2,7 @@ package com.carservice.requestkey;
 
 import static com.carservice.support.Bodies.newAppointment;
 import static com.carservice.support.Bodies.newCustomer;
+import static com.carservice.support.Bodies.newTimeOff;
 import static com.carservice.support.Bodies.newVehicle;
 import static com.carservice.support.Bodies.newWork;
 import static com.carservice.support.Bodies.with;
@@ -84,6 +85,7 @@ class RequestKeyIT {
                 new Creation("vehicle", 50, "vehicles", "/vehicles/"),
                 new Creation("work", 50, "service_records", "/service-records/"),
                 new Creation("appointment", 50, "appointments", "/appointments/"),
+                new Creation("time off", 50, "appointments", "/time-off/"),
                 new Creation("file", 8, "attachments", "/attachments/"));
     }
 
@@ -391,6 +393,7 @@ class RequestKeyIT {
                                 with(with(newAppointment(), "vehicleId", car), "mechanicId", caller.userId()),
                                 "status",
                                 "CONFIRMED"));
+            case "time off" -> api.post("/time-off").json(with(newTimeOff(), "mechanicId", caller.userId()));
             default ->
                 api.post("/uploads/attachments?fileName=fata.jpg&vehicleId=" + car + "&serviceRecordId=" + work)
                         .file("image/jpeg", TestFiles.jpeg());

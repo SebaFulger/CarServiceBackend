@@ -1252,6 +1252,8 @@ paths:
         Roles: OWNER. Whole days, at most 60. Without `mechanicId` it is the whole shop, which is shown in the calendar and
         refuses nothing. For a colleague 409 `MECHANIC_BUSY`, with `TAKEN` on `fromDay`, if they have an appointment then: it
         has to be moved first. 404 `USER_NOT_FOUND`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:

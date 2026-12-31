@@ -22,6 +22,12 @@ interface TimeOffRepository extends Repository<TimeOff, UUID> {
     @Query("select t from TimeOff t where t.id = :id")
     Optional<TimeOff> findAndLock(UUID id);
 
+    @Query("""
+            select new com.carservice.appointment.TimeOffRow(t, u)
+            from TimeOff t left join User u on u.id = t.mechanicId
+            where t.id = :id""")
+    Optional<TimeOffRow> findRow(UUID id);
+
     /**
      * What reaches into the time between two moments, by start. That of a colleague together with that of the whole shop.
      *

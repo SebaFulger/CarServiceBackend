@@ -7,6 +7,8 @@ import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
 import com.carservice.common.error.UniqueRule;
+import com.carservice.requestkey.KeyedOperation;
+import com.carservice.requestkey.RequestKeys;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.SignedInUser;
@@ -15,6 +17,7 @@ import com.carservice.user.UserRepository;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,33 +31,48 @@ class TimeOffService {
     private final TimeOffRepository timeOff;
     private final UserRepository users;
     private final ShopRepository shops;
+    private final RequestKeys requestKeys;
     private final AuditLog auditLog;
     private final Clock clock;
 
     TimeOffService(
-            TimeOffRepository timeOff, UserRepository users, ShopRepository shops, AuditLog auditLog, Clock clock) {
+            TimeOffRepository timeOff,
+            UserRepository users,
+            ShopRepository shops,
+            RequestKeys requestKeys,
+            AuditLog auditLog,
+            Clock clock) {
         this.timeOff = timeOff;
         this.users = users;
         this.shops = shops;
+        this.requestKeys = requestKeys;
         this.auditLog = auditLog;
         this.clock = clock;
     }
 
     @Transactional
-    TimeOffResponse create(SignedInUser me, CreateTimeOffRequest request) {
-        TimeOffDetails details = request.details();
+    TimeOffResponse create(SignedInUser me, @Nullable UUID requestKey, CreateTimeOffRequest request) {
+        UUID id = requestKeys.once(me, requestKey, KeyedOperation.CREATE_TIME_OFF, () -> add(me, request.details()));
+        TimeOffRow row = timeOff.findRow(id).orElseThrow(TimeOffService::notFound);
+        return TimeOffResponse.from(
+                row, shops.findById(me.shopId()).orElseThrow().getTimeZone());
+    }
+
+    private UUID add(SignedInUser me, TimeOffDetails details) {
         Shop shop = shops.findById(me.shopId()).orElseThrow();
         requirePossibleDays(shop, details);
-        User mechanic = details.mechanicId() == null ? null : lockMechanic(details.mechanicId());
+        if (details.mechanicId() != null) {
+            lockMechanic(details.mechanicId());
+        }
         TimeOff saved = save(new TimeOff(details, shop.getTimeZone()));
         auditLog.recordChange(me.userId(), AuditAction.CREATED, AuditSubject.APPOINTMENT, saved.getId(), null, details);
-        return TimeOffResponse.from(new TimeOffRow(saved, mechanic), shop.getTimeZone());
+        return saved.getId();
     }
 
     /** Locked first, so that a second deletion waits and then finds nothing, instead of failing on the version. */
     @Transactional
     void delete(SignedInUser me, UUID id) {
-        TimeOff gone = timeOff.findAndLock(id).orElseThrow(() -> new ApiException(ErrorCode.TIME_OFF_NOT_FOUND));
+        TimeOff gone = timeOff.findAndLock(id).orElseThrow(TimeOffService::notFound);
         TimeOffDetails details =
                 gone.details(shops.findById(me.shopId()).orElseThrow().getTimeZone());
         timeOff.delete(gone);
@@ -70,10 +88,8 @@ class TimeOffService {
         }
     }
 
-    private User lockMechanic(UUID id) {
-        return users.findAndLock(id)
-                .filter(User::canBeBooked)
-                .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND));
+    private void lockMechanic(UUID id) {
+        users.findAndLock(id).filter(User::canBeBooked).orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND));
     }
 
     private void requirePossibleDays(Shop shop, TimeOffDetails details) {
@@ -83,5 +99,9 @@ class TimeOffService {
                 || toDay.isAfter(details.fromDay().plusDays(MOST_DAYS - 1))) {
             throw ApiException.invalidField("toDay", FieldErrorCode.OUT_OF_RANGE);
         }
+    }
+
+    private static ApiException notFound() {
+        return new ApiException(ErrorCode.TIME_OFF_NOT_FOUND);
     }
 }
