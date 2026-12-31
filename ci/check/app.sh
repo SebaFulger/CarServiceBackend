@@ -49,7 +49,7 @@ for page in /s /m; do
   plain_answer "$page"
   expect_header "$page" Cache-Control no-store
 done
-expect_status 404 "a link that stops messages, made up" send "$SITE/api/v1/messages/link" --data '{"token":"AAAAAAAAAAAAAAAAAAAAAA"}'
+expect_status 404 "a link that stops messages, made up" send "$SITE/api/v1/messages/link/lookup" --data '{"token":"AAAAAAAAAAAAAAAAAAAAAA"}'
 expect_code "a link that stops messages, made up" LINK_NOT_VALID
 maps=$(compose exec -T web find /srv/web -name '*.map')
 [[ -z $maps ]] || fail "source maps are in the image"

@@ -52,7 +52,7 @@ services:
       APP_MAIL_SECURE: "false"
       APP_MAIL_FROM: CarService <no-reply@carservice.test>
       APP_MAIL_SUPPORT: help@carservice.test
-      # Messages to customers leave at any hour, so that no test depends on the time of day.
+      # Messages to customers leave at any hour, on Sundays too, so that no test depends on the time. Only here.
       APP_MESSAGES_FROM: messages@carservice.test
       APP_MESSAGES_FROMHOUR: "0"
       APP_MESSAGES_TOHOUR: "24"

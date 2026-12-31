@@ -34,7 +34,7 @@ expect_code "too many sign-ins" RATE_LIMITED
 
 # Guessing the links of customers: 60 a minute for one address, for shared reports and for stopping messages together.
 for n in $(seq 70); do
-  path=messages/link
+  path=messages/link/lookup
   if ((n % 2)); then path=share/report; fi
   status=$(send "$SITE/api/v1/$path" --data '{"token":"AAAAAAAAAAAAAAAAAAAAAA"}')
   if [[ $status == 429 ]]; then break; fi

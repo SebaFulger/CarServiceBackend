@@ -70,6 +70,7 @@ letters_to() { server exec -T mail wget -q -O - "http://127.0.0.1:8025/api/v1/se
 got_one() { [[ $(letters_to "$1") == 1 ]]; }
 told() { sql "SELECT status || coalesce(' ' || reason, '') FROM customer_messages JOIN customers ON customers.id = customer_id WHERE name = '$1'"; }
 is_sent() { [[ $(told waiting) == SENT && $(told unplanned) == SENT ]]; }
+said_no() { sql "SELECT email_consent_at IS NULL AND messages_stopped_at IS NOT NULL FROM customers WHERE name = 'refuses'"; }
 is_restored() { [[ $(told waiting) == 'SKIPPED RESTORED' && $(told unplanned) == 'SKIPPED RESTORED' ]]; }
 discard() { on_server "$ANSWERS/server/releases/r1-1/discard-unknown-files.sh" "$ANSWERS/bucket" >"$ANSWERS/discard" 2>&1; }
 
@@ -104,6 +105,8 @@ sql "INSERT INTO shops (id, name, currency, time_zone, status, closed_at, versio
 sql "INSERT INTO shop_settings (id, shop_id, notify_appointments, version, created_at, updated_at) VALUES ('$shop', '$shop', true, 0, now(), now())"
 comes_tomorrow 1 waiting
 comes_tomorrow 2 unplanned
+sql "INSERT INTO customers (id, shop_id, name, email, email_consent_at, version, created_at, updated_at)
+     VALUES ('00000000-0000-7000-a000-000000000009', '$shop', 'refuses', 'refuses@customer.test', now(), 0, now(), now())"
 { wait_for got_one waiting && wait_for got_one unplanned; } || fail "nobody is told of an appointment tomorrow: $(told waiting), $(told unplanned)"
 wait_for is_sent || fail "messages that arrived are $(told waiting), $(told unplanned)"
 server stop api >/dev/null 2>&1
@@ -126,7 +129,8 @@ ok "every night has one backup, made by a role that can only read"
 # --- One comes back ---
 
 head -c $(($(wc -c <"$good") * 9 / 10)) "$good" >"$backups/half.dump"
-# Since then the photo was deleted, there is a new one and a new logo, an upload broke off, and a customer was erased.
+# Since then the photo was deleted, there is a new one and a new logo, an upload broke off, a customer was erased, and one
+# has used the link that stops messages.
 sql "UPDATE shops SET name = 'After', logo_key = '$new_logo' WHERE id = '$shop';
      UPDATE shops SET status = 'SUSPENDED', closed_at = '$day 12:00Z', updated_at = now() WHERE id = '$closed';
      UPDATE shops SET status = 'ACTIVE', closed_at = NULL, updated_at = now() WHERE id = '$opened';
@@ -135,6 +139,7 @@ sql "UPDATE shops SET name = 'After', logo_key = '$new_logo' WHERE id = '$shop';
      INSERT INTO stored_object_deletions (object_key, due_at, shop_id, size_bytes)
      VALUES ('$photo', now() + interval '20 days', '$shop', 1), ('$logo', now() + interval '20 days', '$shop', 1),
             ('$half_sent', now() + interval '1 hour', '$shop', 1);
+     UPDATE customers SET email_consent_at = NULL, messages_stopped_at = now(), updated_at = now() WHERE name = 'refuses';
      INSERT INTO erasures (subject, kind, shop_id, erased_at) VALUES (gen_random_uuid(), 'CUSTOMER', '$shop', now())"
 attach "$new_photo"
 
@@ -163,6 +168,9 @@ grep -q After <<<"$(server exec -T db pg_restore --data-only --table shops --fil
 ok "a backup can be restored, half a one is refused, and nobody who was erased is forgotten"
 
 wait_for is_restored || fail "after a restore, what may have been sent is $(told waiting) and $(told unplanned)"
+[[ $(said_no) == t ]] || fail "somebody who stopped the messages after the backup gets them again"
+[[ $(sql "SELECT count(*) FROM shops LEFT JOIN shop_settings ON shop_id = shops.id WHERE shop_id IS NULL") == 0 ]] \
+  || fail "a shop that may have switched its messages on after the backup was not held"
 grep -q 'are not sent: 1\.' "$ANSWERS/restore" || fail "restore.sh does not say how many messages it has dropped: $(cat "$ANSWERS/restore")"
 # Only a new message shows that they leave again, and that the ones above had their chance.
 comes_tomorrow 3 later
