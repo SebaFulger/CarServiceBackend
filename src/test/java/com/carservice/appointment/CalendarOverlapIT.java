@@ -272,6 +272,38 @@ class CalendarOverlapIT {
     }
 
     /**
+     * The job is on a car that they have sold, so the vehicle does not make the two take turns. The erasure stops at a link to
+     * another car of theirs, after it has taken the appointment and before it lets go of the job.
+     */
+    @Test
+    void finishesTheJobOfASoldCarWhileTheOneWhoBroughtItIsBeingErased() {
+        UUID job = startJob(booked(vlad, car, "10:00")).expect(201).id();
+        api.put("/vehicles/" + car + "/customer")
+                .as(owner)
+                .json(ownerChange(shops.addCustomer(owner, "Dan Rus"), "TRANSFER", 0))
+                .send()
+                .expect(200);
+        UUID other = shops.addVehicle(owner, ana);
+        shops.share(owner, other);
+        UUID link = jdbc.sql("SELECT id FROM share_links WHERE vehicle_id = ?")
+                .param(other)
+                .query(UUID.class)
+                .single();
+
+        List<ApiResponse> answers = queue.at(
+                "share_links",
+                link,
+                List.of(
+                        () -> erase(owner),
+                        () -> api.put("/service-records/" + job)
+                                .as(vlad)
+                                .json(workChange(vlad.userId(), 0))
+                                .send()));
+
+        assertThat(answers).extracting(ApiResponse::status).containsExactly(204, 200);
+    }
+
+    /**
      * The hour is that of an appointment which is being erased. Its job goes first, which writes the appointment again, so the
      * other booking has to wait at the mechanic. It would be compared with half of an erasure otherwise.
      */

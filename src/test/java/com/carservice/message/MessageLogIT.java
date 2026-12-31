@@ -165,6 +165,21 @@ class MessageLogIT {
                 .expectError(400, "VALIDATION_FAILED", "told INVALID_FORMAT");
     }
 
+    /** The second message about a paper may be lost. They have heard of it by the first. */
+    @Test
+    void countsOnTheMessageThatHasArrived() {
+        messenger.planAndSend(owner.shopId());
+        clock.moveTo(Instant.parse("2027-02-04T08:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+        jdbc.sql("UPDATE customer_messages SET status = 'UNKNOWN' WHERE vehicle_id = ? AND occasion = '2027-02-11/7'")
+                .param(car)
+                .update();
+        owner = shops.signIn(owner.email(), owner.password());
+
+        assertThat(due("?told=true")).containsExactly(car);
+        assertThat(told(car)).startsWith("{\"channel\":\"EMAIL\",\"status\":\"SENT\",\"at\":\"2027-01-12T08:00:0");
+    }
+
     @Test
     void notesACallAboutAllThatIsDueAndSendsNothingAboutItAfterwards() {
         UUID oil = addTemplate("Ulei", 12);

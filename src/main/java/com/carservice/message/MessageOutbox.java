@@ -18,6 +18,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -145,7 +146,7 @@ class MessageOutbox {
         }
         MessageReason tooMany = findLimit(customer, shop, now).orElse(null);
         if (tooMany != null) {
-            message.skip(tooMany);
+            skipOrWaitForTomorrow(message, tooMany, shop, now);
             return Optional.empty();
         }
         String token = LinkToken.next();
@@ -155,6 +156,24 @@ class MessageOutbox {
                 message.getId(),
                 writer.asEmail(content.sentence(), recipient, site.url() + PAGE + token, shop),
                 announce(content.news(), visit)));
+    }
+
+    /**
+     * What the shop has no room for today may still help tomorrow. Not an appointment: about that somebody has to call now. A
+     * customer who has had enough for a day gets no more of the same.
+     */
+    private void skipOrWaitForTomorrow(CustomerMessage message, MessageReason tooMany, Shop shop, Instant now) {
+        ZoneId zone = shop.getTimeZone();
+        Instant tomorrow =
+                LocalDate.ofInstant(now, zone).plusDays(1).atStartOfDay(zone).toInstant();
+        Instant next = hours.firstFrom(tomorrow, zone, message.getKind());
+        if (tooMany == MessageReason.SHOP_LIMIT
+                && !message.getKind().isAboutAppointment()
+                && !message.isExpired(next)) {
+            message.startAgainAt(next);
+        } else {
+            message.skip(tooMany);
+        }
     }
 
     private OutgoingMessage.@Nullable Announced announce(

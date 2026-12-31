@@ -67,6 +67,10 @@ class MessagePlanner {
             return;
         }
         Instant now = clock.instant();
+        if (chosen.areMessagesHeld()) {
+            // Before anything is saved, because a new message holds on to its customer, and an erasure needs both.
+            believeRestoredNotices(now);
+        }
         for (PlannedMessage message : findUntold(chosen, shop, now)) {
             messages.save(
                     chosen.areMessagesHeld()
@@ -74,7 +78,6 @@ class MessagePlanner {
                             : CustomerMessage.waiting(message, ContactChannel.EMAIL, now));
         }
         if (chosen.areMessagesHeld()) {
-            believeRestoredNotices(now);
             settings.releaseMessages();
         }
     }

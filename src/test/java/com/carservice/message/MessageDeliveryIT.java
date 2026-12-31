@@ -8,10 +8,12 @@ import com.carservice.common.Delivery;
 import com.carservice.mail.Mailers;
 import com.carservice.shop.ShopRepository;
 import com.carservice.support.ApiClient;
+import com.carservice.support.ApiResponse;
 import com.carservice.support.Bodies;
 import com.carservice.support.IntegrationTest;
 import com.carservice.support.MailServer;
 import com.carservice.support.Mailbox;
+import com.carservice.support.RowQueue;
 import com.carservice.support.Session;
 import com.carservice.support.SilentServer;
 import com.carservice.support.TestClock;
@@ -25,6 +27,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -71,6 +74,9 @@ class MessageDeliveryIT {
 
     @Autowired
     private ShopRepository shopRows;
+
+    @Autowired
+    private RowQueue rowQueue;
 
     @Autowired
     private MailServer server;
@@ -320,6 +326,42 @@ class MessageDeliveryIT {
                 .isZero();
     }
 
+    /**
+     * The erasure has emptied the messages and stops at a share link, before it deletes the appointments. Then the server says
+     * no, and the appointment has to forget what was announced.
+     */
+    @Test
+    void takesBackANoticeWhileItsCustomerIsBeingErased() {
+        book("2027-01-19");
+        clock.advance(Duration.ofMinutes(6));
+        OutgoingMessage onItsWay = take();
+
+        meetAnErasure(() -> settle(onItsWay, Delivery.REFUSED_FOR_NOW));
+
+        assertThat(state()).isEqualTo("FAILED GAVE_UP 1");
+    }
+
+    /** The planning after a restore writes to the same appointment, and to messages that name the customer. */
+    @Test
+    void plansAfterARestoreWhileACustomerIsBeingErased() {
+        book("2027-01-19");
+        jdbc.sql("UPDATE customer_messages SET status = 'SKIPPED', reason = 'RESTORED' WHERE shop_id = ?")
+                .param(owner.shopId())
+                .update();
+        jdbc.sql("UPDATE shop_settings SET messages_held = true WHERE shop_id = ?")
+                .param(owner.shopId())
+                .update();
+
+        meetAnErasure(() -> messenger.planFor(owner.shopId()));
+
+        assertThat(state()).isEqualTo("SKIPPED RESTORED 0");
+        assertThat(jdbc.sql("SELECT messages_held FROM shop_settings WHERE shop_id = ?")
+                        .param(owner.shopId())
+                        .query(Boolean.class)
+                        .single())
+                .isFalse();
+    }
+
     /** For the alerts: it has to go on rising when nothing is sent any more. */
     @Test
     void saysHowLongTheOldestMessageCouldHaveLeft() {
@@ -348,6 +390,30 @@ class MessageDeliveryIT {
         assertThat(waiting()).isZero();
     }
 
+    /** Nothing is wrong when it waits for tomorrow, also if the server has refused it once. */
+    @Test
+    void doesNotCountWhatTheShopHasNoRoomForToday() {
+        server.refuse(email, "450 4.2.0 greylisted");
+        messenger.planAndSend(owner.shopId());
+        server.takeAgain(email);
+        jdbc.sql("""
+                        INSERT INTO customer_messages (id, shop_id, kind, channel, status, due_at, expires_at, attempts, parts,
+                                                       created_at)
+                        SELECT gen_random_uuid(), ?, 'INSPECTION', 'EMAIL', 'SENT', timestamptz '2027-01-12T08:00:00Z', now(), 1, 0,
+                               timestamptz '2027-01-12T07:00:00Z'
+                          FROM generate_series(1, 30)""").param(owner.shopId()).update();
+        clock.advance(Duration.ofMinutes(6));
+        assertThat(waiting()).isGreaterThan(300);
+
+        messenger.send();
+
+        assertThat(count("WAITING")).isOne();
+        assertThat(waiting()).isZero();
+        clock.moveTo(Instant.parse("2027-01-13T08:00:00Z"));
+        messenger.send();
+        assertThat(mailbox.unopened(email)).hasSize(1);
+    }
+
     @Test
     void countsTheAnswersOfTheServer() {
         for (String channel : List.of("EMAIL", "SMS")) {
@@ -364,6 +430,27 @@ class MessageDeliveryIT {
         clock.advance(Duration.ofMinutes(6));
         messenger.send();
         assertThat(answers("EMAIL", "accepted")).isEqualTo(accepted + 1);
+    }
+
+    /** Whatever the other one does, it comes when the erasure is between the messages and the appointments. */
+    private void meetAnErasure(Runnable other) {
+        shops.share(owner, car);
+        UUID link = jdbc.sql("SELECT id FROM share_links WHERE vehicle_id = ?")
+                .param(car)
+                .query(UUID.class)
+                .single();
+
+        List<Supplier<ApiResponse>> inOrder = List.of(
+                () -> api.post("/customers/" + ana + "/erasure")
+                        .as(owner)
+                        .json(Bodies.erasure(owner.password()))
+                        .send(),
+                () -> {
+                    other.run();
+                    return null;
+                });
+
+        rowQueue.at("share_links", link, inOrder).getFirst().expect(204);
     }
 
     private double waiting() {

@@ -21,10 +21,13 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
 
     CustomerMessage save(CustomerMessage message);
 
-    /** Of all shops, if the caller has opened the system scope. */
+    /**
+     * Of all shops, if the caller has opened the system scope. Of those that are due at the same moment, such as at ten, the
+     * one that was planned first: what had no room yesterday comes before what is new.
+     */
     @Query("""
             select new com.carservice.message.DueMessage(m.shopId, m.id)
-            from CustomerMessage m where m.status = WAITING and m.dueAt <= :now order by m.dueAt, m.id""")
+            from CustomerMessage m where m.status = WAITING and m.dueAt <= :now order by m.dueAt, m.createdAt, m.id""")
     List<DueMessage> findDue(Instant now, Limit limit);
 
     /** Of all shops, if the caller has opened the system scope. What was refused once waits as well, though it is due later. */
@@ -68,8 +71,13 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
             where m.kind = APPOINTMENT and m.status = WAITING and m.subjectId = :appointmentId""")
     boolean hasWaitingNotice(UUID appointmentId);
 
-    /** Those that waited when a backup was made, which is a few minutes of work, or an evening. */
-    @Query("select m.subjectId from CustomerMessage m where m.kind = APPOINTMENT and m.reason = RESTORED order by m.id")
+    /**
+     * Those that waited when a backup was made, which is a few minutes of work, or an evening. In the order in which an
+     * erasure locks them.
+     */
+    @Query("""
+            select distinct m.subjectId from CustomerMessage m
+            where m.kind = APPOINTMENT and m.reason = RESTORED and m.subjectId is not null order by m.subjectId""")
     List<UUID> findAppointmentsOfRestoredNotices();
 
     /** Whether an address has said for good that it takes nothing. */

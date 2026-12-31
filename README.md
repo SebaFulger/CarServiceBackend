@@ -156,7 +156,7 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.mail.send-cron` | `*/2 * * * * *` | When waiting emails are sent, ten at a time. One that fails is tried again after 5 minutes, then after twice as long each time, for a day |
 | `app.mail.cleanup-cron` | `0 10 * * * *` | When emails sent more than a day ago are deleted from the queue |
 | `app.messages.per-customer` | `5` | Messages that a customer gets from one shop in a day. What is more is left out, and the vehicle stays on the list of whom to call |
-| `app.messages.per-shop`, `app.messages.per-new-shop` | `300`, `30` | The same for all that a shop sends, and for one in its first 14 days |
+| `app.messages.per-shop`, `app.messages.per-new-shop` | `300`, `30` | The same for all that a shop sends, and for one in its first 14 days. A reminder of a paper or of work waits for the next day, if that is not too late |
 | `app.messages.plan-cron` | `0 */15 * * * *` | When every shop is asked what its customers have to hear |
 | `app.messages.send-cron` | `*/10 * * * * *` | When messages leave, up to a hundred at a time. One that the server has refused is tried again after 5 minutes, then after twice as long each time, for a day. One without an answer never is |
 | `app.invitations.per-day` | `20` | Per shop |

@@ -20,11 +20,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -442,12 +444,7 @@ class ReminderIT {
             ana = shops.addCustomerWithEmail(owner, email);
             addCar("CJ " + i + " STF", "inspectionExpiresOn", PAPERS_TODAY);
         }
-        jdbc.sql("""
-                        INSERT INTO customer_messages (id, shop_id, kind, channel, status, due_at, expires_at, attempts, parts,
-                                                       created_at)
-                        SELECT gen_random_uuid(), ?, 'INSPECTION', 'EMAIL', 'SENT', timestamptz '2027-01-11T22:00:00Z', now(), 1, 0,
-                               timestamptz '2027-01-09T08:00:00Z'
-                          FROM generate_series(1, ?)""").params(owner.shopId(), leftToday).update();
+        fillTheDay(leftToday);
         jdbc.sql("UPDATE shops SET created_at = timestamptz '2027-01-12T08:00:00Z' - ?::interval WHERE id = ?")
                 .params(age, owner.shopId())
                 .update();
@@ -455,7 +452,52 @@ class ReminderIT {
         messenger.planAndSend(owner.shopId());
 
         assertThat(mailbox.unopened(email)).hasSize(more);
-        assertThat(messages("status=SKIPPED").text().split("SHOP_LIMIT", -1)).hasSize(4 - more);
+        String waiting = messages("status=WAITING").text();
+        assertThat(waiting).contains("\"totalItems\":" + (3 - more));
+        assertThat(waiting.split("\"dueAt\":\"2027-01-13T08:00:00Z\"", -1)).hasSize(4 - more);
+    }
+
+    /** 40 are due today, and 25 more tomorrow. What had to wait goes first, so nothing is pushed back forever. */
+    @Test
+    void sendsTheNextDayWhatANewShopHadNoRoomForAndBeforeWhatIsNew() {
+        List<String> emails = Stream.generate(Bodies::newEmail).limit(65).toList();
+        for (int i = 0; i < emails.size(); i++) {
+            ana = shops.addCustomerWithEmail(owner, emails.get(i));
+            addCar("CJ " + (100 + i) + " STF", "inspectionExpiresOn", i < 40 ? PAPERS_TODAY : "2027-02-12");
+        }
+        clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+        assertThat(sentTo(emails)).hasSize(30).allMatch(emails.subList(0, 40)::contains);
+        clock.moveTo(Instant.parse("2027-01-12T17:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+        assertThat(sentTo(emails)).hasSize(30);
+
+        clock.moveTo(Instant.parse("2027-01-13T07:00:00Z"));
+        messenger.planFor(owner.shopId());
+        clock.moveTo(Instant.parse("2027-01-13T08:00:00Z"));
+        messenger.send();
+        assertThat(sentTo(emails)).hasSize(60).containsAll(emails.subList(0, 40));
+
+        clock.moveTo(Instant.parse("2027-01-14T08:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+        assertThat(sentTo(emails)).containsExactlyInAnyOrderElementsOf(emails);
+    }
+
+    /** Today is the last day of the first time in one case, and of the paper itself in the other. */
+    @ParameterizedTest
+    @ValueSource(strings = {"2027-01-27", "2027-01-12"})
+    void skipsWhatWouldBeTooLateTomorrow(String expiresOn) {
+        addCar("CJ 12 STF", "inspectionExpiresOn", expiresOn);
+        fillTheDay(30);
+
+        clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(jdbc.sql("SELECT status || ' ' || reason FROM customer_messages WHERE customer_id = ?")
+                        .param(ana)
+                        .query(String.class)
+                        .list())
+                .containsExactly("SKIPPED SHOP_LIMIT");
     }
 
     @Test
@@ -525,6 +567,22 @@ class ReminderIT {
         assertThat(mail.text())
                 .contains("Cluj-Napoca\n\nYou get this message because you have told Atelier Nord Plus")
                 .doesNotContain("Phone");
+    }
+
+    /** So many have left since midnight. */
+    private void fillTheDay(int messages) {
+        jdbc.sql("""
+                        INSERT INTO customer_messages (id, shop_id, kind, channel, status, due_at, expires_at, attempts, parts,
+                                                       created_at)
+                        SELECT gen_random_uuid(), ?, 'INSPECTION', 'EMAIL', 'SENT', timestamptz '2027-01-11T22:00:00Z', now(), 1, 0,
+                               timestamptz '2027-01-09T08:00:00Z'
+                          FROM generate_series(1, ?)""").params(owner.shopId(), messages).update();
+    }
+
+    private List<String> sentTo(List<String> emails) {
+        return emails.stream()
+                .filter(address -> !mailbox.unopened(address).isEmpty())
+                .toList();
     }
 
     /** An access token is good for a quarter of an hour. */

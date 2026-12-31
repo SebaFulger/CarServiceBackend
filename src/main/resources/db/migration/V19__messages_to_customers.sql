@@ -79,7 +79,7 @@ CREATE INDEX ix_customer_messages_sms ON customer_messages (created_at) WHERE ch
 CREATE UNIQUE INDEX uq_customer_messages_appointment ON customer_messages (shop_id, subject_id)
     WHERE status = 'WAITING' AND kind = 'APPOINTMENT';
 
--- The one from V11 with one statement more, marked below.
+-- The one from V11 with three statements more, marked below.
 CREATE OR REPLACE FUNCTION erase_customer(p_shop uuid, p_customer uuid, p_now timestamptz) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
     cars uuid[];
@@ -94,6 +94,13 @@ BEGIN
     PERFORM set_config('carservice.erasing', 'on', true);
     SELECT coalesce(array_agg(id), '{}') INTO cars FROM (
         SELECT id FROM vehicles WHERE shop_id = p_shop AND customer_id = p_customer ORDER BY id FOR UPDATE) locked;
+    -- New in V19. Everybody locks a job, then its appointment, then the messages about it. Here the messages come first and
+    -- the other two go at the end, so without these locks an erasure and somebody else could wait for each other. For a car
+    -- that they have sold, the lock on the vehicle does not prevent that.
+    PERFORM FROM service_records
+        WHERE shop_id = p_shop AND (customer_id = p_customer OR vehicle_id = ANY (cars)) ORDER BY id FOR UPDATE;
+    PERFORM FROM appointments
+        WHERE shop_id = p_shop AND (customer_id = p_customer OR vehicle_id = ANY (cars)) ORDER BY id FOR UPDATE;
     SELECT coalesce(array_agg(id), '{}') INTO work FROM service_records
         WHERE shop_id = p_shop AND vehicle_id = ANY (cars);
     INSERT INTO stored_object_deletions (object_key, due_at, shop_id, vehicle_id, size_bytes)

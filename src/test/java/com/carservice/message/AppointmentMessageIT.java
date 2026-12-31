@@ -230,6 +230,24 @@ class AppointmentMessageIT {
         assertThat(subjects()).containsExactly("Programarea pentru CJ12STF s-a mutat pe marți 19.01.2027 la 11:00.");
     }
 
+    /** Also about an appointment that stays in the calendar. */
+    @Test
+    void saysNothingToWhoeverWasArchivedOrHasSaidNoMeanwhile() {
+        UUID dan = shops.addCustomerWithEmail(owner, Bodies.newEmail());
+        book("2027-01-19", "10:00", "CONFIRMED");
+        car = addCar("CJ 13 STF", dan);
+        book("2027-01-19", "12:00", "CONFIRMED");
+        api.post("/customers/" + ana + "/archive").as(owner).send().expect(200);
+        api.put("/customers/" + dan)
+                .as(owner)
+                .json(with(Bodies.customerChange(0), "emailConsent", false))
+                .send()
+                .expect(200);
+        send(Duration.ofMinutes(6));
+
+        assertThat(log()).containsExactlyInAnyOrder("APPOINTMENT SKIPPED CHANGED", "APPOINTMENT SKIPPED STOPPED");
+    }
+
     /** At 21:00. The next morning at 9:00 is allowed for what a colleague has just done, reminders wait until 10:00. */
     @Test
     void announcesInTheMorningWhatWasConfirmedAtNight() {
