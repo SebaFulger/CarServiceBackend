@@ -14,14 +14,13 @@ import com.carservice.common.Language;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
+import com.carservice.support.BrokenConstraint;
 import com.carservice.tenancy.ShopToken;
 import com.carservice.user.Accounts;
 import com.carservice.user.Credentials;
 import com.carservice.user.Passwords;
-import java.sql.SQLException;
 import java.util.Optional;
 import java.util.UUID;
-import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -97,14 +96,14 @@ class RegistrationServiceTest {
     /** Two links for one address, used at the same moment. */
     @Test
     void refusesTheSlowerOfTwoLinks() {
-        doThrow(violationOf("uq_users_email")).when(registrar).create(any(), any(), any());
+        doThrow(BrokenConstraint.named("uq_users_email")).when(registrar).create(any(), any(), any());
 
         assertNotValid(() -> service.confirm(CHOSEN));
     }
 
     @Test
     void doesNotHideAnyOtherViolation() {
-        var bug = violationOf("fk_users_shop");
+        var bug = BrokenConstraint.named("fk_users_shop");
         doThrow(bug).when(registrar).create(any(), any(), any());
 
         assertThatExceptionOfType(DataIntegrityViolationException.class)
@@ -114,11 +113,6 @@ class RegistrationServiceTest {
 
     private static ConfirmRegistrationRequest chosenBehind(String token) {
         return new ConfirmRegistrationRequest(token, "Nord", "Ana Pop", "cheie-dinamometrica", Language.RO);
-    }
-
-    private static DataIntegrityViolationException violationOf(String constraint) {
-        return new DataIntegrityViolationException(
-                "conflict", new ConstraintViolationException("conflict", new SQLException(), constraint));
     }
 
     private static void assertNotValid(Executable call) {

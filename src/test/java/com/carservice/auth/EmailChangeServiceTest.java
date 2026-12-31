@@ -17,14 +17,13 @@ import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
+import com.carservice.support.BrokenConstraint;
 import com.carservice.tenancy.Role;
 import com.carservice.tenancy.ShopToken;
 import com.carservice.tenancy.SignedInUser;
 import com.carservice.user.User;
-import java.sql.SQLException;
 import java.util.Optional;
 import java.util.UUID;
-import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.mockito.stubbing.OngoingStubbing;
@@ -112,14 +111,14 @@ class EmailChangeServiceTest {
     @Test
     void doesNotSayThatTheAddressHasGotAnAccount() {
         prove().thenReturn("hash");
-        doThrow(violationOf("uq_users_email")).when(links).changeEmail(TOKEN.hash(), "hash");
+        doThrow(BrokenConstraint.named("uq_users_email")).when(links).changeEmail(TOKEN.hash(), "hash");
 
         assertRefused(() -> service.confirm(CONFIRMATION));
     }
 
     @Test
     void doesNotHideAnyOtherViolation() {
-        var bug = violationOf("ck_users_email_lowercase");
+        var bug = BrokenConstraint.named("ck_users_email_lowercase");
         prove().thenReturn("hash");
         doThrow(bug).when(links).changeEmail(TOKEN.hash(), "hash");
 
@@ -138,10 +137,5 @@ class EmailChangeServiceTest {
                 .isThrownBy(call::execute)
                 .extracting(ApiException::code)
                 .isEqualTo(ErrorCode.LINK_NOT_VALID);
-    }
-
-    private static DataIntegrityViolationException violationOf(String constraint) {
-        return new DataIntegrityViolationException(
-                "conflict", new ConstraintViolationException("conflict", new SQLException(), constraint));
     }
 }

@@ -127,6 +127,7 @@ class VehicleServiceTest {
     void leavesPastWorkWithTheOwnerWhoSoldTheVehicle() {
         serviceAt(BEFORE_MIDNIGHT).changeCustomer(ME, ownedVehicle(), givenTo(CUSTOMER, CustomerChangeMode.TRANSFER));
 
+        verify(events).publishEvent(new VehicleLocking(ME.shopId(), ID));
         verify(events).publishEvent(new VehicleTransferred(ID));
         verifyNoMoreInteractions(events);
         verifyLogged(AuditAction.CUSTOMER_CHANGED);
@@ -136,6 +137,7 @@ class VehicleServiceTest {
     void correctsThePastWorkOfAVehicleThatWasOnTheWrongCustomer() {
         serviceAt(BEFORE_MIDNIGHT).changeCustomer(ME, ownedVehicle(), givenTo(CUSTOMER, CustomerChangeMode.CORRECTION));
 
+        verify(events).publishEvent(new VehicleLocking(ME.shopId(), ID));
         verify(events).publishEvent(new PastWorkReassigned(ME, ID, FORMER_CUSTOMER, CUSTOMER));
         verifyNoMoreInteractions(events);
         verifyLogged(AuditAction.CUSTOMER_CORRECTED);
@@ -157,7 +159,19 @@ class VehicleServiceTest {
 
         serviceAt(BEFORE_MIDNIGHT).changeCustomer(ME, ownedVehicle(), givenTo(FORMER_CUSTOMER, mode));
 
-        verifyNoInteractions(events);
+        verify(events).publishEvent(new VehicleLocking(ME.shopId(), ID));
+        verifyNoMoreInteractions(events);
+    }
+
+    /** Whoever books it holds the mechanic, and waits for the vehicle. */
+    @Test
+    void letsOthersLockPeopleBeforeItLocksACustomerOrTheVehicle() {
+        serviceAt(BEFORE_MIDNIGHT).changeCustomer(ME, ownedVehicle(), givenTo(CUSTOMER, CustomerChangeMode.TRANSFER));
+
+        var order = inOrder(events, customers, vehicles);
+        order.verify(events).publishEvent(new VehicleLocking(ME.shopId(), ID));
+        order.verify(customers).findAndLockShared(CUSTOMER);
+        order.verify(vehicles).findAndLock(ID);
     }
 
     @Test
@@ -263,6 +277,7 @@ class VehicleServiceTest {
         serviceAt(BEFORE_MIDNIGHT).delete(ME, ID);
 
         var order = inOrder(vehicles, events);
+        order.verify(events).publishEvent(new VehicleLocking(ME.shopId(), ID));
         order.verify(vehicles).findAndLock(ID);
         order.verify(events).publishEvent(new VehicleDeleted(ME.shopId(), ID));
         order.verify(vehicles).delete(any());
@@ -276,7 +291,7 @@ class VehicleServiceTest {
                 ErrorCode.VEHICLE_NOT_FOUND, () -> serviceAt(BEFORE_MIDNIGHT).get(other));
         assertRefused(
                 ErrorCode.VEHICLE_NOT_FOUND, () -> serviceAt(BEFORE_MIDNIGHT).delete(ME, other));
-        verifyNoInteractions(events);
+        verify(events, never()).publishEvent(any(VehicleDeleted.class));
     }
 
     /** The maintenance goes by it. */
