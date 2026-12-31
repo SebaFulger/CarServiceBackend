@@ -43,6 +43,14 @@ first=$(nonce)
 script=$(grep -oE '[a-z]+-[A-Z0-9]{8}\.js' "$ANSWERS/body" | sed -n 1p)
 expect_status 200 "a page inside the app" ask "$SITE/vehicles"
 [[ $(nonce) != "$first" ]] || fail "the page: the nonce does not change"
+# The pages of customers, who have no account. Whatever follows the # of their links never gets here.
+for page in /s /m; do
+  expect_status 200 "$page" ask "$SITE$page"
+  plain_answer "$page"
+  expect_header "$page" Cache-Control no-store
+done
+expect_status 404 "a link that stops messages, made up" send "$SITE/api/v1/messages/link" --data '{"token":"AAAAAAAAAAAAAAAAAAAAAA"}'
+expect_code "a link that stops messages, made up" LINK_NOT_VALID
 maps=$(compose exec -T web find /srv/web -name '*.map')
 [[ -z $maps ]] || fail "source maps are in the image"
 ok "the page is complete, with a new nonce each time"

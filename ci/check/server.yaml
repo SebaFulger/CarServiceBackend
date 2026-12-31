@@ -6,6 +6,8 @@ services:
   api:
     image: ${PROJECT}-api
     volumes: ["${ANSWERS}/server/cacerts:/opt/java/openjdk/lib/security/cacerts:ro"]
+    # What is due is looked for every two seconds, and not every 15 minutes.
+    environment: { APP_MESSAGES_PLANCRON: "*/2 * * * * *" }
   backups:
     volumes: ["${ANSWERS}/sleep:/usr/local/bin/sleep:ro"]
     healthcheck: { interval: 1s, start_period: 1s }

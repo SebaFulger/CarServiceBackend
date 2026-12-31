@@ -61,7 +61,8 @@ sed -e 's/^SITE_DOMAIN=.*/SITE_DOMAIN=carservice.test/' -e 's|^WEB_FILES_ORIGIN=
   -e '/_DSN=$/!s/=$/=x/' deploy/.env.example >"$server/.env"
 sed -e 's/^APP_MAIL_FROM=.*/APP_MAIL_FROM=no-reply@carservice.test/' -e 's/^APP_MAIL_SUPPORT=.*/APP_MAIL_SUPPORT=help@carservice.test/' \
   -e 's/^#APP_SMS_PROVIDER=.*/APP_SMS_PROVIDER=smsapi/' -e "s/^#APP_SMS_TOKEN=.*/APP_SMS_TOKEN=$SMS_TOKEN/" \
-  -e 's/^#APP_SMS_SENDER=.*/APP_SMS_SENDER=CarService/' \
+  -e 's/^#APP_SMS_SENDER=.*/APP_SMS_SENDER=CarService/' -e 's/^#APP_MESSAGES_FROM=.*/APP_MESSAGES_FROM=messages@carservice.test/' \
+  -e 's/^#APP_MESSAGES_FROMHOUR=.*/APP_MESSAGES_FROMHOUR=0/' -e 's/^#APP_MESSAGES_TOHOUR=.*/APP_MESSAGES_TOHOUR=24/' \
   -e 's/^SPRING_MAIL_HOST=.*/SPRING_MAIL_HOST=mail/' -e 's/^#APP_CLIENTS_MINIMUM=.*/APP_CLIENTS_MINIMUM=2.0.0/' \
   -e '/_SECRET=$/!s/=$/=x/' -e "s|_SECRET=\$|&$(openssl rand -base64 32)|" deploy/api.env.example >"$server/api.env"
 mkdir "$ANSWERS/bin"

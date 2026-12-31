@@ -56,6 +56,21 @@ states() {
   sql "SELECT string_agg(name || ' ' || status || ' ' || coalesce(to_char(closed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD'), 'open'), ', ' ORDER BY id)
        FROM shops WHERE id <> '$shop'"
 }
+# comes_tomorrow <digit> <name>: a customer of the shop who agreed to emails and has an appointment tomorrow.
+comes_tomorrow() {
+  sql "INSERT INTO customers (id, shop_id, name, email, email_consent_at, version, created_at, updated_at)
+       VALUES ('00000000-0000-7000-a000-00000000000$1', '$shop', '$2', '$2@customer.test', now(), 0, now(), now());
+       INSERT INTO vehicles (id, shop_id, customer_id, license_plate, brand, model, version, created_at, updated_at)
+       SELECT id, shop_id, id, 'CJ0$1MSG', 'Dacia', 'Logan', 0, now(), now() FROM customers WHERE name = '$2';
+       INSERT INTO appointments (id, shop_id, kind, status, vehicle_id, customer_id, starts_at, ends_at, version, created_at, updated_at)
+       SELECT id, shop_id, 'VISIT', 'CONFIRMED', id, id, day + interval '10 hours', day + interval '11 hours', 0, now(), now()
+       FROM customers, LATERAL (SELECT date_trunc('day', now(), 'Europe/Bucharest') + interval '1 day' AS day) AS tomorrow WHERE name = '$2'"
+}
+letters_to() { server exec -T mail wget -q -O - "http://127.0.0.1:8025/api/v1/search?query=to:$1@customer.test" | grep -oE '"messages_count":[0-9]+' | cut -d : -f 2; }
+got_one() { [[ $(letters_to "$1") == 1 ]]; }
+told() { sql "SELECT status || coalesce(' ' || reason, '') FROM customer_messages JOIN customers ON customers.id = customer_id WHERE name = '$1'"; }
+is_sent() { [[ $(told waiting) == SENT && $(told unplanned) == SENT ]]; }
+is_restored() { [[ $(told waiting) == 'SKIPPED RESTORED' && $(told unplanned) == 'SKIPPED RESTORED' ]]; }
 discard() { on_server "$ANSWERS/server/releases/r1-1/discard-unknown-files.sh" "$ANSWERS/bucket" >"$ANSWERS/discard" 2>&1; }
 
 # --- One is made ---
@@ -68,8 +83,8 @@ look || fail "a new server has no backup: $(cat "$ANSWERS/look")"
 # As on a new server, where the database that is replaced has nothing in it.
 restore "$(find "$backups" -name '*Z-nightly.dump')" || { cat "$ANSWERS/restore" >&2; fail "restore.sh does not work on an empty database"; }
 rm "$backups"/*-restore.dump
-sql "INSERT INTO shops (id, name, logo_key, currency, time_zone, status, version, created_at, updated_at)
-     VALUES ('$shop', 'Before', '$logo', 'RON', 'Europe/Bucharest', 'ACTIVE', 0, now(), now());
+sql "INSERT INTO shops (id, name, phone, logo_key, currency, time_zone, status, version, created_at, updated_at)
+     VALUES ('$shop', 'Before', '0744123456', '$logo', 'RON', 'Europe/Bucharest', 'ACTIVE', 0, now(), now());
      INSERT INTO users (id, shop_id, email, full_name, password_hash, role, active, version, created_at, updated_at)
      SELECT id, id, 'before@restore.test', 'Before', 'x', 'OWNER', true, 0, now(), now() FROM shops;
      INSERT INTO user_sessions (id, shop_id, user_id, client, created_at, expires_at)
@@ -84,8 +99,22 @@ sql "INSERT INTO shops (id, name, currency, time_zone, status, closed_at, versio
      SELECT id::uuid, name, 'RON', 'Europe/Bucharest', status, closed_at::timestamptz, 0, now() - interval '9 days', now() - interval '9 days'
      FROM (VALUES ('$closed', 'closed', 'ACTIVE', NULL), ('$opened', 'opened', 'SUSPENDED', '$(days_ago 9 %Y-%m-%d) 12:00Z'),
                   ('$suspended', 'suspended', 'ACTIVE', NULL)) AS s (id, name, status, closed_at)"
+# Two customers hear of their appointment. Then the clock goes back to before that, for the backup: one message waits, and the
+# other is not planned yet.
+sql "INSERT INTO shop_settings (id, shop_id, notify_appointments, version, created_at, updated_at) VALUES ('$shop', '$shop', true, 0, now(), now())"
+comes_tomorrow 1 waiting
+comes_tomorrow 2 unplanned
+{ wait_for got_one waiting && wait_for got_one unplanned; } || fail "nobody is told of an appointment tomorrow: $(told waiting), $(told unplanned)"
+wait_for is_sent || fail "messages that arrived are $(told waiting), $(told unplanned)"
+server stop api >/dev/null 2>&1
+sent=$(sql "SELECT jsonb_agg(m) FROM customer_messages m")
+sql "DELETE FROM customer_messages WHERE customer_id <> '00000000-0000-7000-a000-000000000001';
+     UPDATE customer_messages SET status = 'WAITING', sent_at = NULL, link_hash = NULL, attempts = 0, due_at = now()"
 night_falls
 wait_for is_saved || fail "nobody made a backup in the night"
+sql "DELETE FROM customer_messages;
+     INSERT INTO customer_messages SELECT * FROM jsonb_populate_recordset(NULL::customer_messages, '$sent')"
+server start --wait api >/dev/null 2>&1
 sleep 3
 good=$(nightly)
 [[ $(wc -l <<<"$good") -eq 1 ]] || fail "one night has several backups: $good"
@@ -133,6 +162,14 @@ grep -q After <<<"$(server exec -T db pg_restore --data-only --table shops --fil
   || fail "of the files that only the replaced database knew, these are deleted in 30 days: $(goes_in_30_days)"
 ok "a backup can be restored, half a one is refused, and nobody who was erased is forgotten"
 
+wait_for is_restored || fail "after a restore, what may have been sent is $(told waiting) and $(told unplanned)"
+grep -q 'are not sent: 1\.' "$ANSWERS/restore" || fail "restore.sh does not say how many messages it has dropped: $(cat "$ANSWERS/restore")"
+# Only a new message shows that they leave again, and that the ones above had their chance.
+comes_tomorrow 3 later
+wait_for got_one later || fail "after a restore, no message leaves any more: $(told later)"
+{ got_one waiting && got_one unplanned; } || fail "after a restore, customers have $(letters_to waiting) and $(letters_to unplanned) messages instead of one"
+ok "after a restore nobody gets a message twice, and new ones leave"
+
 # As after the loss of a server: all that is known of the files is what lies in the bucket.
 printf '%s\r\n' "$photo" "$logo" "$new_photo" "$nobodys" "$nobodys" 'logs/today.txt' >"$ANSWERS/bucket"
 for _ in 1 2; do discard || fail "the list of a bucket is refused: $(cat "$ANSWERS/discard")"; done
@@ -151,6 +188,7 @@ ok "a file that the database in use knows stays, all others go after 30 days, al
 sql "UPDATE shops SET status = 'ACTIVE', closed_at = NULL, updated_at = now() WHERE id = '$closed'"
 restore "$good" || { cat "$ANSWERS/restore" >&2; fail "restore.sh does not work a third time"; }
 [[ $(states) == 'closed ACTIVE open, opened ACTIVE open, suspended SUSPENDED open' ]] || fail "after a third restore the shops are: $(states)"
+{ got_one waiting && got_one unplanned && got_one later; } || fail "after three restores, customers have $(letters_to waiting), $(letters_to unplanned) and $(letters_to later) messages instead of one"
 ok "a shop that was closed, opened or suspended after the backup stays so"
 
 # --- One fails ---

@@ -32,6 +32,17 @@ done
 [[ $status == 429 ]] || fail "a forged address gets around the limit for sign-ins"
 expect_code "too many sign-ins" RATE_LIMITED
 
+# Guessing the links of customers: 60 a minute for one address, for shared reports and for stopping messages together.
+for n in $(seq 70); do
+  path=messages/link
+  if ((n % 2)); then path=share/report; fi
+  status=$(send "$SITE/api/v1/$path" --data '{"token":"AAAAAAAAAAAAAAAAAAAAAA"}')
+  if [[ $status == 429 ]]; then break; fi
+  [[ $status == 404 ]] || fail "a made-up link gets $status from $path instead of 404"
+done
+[[ $status == 429 && $n -ge 50 ]] || fail "after $n made-up links of customers the answer is $status, instead of 429 after 60"
+expect_code "too many links of customers" RATE_LIMITED
+
 # From here on the container of nginx is the client, so these requests have another address again.
 from_web=(compose exec -T web curl --silent --max-time 30 --output /dev/null --write-out '%{http_code}\n')
 status=$("${from_web[@]}" http://web:8080/api/v1/auth/login \
