@@ -22,6 +22,7 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.library.Architectures.LayeredArchitecture;
 import jakarta.annotation.security.PermitAll;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.persistence.Entity;
@@ -33,6 +34,7 @@ import jakarta.persistence.OneToOne;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -63,217 +65,45 @@ class ArchitectureTest {
                     || annotation.getRawType().isEquivalentTo(Query.class)
                             && annotation.as(Query.class).nativeQuery());
 
+    /** A package may use those of the lines below its own. */
+    private static final List<Set<String>> LAYERS = List.of(
+            Set.of("auth"),
+            Set.of("push"),
+            Set.of("document", "offline"),
+            Set.of("erasure"),
+            Set.of("attachment"),
+            Set.of("servicerecord"),
+            Set.of("appointment"),
+            Set.of("maintenance"),
+            Set.of("jobtemplate"),
+            Set.of("vehicle"),
+            Set.of("customer"),
+            Set.of("user"),
+            Set.of("shop"),
+            Set.of("mail", "storage", "audit", "requestkey"),
+            Set.of("tenancy"),
+            Set.of("common"));
+
     /** The other direction is an application event. */
     @ArchTest
-    static final ArchRule featuresUseOnlyTheOnesBelowThem = layeredArchitecture()
-            .consideringOnlyDependenciesInLayers()
-            .layer("auth")
-            .definedBy("com.carservice.auth..")
-            .layer("push")
-            .definedBy("com.carservice.push..")
-            .layer("document")
-            .definedBy("com.carservice.document..")
-            .layer("offline")
-            .definedBy("com.carservice.offline..")
-            .layer("erasure")
-            .definedBy("com.carservice.erasure..")
-            .layer("attachment")
-            .definedBy("com.carservice.attachment..")
-            .layer("servicerecord")
-            .definedBy("com.carservice.servicerecord..")
-            .layer("appointment")
-            .definedBy("com.carservice.appointment..")
-            .layer("maintenance")
-            .definedBy("com.carservice.maintenance..")
-            .layer("jobtemplate")
-            .definedBy("com.carservice.jobtemplate..")
-            .layer("vehicle")
-            .definedBy("com.carservice.vehicle..")
-            .layer("customer")
-            .definedBy("com.carservice.customer..")
-            .layer("user")
-            .definedBy("com.carservice.user..")
-            .layer("shop")
-            .definedBy("com.carservice.shop..")
-            .layer("mail")
-            .definedBy("com.carservice.mail..")
-            .layer("storage")
-            .definedBy("com.carservice.storage..")
-            .layer("audit")
-            .definedBy("com.carservice.audit..")
-            .layer("requestkey")
-            .definedBy("com.carservice.requestkey..")
-            .layer("tenancy")
-            .definedBy("com.carservice.tenancy..")
-            .layer("common")
-            .definedBy("com.carservice.common..")
-            .whereLayer("auth")
-            .mayNotBeAccessedByAnyLayer()
-            .whereLayer("push")
-            .mayOnlyBeAccessedByLayers("auth")
-            .whereLayer("document")
-            .mayOnlyBeAccessedByLayers("auth", "push")
-            .whereLayer("offline")
-            .mayNotBeAccessedByAnyLayer()
-            .whereLayer("erasure")
-            .mayOnlyBeAccessedByLayers("auth", "push", "document")
-            .whereLayer("attachment")
-            .mayOnlyBeAccessedByLayers("auth", "push", "document", "offline", "erasure")
-            .whereLayer("servicerecord")
-            .mayOnlyBeAccessedByLayers("auth", "push", "document", "offline", "erasure", "attachment")
-            .whereLayer("appointment")
-            .mayOnlyBeAccessedByLayers("auth", "push", "document", "offline", "erasure", "attachment", "servicerecord")
-            .whereLayer("maintenance")
-            .mayOnlyBeAccessedByLayers(
-                    "auth", "push", "document", "offline", "erasure", "attachment", "servicerecord", "appointment")
-            .whereLayer("jobtemplate")
-            .mayOnlyBeAccessedByLayers(
-                    "auth",
-                    "push",
-                    "document",
-                    "offline",
-                    "erasure",
-                    "attachment",
-                    "servicerecord",
-                    "appointment",
-                    "maintenance")
-            .whereLayer("vehicle")
-            .mayOnlyBeAccessedByLayers(
-                    "auth",
-                    "push",
-                    "document",
-                    "offline",
-                    "erasure",
-                    "attachment",
-                    "servicerecord",
-                    "appointment",
-                    "maintenance",
-                    "jobtemplate")
-            .whereLayer("customer")
-            .mayOnlyBeAccessedByLayers(
-                    "auth",
-                    "push",
-                    "document",
-                    "offline",
-                    "erasure",
-                    "attachment",
-                    "servicerecord",
-                    "appointment",
-                    "maintenance",
-                    "jobtemplate",
-                    "vehicle")
-            .whereLayer("user")
-            .mayOnlyBeAccessedByLayers(
-                    "auth",
-                    "push",
-                    "document",
-                    "offline",
-                    "erasure",
-                    "attachment",
-                    "servicerecord",
-                    "appointment",
-                    "maintenance",
-                    "jobtemplate",
-                    "vehicle",
-                    "customer")
-            .whereLayer("shop")
-            .mayOnlyBeAccessedByLayers(
-                    "auth",
-                    "push",
-                    "document",
-                    "offline",
-                    "erasure",
-                    "attachment",
-                    "servicerecord",
-                    "appointment",
-                    "maintenance",
-                    "jobtemplate",
-                    "vehicle",
-                    "customer",
-                    "user")
-            .whereLayer("mail")
-            .mayOnlyBeAccessedByLayers(
-                    "auth",
-                    "push",
-                    "document",
-                    "offline",
-                    "erasure",
-                    "attachment",
-                    "servicerecord",
-                    "appointment",
-                    "maintenance",
-                    "jobtemplate",
-                    "vehicle",
-                    "customer",
-                    "user",
-                    "shop")
-            .whereLayer("storage")
-            .mayOnlyBeAccessedByLayers(
-                    "auth",
-                    "push",
-                    "document",
-                    "offline",
-                    "erasure",
-                    "attachment",
-                    "servicerecord",
-                    "appointment",
-                    "maintenance",
-                    "jobtemplate",
-                    "vehicle",
-                    "customer",
-                    "user",
-                    "shop")
-            .whereLayer("audit")
-            .mayOnlyBeAccessedByLayers(
-                    "auth",
-                    "push",
-                    "document",
-                    "offline",
-                    "erasure",
-                    "attachment",
-                    "servicerecord",
-                    "appointment",
-                    "maintenance",
-                    "jobtemplate",
-                    "vehicle",
-                    "customer",
-                    "user",
-                    "shop")
-            .whereLayer("requestkey")
-            .mayOnlyBeAccessedByLayers(
-                    "auth",
-                    "push",
-                    "document",
-                    "offline",
-                    "erasure",
-                    "attachment",
-                    "servicerecord",
-                    "appointment",
-                    "maintenance",
-                    "jobtemplate",
-                    "vehicle",
-                    "customer",
-                    "user",
-                    "shop")
-            .whereLayer("tenancy")
-            .mayOnlyBeAccessedByLayers(
-                    "auth",
-                    "push",
-                    "document",
-                    "offline",
-                    "erasure",
-                    "attachment",
-                    "servicerecord",
-                    "appointment",
-                    "maintenance",
-                    "jobtemplate",
-                    "vehicle",
-                    "customer",
-                    "user",
-                    "shop",
-                    "mail",
-                    "audit",
-                    "requestkey");
+    static final ArchRule featuresUseOnlyTheOnesBelowThem = inLayers();
+
+    private static ArchRule inLayers() {
+        LayeredArchitecture rule = layeredArchitecture().consideringOnlyDependenciesInLayers();
+        for (String name : LAYERS.stream().flatMap(Set::stream).toList()) {
+            rule = rule.layer(name).definedBy("com.carservice." + name + "..");
+        }
+        List<String> above = new ArrayList<>();
+        for (Set<String> layer : LAYERS) {
+            for (String name : layer) {
+                rule = above.isEmpty()
+                        ? rule.whereLayer(name).mayNotBeAccessedByAnyLayer()
+                        : rule.whereLayer(name).mayOnlyBeAccessedByLayers(above.toArray(String[]::new));
+            }
+            above.addAll(layer);
+        }
+        return rule;
+    }
 
     /** A platform admin never sees shop data, so nothing of the platform area can even reach it (ADR 0009). */
     @ArchTest
