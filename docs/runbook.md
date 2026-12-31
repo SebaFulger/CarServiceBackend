@@ -535,7 +535,7 @@ docker exec carservice-db-1 psql -U postgres carservice \
 | `SENT` | The provider has taken it. Whether it arrived only the account of the provider knows |
 | `UNKNOWN` | **It was handed over and there was no clear answer.** It may have arrived or not, and nobody can know from here. It is marked so before it is sent, so for some seconds this is normal, and it also stays if the API was stopped in that moment. It is **never sent again, and nobody should make it wait again by hand:** the customer could get it twice. The shop sees "Nu știm dacă a ajuns" and calls |
 | `FAILED` | The address was refused, or the provider did for a whole day |
-| `SKIPPED` | It was not sent, and `reason` says why. `RESTORED`: the database was restored |
+| `SKIPPED` | It was not sent, and `reason` says why. `RESTORED`: the database was restored. None: one of us dropped it, as below |
 
 ### Stop all messages at once
 
@@ -554,8 +554,11 @@ not leave, drop it **before** you take the line out:
 
 ```bash
 docker exec carservice-db-1 psql -U postgres carservice \
-  -c "UPDATE customer_messages SET status = 'SKIPPED', reason = 'STOPPED' WHERE status = 'WAITING'"
+  -c "UPDATE customer_messages SET status = 'SKIPPED', reason = NULL WHERE status = 'WAITING'"
 ```
+
+Without a reason the shops read "Nu a plecat. Sună clientul.", which is what they should do. **Never write a reason here:** each
+says something that is not true, such as `STOPPED`, that the customer wants no more messages.
 
 While messages are stopped, the alert `MessagesWait` is true. That is right: somebody should remember it.
 
@@ -576,13 +579,17 @@ SELECT s.name, count(*) AS stopped_them FROM customers c JOIN shops s ON s.id = 
  WHERE c.messages_stopped_at > now() - interval '30 days' GROUP BY s.id, s.name ORDER BY 2 DESC LIMIT 20;
 ```
 
-1. Switch off the messages of this shop. Everything else goes on working for it, and what waits is not sent. It has to say
-   `UPDATE 1`:
+1. Switch off the messages of this shop and drop what waits. Everything else goes on working for it. Type the whole block. The
+   first line has to say `UPDATE 1`, otherwise `ROLLBACK`. Without the second one the API drops them itself, but the shop
+   reads that something has changed, and not that it has to call:
 
    ```sql
+   BEGIN;
    UPDATE shop_settings SET notify_appointments = false, notify_inspection = false, notify_insurance = false,
           notify_road_tax = false, notify_maintenance = false, version = version + 1, updated_at = now()
     WHERE shop_id = '<shop_id>';
+   UPDATE customer_messages SET status = 'SKIPPED', reason = NULL WHERE shop_id = '<shop_id>' AND status = 'WAITING';
+   COMMIT;
    ```
 
 2. Write to its owners what is wrong, such as a type of work with an odd name, a wrong year in many papers, or consents that
