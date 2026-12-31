@@ -271,7 +271,8 @@ then the restore can be undone, though what was entered after it is lost: run `r
 
 **No customer gets a message twice.** What waited in the backup is dropped, and what is due at that moment is noted and not
 sent, because it may have left after the backup. So some customers are not told once. They are on the page "De sunat" of
-their shop: tell the owners to look there. This is also done when a restore is undone. Never restore with `pg_restore` by
+their shop: tell the owners to look there. Whoever said no to messages after the backup still gets none: the script carries
+that over from the database it replaces, and says for how many. This is also done when a restore is undone. Never restore with `pg_restore` by
 hand and start the API on it: it would write to all of them again.
 
 **If the database is lost together with its server,** see [below](#the-server-and-its-database-are-both-lost).
@@ -347,10 +348,12 @@ What is left is the newest backup that someone has copied elsewhere, the two fil
 and the bucket.
 
 1. Set up a new server, see [Once: a server](#once-a-server), with the old `.env` and `api.env`. **Before the first deploy
-   add this line to `api.env`.** It holds the job that erases every night at 00:30 UTC, until step 3 is done:
+   add these lines to `api.env`.** They hold the job that erases every night at 00:30 UTC, and all messages to customers,
+   until step 3 is done:
 
    ```text
    APP_ERASURE_CRON=-
+   APP_MESSAGES_SENDCRON=-
    ```
 
    Then deploy the release that ran last.
@@ -358,6 +361,9 @@ and the bucket.
 3. **People who were erased after this backup are back, and nothing here knows who they were.** Ask each owner whom they
    have erased since then, and have them do it again. Whoever has deleted their own account since then has it again, with
    the old password, and has to delete it once more: ask the owners who that was.
+
+   **Customers who have stopped the messages since then would get them again.** Nothing here knows who they were. Ask each
+   owner who has said no since then, and have them take the consents back on the pages of these customers.
 
    A shop that was closed or suspended since then is open again: ask, and
    look at your emails.
@@ -377,9 +383,9 @@ and the bucket.
    ```
 
    Whoever wanted a shop back has written to `APP_MAIL_SUPPORT`, so look there first, then ask the owners. Open in
-   `/admin` those that were open. **Only then take the line out of `api.env` and deploy the same release again.** Do not
-   wait for longer than a week: until then nobody is erased whose time has come. If the line was forgotten in step 1, all
-   of this has to be done before 00:30 UTC, or add it now and deploy again.
+   `/admin` those that were open. **Only then take both lines out of `api.env` and deploy the same release again.** Do not
+   wait for longer than a week: until then nobody is erased whose time has come. If the lines were forgotten in step 1, add
+   them now and deploy again: the first one has to be there before 00:30 UTC.
 4. Files that were sent after the backup are in the bucket, but no page shows them and nothing will ever delete them. The
    key of the API cannot list the bucket. So make another one at the provider that can only list it. On your own computer,
    write it in a file `bucket.env`:

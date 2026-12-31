@@ -46,31 +46,6 @@ if [[ $(sql --command "SELECT count(*) FROM pg_database WHERE datname = 'carserv
   mv "$home/backups/unfinished" "$home/backups/$(date -u +%Y%m%dT%H%M%SZ)-restore.dump"
 fi
 
-# What waits in a backup may have left since, and so may what is due and not in it yet. The first is dropped here. The mark
-# has the API note the second without sending it (ADR 0023). A shop without settings gets a row, because it may have made
-# them after the backup. Prints nothing if this database knows no messages.
-hold_messages() {
-  sql --dbname carservice --single-transaction <<'SQL'
-SELECT statement FROM (VALUES
-    (1, $$INSERT INTO shop_settings (id, shop_id, version, created_at, updated_at)
-          SELECT gen_random_uuid(), id, 0, now(), now() FROM shops ON CONFLICT (shop_id) DO NOTHING$$),
-    (2, $$UPDATE shop_settings SET messages_held = true$$),
-    (3, $$WITH dropped AS (UPDATE customer_messages SET status = 'SKIPPED', reason = 'RESTORED' WHERE status = 'WAITING' RETURNING 1)
-          SELECT count(*) FROM dropped$$)) AS hold (place, statement)
- WHERE EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'shop_settings' AND column_name = 'messages_held')
- ORDER BY place \gexec
-SQL
-}
-
-echo "Restoring $file"
-in_database pg_restore --username postgres --dbname postgres --clean --if-exists --create --exit-on-error <"$file"
-# First of all, because a deploy after a failure would start the API.
-held=$(hold_messages)
-sql --dbname carservice --command "UPDATE user_sessions SET revoked_at = now() WHERE revoked_at IS NULL"
-sql --dbname carservice <<'SQL'
-SELECT 'DELETE FROM platform_admin_sessions' WHERE to_regclass('platform_admin_sessions') IS NOT NULL \gexec
-SQL
-
 # columns_in <dump> <table> <column>...: these columns of all rows, with tabs in between. Nothing if the dump has no such
 # table or lacks one of the columns, because it can be older than either.
 columns_in() {
@@ -100,6 +75,65 @@ in_replaced() {
   done | sort -u
 }
 
+# After a restore nobody may be told a second time what they were told after the backup, or again after they said no (ADR
+# 0023). So what waits is dropped, and the mark has the API note what is due without sending it. A shop without settings
+# gets the usual ones for that, because it may have made them after the backup. RestoredMessagesIT runs the same statements.
+has_messages() { sql --dbname carservice --command "SELECT to_regclass('customer_messages') IS NOT NULL"; }
+quieten_messages() {
+  local dropped consents refused
+  dropped=$(sql --dbname carservice --single-transaction <<'SQL'
+INSERT INTO opening_hours (id, shop_id, weekday, opens, closes)
+SELECT gen_random_uuid(), shops.id, weekday, '08:00', '17:00' FROM shops, generate_series(1, 5) AS weekday
+ WHERE NOT EXISTS (SELECT FROM shop_settings WHERE shop_id = shops.id);
+INSERT INTO shop_settings (id, shop_id, version, created_at, updated_at, messages_held)
+SELECT gen_random_uuid(), id, 0, now(), now(), true FROM shops
+    ON CONFLICT (shop_id) DO UPDATE SET messages_held = true;
+WITH dropped AS (
+  UPDATE customer_messages SET status = 'SKIPPED', reason = 'RESTORED' WHERE status = 'WAITING' RETURNING 1)
+SELECT count(*) FROM dropped;
+SQL
+  )
+  echo "Messages to customers that waited and are not sent: $dropped. The shops find whom to call on their list."
+
+  consents=$(in_replaced customers id sms_consent_at email_consent_at marketing_consent_at messages_stopped_at updated_at)
+  if [[ -z $consents ]]; then return; fi
+  refused=$(sql --dbname carservice --single-transaction <<SQL
+CREATE TEMPORARY TABLE carried (id uuid, sms_consent_at timestamptz, email_consent_at timestamptz,
+                                marketing_consent_at timestamptz, messages_stopped_at timestamptz, updated_at timestamptz);
+COPY carried FROM STDIN;
+$consents
+\.
+WITH changed AS (
+  UPDATE customers
+     SET sms_consent_at = CASE WHEN newest.sms_consent_at IS NOT NULL THEN customers.sms_consent_at END,
+         email_consent_at = CASE WHEN newest.email_consent_at IS NOT NULL THEN customers.email_consent_at END,
+         marketing_consent_at = CASE WHEN newest.marketing_consent_at IS NOT NULL THEN customers.marketing_consent_at END,
+         messages_stopped_at = coalesce(newest.messages_stopped_at, customers.messages_stopped_at),
+         updated_at = newest.updated_at, version = version + 1
+    FROM (SELECT DISTINCT ON (id) * FROM carried ORDER BY id, updated_at DESC) AS newest
+   WHERE customers.id = newest.id AND newest.updated_at > customers.updated_at
+     AND (customers.sms_consent_at IS NOT NULL AND newest.sms_consent_at IS NULL
+          OR customers.email_consent_at IS NOT NULL AND newest.email_consent_at IS NULL
+          OR customers.marketing_consent_at IS NOT NULL AND newest.marketing_consent_at IS NULL
+          OR newest.messages_stopped_at IS NOT NULL
+             AND newest.messages_stopped_at IS DISTINCT FROM customers.messages_stopped_at)
+  RETURNING 1)
+SELECT count(*) FROM changed;
+SQL
+  )
+  echo "Customers who said no to messages after the backup, and still do: $refused."
+}
+
+echo "Restoring $file"
+in_database pg_restore --username postgres --dbname postgres --clean --if-exists --create --exit-on-error <"$file"
+# Before everything else: after a failure, a deploy would start the API.
+had_messages=$(has_messages)
+if [[ $had_messages == t ]]; then quieten_messages; fi
+sql --dbname carservice --command "UPDATE user_sessions SET revoked_at = now() WHERE revoked_at IS NULL"
+sql --dbname carservice <<'SQL'
+SELECT 'DELETE FROM platform_admin_sessions' WHERE to_regclass('platform_admin_sessions') IS NOT NULL \gexec
+SQL
+
 # Before the API starts, because a shop that was opened again after the backup must not be erased as a closed one. Its owners
 # know the day on which a closed shop goes, so that stays too. For each shop the row that was changed last counts.
 states=$(in_replaced shops id status closed_at updated_at)
@@ -127,10 +161,10 @@ fi
 # This also adds what the schema of an older backup does not have, such as the table for the next step.
 echo "Starting the API"
 compose start --wait --wait-timeout 180 api
-# In a backup from before there were messages, every shop has them switched off, so this is in time.
-if [[ -z $held ]]; then held=$(hold_messages); fi
-if [[ -n $held ]]; then
-  echo "Messages to customers that waited and are not sent: $held. What else is due now is not sent either, and is on the list of whom to call."
+# For a backup from before there were messages. That is in time, because every shop has them switched off then.
+if [[ $had_messages == f ]]; then
+  has_messages=$(has_messages)
+  if [[ $has_messages == t ]]; then quieten_messages; fi
 fi
 
 erased=$(in_replaced erasures subject kind shop_id erased_at)
