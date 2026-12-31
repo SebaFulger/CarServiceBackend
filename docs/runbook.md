@@ -245,6 +245,9 @@ cd /opt/carservice && cat releases.log && ls backups/
 **If the release did the damage, first go back to the one before it** by running that one's `deploy.sh`. The restore
 starts whatever release is there, and the bad one would damage the restored data again.
 
+**Never restore data of production on staging** without `APP_MESSAGES_SENDCRON=-` in its `api.env`, deployed before the restore,
+and with `APP_SMS_PROVIDER` empty. Otherwise real customers get messages from staging. Leave both like that as long as the data is there.
+
 Then run the script of the release that is there now:
 
 ```bash
