@@ -14,7 +14,7 @@ grep -q '"licensePlate":"CJ' "$ANSWERS/body" || fail "vehicles: no demo vehicle 
 ok "a demo account signs in and sees its vehicles"
 
 # logs.sh looks for all of this in the logs.
-printf '%s\n' SB77QAX WMARK7700TEST4242 Zefirelu 0799123987 marker-customer@leak.test Zmarkterm cheie-dinamometrica "$token" >"$ANSWERS/private"
+printf '%s\n' SB77QAX WMARK7700TEST4242 Zefirelu 0799123987 marker-customer@leak.test Zmarkterm cheie-dinamometrica "$token" "$SMS_TOKEN" >"$ANSWERS/private"
 customer='{"name":"Zefirelu","phone":"0799123987","email":"marker-customer@leak.test"}'
 expect_status 201 "a new customer" send "$SITE/api/v1/customers" "${signed_in[@]}" --data "$customer"
 customer=$(sed -n 's/^{"id":"\([^"]*\)".*/\1/p' "$ANSWERS/body")

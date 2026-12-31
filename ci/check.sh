@@ -46,6 +46,9 @@ clean_up() {
 }
 trap clean_up EXIT
 
+# Nobody checks it: no customer here agrees to SMS. server.sh and logs.sh look for places where it must not be.
+SMS_TOKEN=marker$(openssl rand -hex 16)
+export SMS_TOKEN
 # The folders of a server, with every setting that a deploy asks for filled in. The proxy with HTTPS is started from them,
 # and so is a second stack, with the API, the database and the backups of a server.
 server=$ANSWERS/server
@@ -57,6 +60,8 @@ sed -e 's/^SITE_DOMAIN=.*/SITE_DOMAIN=carservice.test/' -e 's|^WEB_FILES_ORIGIN=
   -e 's/^WEB_ANDROID_CERTIFICATE=.*/WEB_ANDROID_CERTIFICATE=AB:CD:EF/' \
   -e '/_DSN=$/!s/=$/=x/' deploy/.env.example >"$server/.env"
 sed -e 's/^APP_MAIL_FROM=.*/APP_MAIL_FROM=no-reply@carservice.test/' -e 's/^APP_MAIL_SUPPORT=.*/APP_MAIL_SUPPORT=help@carservice.test/' \
+  -e 's/^#APP_SMS_PROVIDER=.*/APP_SMS_PROVIDER=smsapi/' -e "s/^#APP_SMS_TOKEN=.*/APP_SMS_TOKEN=$SMS_TOKEN/" \
+  -e 's/^#APP_SMS_SENDER=.*/APP_SMS_SENDER=CarService/' \
   -e 's/^SPRING_MAIL_HOST=.*/SPRING_MAIL_HOST=mail/' -e 's/^#APP_CLIENTS_MINIMUM=.*/APP_CLIENTS_MINIMUM=2.0.0/' \
   -e '/_SECRET=$/!s/=$/=x/' -e "s|_SECRET=\$|&$(openssl rand -base64 32)|" deploy/api.env.example >"$server/api.env"
 mkdir "$ANSWERS/bin"

@@ -144,7 +144,7 @@ expect_file() {
   expect_header "$1" Cache-Control "public, max-age=3600"
   [[ $(cat "$ANSWERS/body") == "$2" ]] || fail "$1 is not what the systems expect: $(cat "$ANSWERS/body")"
 }
-# Not /s: whoever opens a share link is a customer (ADR 0019).
+# Not /s and /m: whoever opens a share link or stops messages is a customer (ADR 0019).
 expect_file "$apple" '{"applinks":{"details":[{"appIDs":["TEAM123456.ro.carservice.app.staging"],"components":[{"/":"/confirm-registration"},{"/":"/accept-invitation"},{"/":"/reset-password"},{"/":"/confirm-email"},{"/":"/vehicles/*"},{"/":"/service-records/*"}]}]}}'
 expect_file "$google" '[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"ro.carservice.app.staging","sha256_cert_fingerprints":["AB:CD:EF"]}}]'
 ok "links open the apps that the settings name, and none without them"

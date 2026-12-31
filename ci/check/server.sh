@@ -27,6 +27,13 @@ ports=$(awk '$1 == "host_ip:" { ip = $2 } $1 == "target:" { target = $2 } $1 == 
 [[ $ports == "0.0.0.0:443:8443 0.0.0.0:80:8080 127.0.0.1:8430:3000" ]] || fail "a server opens other ports: $ports"
 ok "the compose file for servers loads and has its protections"
 
+# Whoever has the token of the SMS provider can send at our cost.
+for container in $(docker ps --all --quiet --filter "label=com.docker.compose.project=$PROJECT-server") $(compose ps --all --quiet); do
+  if grep -q "$SMS_TOKEN" <<<"$(docker inspect "$container")"; then holders+=$(docker inspect "$container" --format '{{.Name}} '); fi
+done
+[[ ${holders-} == "/$PROJECT-server-api-1 " ]] || fail "the token of the SMS provider is known to: ${holders:-nobody, not even the API}"
+ok "only the API has the token of the SMS provider"
+
 expect_restrictions() {
   local service=$1 user=$2 found
   found=$(compose ps --quiet "$service" | xargs docker inspect \
