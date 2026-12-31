@@ -333,23 +333,23 @@ class MaintenanceIT {
         }
     }
 
-    /** In both orders, and for a type of the job as well as for one that the vehicle had before. */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void savesAJobWhileATemplateIsDeleted(boolean deletionFirst) {
-        addJob("2026-01-31", 100_000, "DONE", oil);
-        UUID brakeFluid = addTemplate("Lichid de frână", null, 24);
-        for (UUID template : List.of(oil, brakeFluid)) {
-            Supplier<ApiResponse> delete = () ->
-                    api.delete("/job-templates/" + template).as(owner).send().expect(204);
-            Supplier<ApiResponse> save =
-                    () -> saveJob("2026-03-01", 101_000, "DONE", brakeFluid).expect(201);
+    void savesAJobWhileItsTemplateIsDeleted(boolean deletionFirst) {
+        assertGoneAfter("job_templates", oil, deletionFirst, () -> saveJob("2026-03-01", 101_000, "DONE", oil));
+    }
 
-            queue.at("job_templates", template, deletionFirst ? List.of(delete, save) : List.of(save, delete));
-        }
+    /** The job gives every rule of the vehicle a new estimate, also the one that is just being deleted. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void savesAJobWhileTheTemplateOfAnotherRuleIsDeleted(boolean deletionFirst) {
+        addJob("2026-01-01", 100_000, "DONE", oil);
+        UUID rule = jdbc.sql("SELECT id FROM maintenance_rules WHERE vehicle_id = ?")
+                .param(car)
+                .query(UUID.class)
+                .single();
 
-        assertThat(maintenance()).isEmpty();
-        assertThat(rows("maintenance_rules")).isZero();
+        assertGoneAfter("maintenance_rules", rule, deletionFirst, () -> saveJob("2026-07-01", 109_000, "DONE"));
     }
 
     @Test
@@ -763,6 +763,17 @@ class MaintenanceIT {
                 assertThat(rule.get("lastServiceRecordId").stringValue()).isEqualTo(job.toString());
             }
         });
+    }
+
+    private void assertGoneAfter(String table, UUID row, boolean deletionFirst, Supplier<ApiResponse> save) {
+        Supplier<ApiResponse> delete =
+                () -> api.delete("/job-templates/" + oil).as(owner).send();
+
+        List<ApiResponse> answers = queue.at(table, row, deletionFirst ? List.of(delete, save) : List.of(save, delete));
+
+        (deletionFirst ? answers.getLast() : answers.getFirst()).expect(201);
+        (deletionFirst ? answers.getFirst() : answers.getLast()).expect(204);
+        assertThat(rows("maintenance_rules")).isZero();
     }
 
     private List<String> changesOf(UUID subject, String action) {

@@ -279,6 +279,17 @@ class VehicleServiceTest {
         verifyNoInteractions(events);
     }
 
+    /** The maintenance goes by it. */
+    @Test
+    void announcesAMileageOnlyIfItIsAnotherOne() {
+        serviceAt(BEFORE_MIDNIGHT).update(ME, ID, driven(125_000, null));
+        verifyNoInteractions(events);
+
+        ReflectionTestUtils.setField(vehicles.findById(ID).orElseThrow(), "version", 2);
+        serviceAt(BEFORE_MIDNIGHT).update(ME, ID, driven(130_000, null));
+        verify(events).publishEvent(new MileageTyped(ID));
+    }
+
     private void verifyLogged(AuditAction action) {
         verify(auditLog).recordChange(eq(ME.userId()), eq(action), eq(AuditSubject.VEHICLE), eq(ID), any(), any());
     }
