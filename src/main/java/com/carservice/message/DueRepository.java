@@ -80,5 +80,9 @@ interface DueRepository extends Repository<Vehicle, UUID> {
                              where f.customerId = c.id and f.recipient = c.email and f.reason = ADDRESS_REFUSED)
             """;
 
-    String CHOSEN = " and v.id = coalesce(:vehicleId, v.id) and (:onlyReachable = false or" + REACHABLE + ") ";
+    /**
+     * With all vehicles nothing is left of the first condition when PostgreSQL plans. A coalesce would stay, and with it the
+     * search took four times as long.
+     */
+    String CHOSEN = " and (:vehicleId is null or v.id = :vehicleId) and (:onlyReachable = false or" + REACHABLE + ") ";
 }
