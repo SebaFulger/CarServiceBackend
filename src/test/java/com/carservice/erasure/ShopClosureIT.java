@@ -14,8 +14,8 @@ import static com.carservice.support.Bodies.signIn;
 import static com.carservice.support.Bodies.with;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.carservice.storage.StorageCleaner;
 import com.carservice.message.Messenger;
+import com.carservice.storage.StorageCleaner;
 import com.carservice.support.ApiClient;
 import com.carservice.support.ApiResponse;
 import com.carservice.support.IntegrationTest;
