@@ -9,6 +9,9 @@ spring:
       data-source-properties:
         # The details PostgreSQL adds to an error quote the row: names, plates and emails would reach the log.
         logServerErrorDetail: false
+        # A plan for each statement. PostgreSQL would soon keep one that suits the average shop, and a large one would wait
+        # up to forty times as long.
+        options: -c plan_cache_mode=force_custom_plan
   flyway:
     locations: classpath:db/migration
   jackson:

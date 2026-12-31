@@ -14,8 +14,9 @@ import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
-/** A list must not send the database more statements because it shows more rows. */
+/** What a request costs the database, however large the shop is. */
 @IntegrationTest
 class QueryCountIT {
 
@@ -30,6 +31,20 @@ class QueryCountIT {
     @Autowired
     private EntityManagerFactory database;
 
+    @Autowired
+    private JdbcClient jdbc;
+
+    /**
+     * After five times PostgreSQL would take a plan for the average shop. For one with 100,000 jobs the
+     * maintenance of a vehicle then took 130 ms instead of 3.
+     */
+    @Test
+    void plansEachStatementForTheShopThatAsks() {
+        assertThat(jdbc.sql("SHOW plan_cache_mode").query(String.class).single())
+                .isEqualTo("force_custom_plan");
+    }
+
+    /** Or a long page would take as long as many short ones. */
     @Test
     void readsALongPageWithAsManyStatementsAsAShortOne() {
         Session owner = shops.registerOwner();
