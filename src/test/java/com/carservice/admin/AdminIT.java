@@ -371,7 +371,8 @@ class AdminIT {
 
     private Call call(String endpoint) {
         String[] parts = endpoint.split(" ");
-        return api.call(parts[0], parts[1].replace("{id}", UUID.randomUUID().toString()));
+        return api.call(
+                parts[0], parts[1].replaceAll("\\{\\w+}", UUID.randomUUID().toString()));
     }
 
     private static Call as(String token, Call call) {

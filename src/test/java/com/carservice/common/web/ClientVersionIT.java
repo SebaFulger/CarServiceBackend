@@ -40,8 +40,8 @@ class ClientVersionIT {
     @ValueSource(strings = {"ios/0.9.0", "android/0.99.99", "ios/1.0", "x", "1.0.0", "web/1.0.0", "iOS/1.0.0", ""})
     void refusesAnAppThatIsTooOldOrDoesNotSayWhatItIsOnEveryEndpoint(String version) {
         for (String endpoint : endpoints.names()) {
-            String[] parts =
-                    endpoint.replace("{id}", UUID.randomUUID().toString()).split(" ");
+            String[] parts = endpoint.replaceAll("\\{\\w+}", UUID.randomUUID().toString())
+                    .split(" ");
             ApiResponse answer = api.call(parts[0], parts[1])
                     .header("X-Client-Version", version)
                     .send();

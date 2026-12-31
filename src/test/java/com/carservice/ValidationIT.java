@@ -50,8 +50,9 @@ class ValidationIT {
 
     private static final Object LEFT_OUT = new Object();
     private static final Pattern FACT =
-            Pattern.compile("(\\S+ \\S+), body application/json \\.(\\w+(?: \\[] \\.\\w+)?): (\\w+)");
+            Pattern.compile("(\\S+ \\S+), body application/json \\.(\\w+(?:(?: \\[])? \\.\\w+)?): (\\w+)");
     private static final Pattern IN_A_LIST = Pattern.compile("(\\w+)\\[0]\\.(\\w+)");
+    private static final Pattern IN_AN_OBJECT = Pattern.compile("(\\w+)\\.(\\w+)");
 
     @Autowired
     private ApiClient api;
@@ -78,7 +79,8 @@ class ValidationIT {
     /**
      * One property of a request body, with its keywords from the contract.
      *
-     * @param name for a list of objects, one of a property in the first of them, such as lines[0].quantity
+     * @param name for a list of objects, one of a property in the first of them, such as lines[0].quantity. For an
+     *     object, one of a property in it, such as maintenance.intervalKm
      */
     private record Field(String endpoint, String name, Map<String, String> rules) {
 
@@ -136,6 +138,11 @@ class ValidationIT {
             changed.set(0, with(objectAt(changed.getFirst()), inAList.group(2), value));
             return Bodies.with(body, inAList.group(1), changed);
         }
+        Matcher inAnObject = IN_AN_OBJECT.matcher(field);
+        if (inAnObject.matches()) {
+            String object = inAnObject.group(1);
+            return Bodies.with(body, object, with(objectAt(body.get(object)), inAnObject.group(2), value));
+        }
         Map<String, Object> changed = Bodies.with(body, field, value);
         if (value == LEFT_OUT) {
             changed.remove(field);
@@ -185,6 +192,7 @@ class ValidationIT {
             case "number" -> Stream.of("5.50", true, List.of(5)).forEach(value -> wrong.put(value, "INVALID_FORMAT"));
             case "boolean" -> Stream.of("true", 1).forEach(value -> wrong.put(value, "INVALID_FORMAT"));
             case "array" -> Stream.of("x", 5, Map.of("x", 1)).forEach(value -> wrong.put(value, "INVALID_FORMAT"));
+            case "object" -> Stream.of("x", 5, List.of("x")).forEach(value -> wrong.put(value, "INVALID_FORMAT"));
             default -> throw new IllegalStateException("No wrong values for " + field);
         }
         if (field.isPlainText()) {
@@ -224,6 +232,7 @@ class ValidationIT {
             case "quantity" -> Map.of(new BigDecimal("5.0005"), "TOO_MANY_DECIMALS");
             case "year" -> Map.of(3000, "OUT_OF_RANGE");
             case "serviceDate" -> Map.of("9999-12-31", "IN_FUTURE");
+            case "doneOn" -> Map.of("1949-12-31", "OUT_OF_RANGE", "9999-12-31", "IN_FUTURE");
             case "inspectionExpiresOn", "insuranceExpiresOn", "roadTaxExpiresOn" ->
                 Map.of("1949-12-31", "OUT_OF_RANGE", "2101-01-01", "OUT_OF_RANGE");
             case "password", "newPassword" ->
@@ -370,7 +379,11 @@ class ValidationIT {
 
     private static JsonNode valueAt(JsonNode answer, String field) {
         Matcher inAList = IN_A_LIST.matcher(field);
-        return inAList.matches() ? answer.get(inAList.group(1)).get(0).get(inAList.group(2)) : answer.get(field);
+        if (inAList.matches()) {
+            return answer.get(inAList.group(1)).get(0).get(inAList.group(2));
+        }
+        Matcher inAnObject = IN_AN_OBJECT.matcher(field);
+        return inAnObject.matches() ? answer.get(inAnObject.group(1)).get(inAnObject.group(2)) : answer.get(field);
     }
 
     /** These have their own rules, which other tests are about. */
@@ -552,6 +565,12 @@ class ValidationIT {
         valid.put(
                 "PUT /job-templates/{id}",
                 new Request("/job-templates/" + shops.addTemplate(caller), Bodies.templateChange(0), 200));
+        valid.put(
+                "PUT /vehicles/{id}/maintenance/{jobTemplateId}",
+                new Request(
+                        shops.addMaintenance(caller, shops.addVehicle(caller), shops.addTemplate(caller)),
+                        Bodies.with(Bodies.maintenance(), "version", 0),
+                        200));
         valid.put("POST /share-links", new Request("/share-links", Bodies.newShareLink(vehicle), 201));
         String shared = shops.share(caller, vehicle);
         valid.put("POST /share/report", new Request("/share/report", Bodies.link(shared), 200));
@@ -594,7 +613,7 @@ class ValidationIT {
         ApiDescription.contract().forEach((place, value) -> {
             Matcher fact = FACT.matcher(place);
             if (fact.matches()) {
-                String name = fact.group(2).replace(" [] ", "[0]");
+                String name = fact.group(2).replace(" [] ", "[0]").replace(" ", "");
                 fields.computeIfAbsent(
                                 fact.group(1) + " " + name, key -> new Field(fact.group(1), name, new TreeMap<>()))
                         .rules()

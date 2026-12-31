@@ -284,7 +284,7 @@ class ShopClosureIT {
         UUID customer = shops.addCustomer(owner, "Ana Pop");
         UUID car = shops.addVehicle(owner, customer);
         shops.addWork(owner, car);
-        shops.addTemplate(owner);
+        shops.addMaintenance(owner, car, shops.addTemplate(owner));
         shops.addFile(owner, car);
         UUID deleted = shops.addFile(owner, car);
         api.delete("/attachments/" + deleted).as(owner).send().expect(204);
