@@ -129,6 +129,7 @@ services:
     networks: [monitoring]
     volumes:
       - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus:/prometheus
     mem_limit: 512m
     logging: *logs

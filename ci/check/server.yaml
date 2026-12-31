@@ -10,7 +10,7 @@ services:
     volumes: ["${ANSWERS}/sleep:/usr/local/bin/sleep:ro"]
     healthcheck: { interval: 1s, start_period: 1s }
   prometheus:
-    profiles: [not here]
+    volumes: ["${REPOSITORY}/ci/check/alerts.test.yml:/alerts.test.yml:ro"]
   grafana:
     profiles: [not here]
 

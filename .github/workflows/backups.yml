@@ -1,5 +1,6 @@
-# Looks at the backups of each server every morning. It fails without a fresh one, and GitHub then sends an email to the
-# person who last changed the schedule. This also notices a server that does not answer at all.
+# Looks at the backups and the alerts of each server every morning. It fails without a fresh backup or with an alert since
+# yesterday, and GitHub then sends an email to the person who last changed the schedule. This also notices a server that
+# does not answer at all.
 name: Backups
 
 on:
@@ -36,4 +37,7 @@ jobs:
             echo "::notice title=No server::${{ matrix.server }}_HOST is not set, see docs/runbook.md."
             exit 0
           fi
-          "CarService l/ci/look-at-backups.sh"
+          status=0
+          "CarService l/ci/look-at-backups.sh" || status=1
+          "CarService l/ci/look-at-alerts.sh" || status=1
+          exit "$status"

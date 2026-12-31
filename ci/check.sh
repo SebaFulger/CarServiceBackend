@@ -89,6 +89,7 @@ ok "the API starts with the settings of a server"
 
 ci/check/server.sh
 ci/check/backups.sh
+ci/check/alerts.sh
 ci/check/admins.sh
 ci/check/app.sh
 ci/check/mail.sh
