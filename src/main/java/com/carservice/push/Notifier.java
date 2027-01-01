@@ -1,12 +1,12 @@
 package com.carservice.push;
 
 import com.carservice.common.text.Texts;
-import com.carservice.servicerecord.WorkAssigned;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.TenantScope;
 import jakarta.annotation.PreDestroy;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -16,16 +16,12 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.event.TransactionalEventListener;
 
-/**
- * Tells someone that they have a new job. After the transaction, so that nobody hears of a job that was not saved, and in
- * threads of its own, so that nobody waits for Apple or Google.
- */
+/** Hands sentences of ours to the phones of a colleague, in threads of its own, so that nobody waits for Apple or Google. */
 @Component
-class NewWorkMessages {
+class Notifier {
 
-    private static final Logger log = LoggerFactory.getLogger(NewWorkMessages.class);
+    private static final Logger log = LoggerFactory.getLogger(Notifier.class);
 
     private static final String APP = "CarService";
     private static final int THREADS = 2;
@@ -39,7 +35,7 @@ class NewWorkMessages {
     private final Map<PushPlatform, PushService> services;
     private final Clock clock;
 
-    NewWorkMessages(
+    Notifier(
             PushDevices devices,
             OpenSessionRepository sessions,
             ShopRepository shops,
@@ -52,26 +48,36 @@ class NewWorkMessages {
         this.clock = clock;
     }
 
-    @TransactionalEventListener
-    void tell(WorkAssigned event) {
+    /**
+     * Does this in the scope of the shop when it is its turn. Not at all without the keys of any platform, or if too much of
+     * the shop waits already.
+     */
+    void whenItIsItsTurn(UUID shopId, Runnable work) {
         if (!services.isEmpty()) {
-            turns.add(event.shopId(), () -> TenantScope.inShop(event.shopId(), () -> deliver(event)));
+            turns.add(shopId, () -> TenantScope.inShop(shopId, () -> carryOut(shopId, work)));
         }
     }
 
-    private void deliver(WorkAssigned event) {
+    private static void carryOut(UUID shopId, Runnable work) {
         try {
-            List<PushDevice> phones = phonesOf(event.mechanicId());
-            if (!phones.isEmpty()) {
-                Shop shop = shops.findById(event.shopId()).orElseThrow();
-                var message = new PushMessage(
-                        APP,
-                        texts.in(shop.getLanguage(), PushText.NEW_WORK),
-                        "/service-records/" + event.serviceRecordId());
-                phones.forEach(phone -> send(phone, message));
-            }
+            work.run();
         } catch (RuntimeException e) {
-            log.error("Could not tell anyone about work {}", event.serviceRecordId(), e);
+            log.error("Could not tell the colleagues in shop {}", shopId, e);
+        }
+    }
+
+    /**
+     * Once, on each phone of theirs.
+     *
+     * @param path the page that opens with it
+     * @param keptFor see {@link PushMessage}
+     */
+    void tell(UUID shopId, UUID colleague, PushText sentence, String path, Duration keptFor) {
+        List<PushDevice> phones = phonesOf(colleague);
+        if (!phones.isEmpty()) {
+            Shop shop = shops.findById(shopId).orElseThrow();
+            var message = new PushMessage(APP, texts.in(shop.getLanguage(), sentence), path, keptFor);
+            phones.forEach(phone -> send(phone, message));
         }
     }
 

@@ -56,7 +56,7 @@ spring:
     scheduling:
       pool:
         # One for each job, so that emails do not wait for a storage that is slow.
-        size: 7
+        size: 8
   servlet:
     multipart:
       enabled: false
@@ -233,6 +233,8 @@ app:
   push:
     # The keys come from the environment. Without those of a platform nothing is sent to it, and the rest works.
     timeout: 10s
+    # Who has something today hears of it between 08:00 and 10:00 on the clock of the shop. "-" stops that.
+    morning-cron: "0 */5 * * * *"
     apns:
       host: https://api.push.apple.com
     fcm:

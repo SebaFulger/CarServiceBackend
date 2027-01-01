@@ -75,7 +75,7 @@ class DueVehiclesTest {
                 .extracting(DueItemResponse::dueOn)
                 .containsExactly(LocalDate.of(2026, 11, 14), LocalDate.of(2027, 2, 12));
         assertThat(page.totalItems()).isEqualTo(3);
-        assertThat(vehicles.countToCall(ME)).isEqualTo(3);
+        assertThat(vehicles.countToCall(ME.shopId())).isEqualTo(3);
         assertThat(vehicles.list(ME, null, PageRequest.of(1, 2)).items())
                 .extracting(item -> item.vehicle().id())
                 .containsExactly(NEGATIVE);

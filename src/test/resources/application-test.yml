@@ -23,6 +23,9 @@ app:
     # Messenger plans and sends them when a test wants it.
     plan-cron: "-"
     send-cron: "-"
+  push:
+    # MorningIT runs it when it wants to.
+    morning-cron: "-"
   sms:
     # SmsServer answers. What it does not say within the time is no answer.
     provider: smsapi

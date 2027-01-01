@@ -42,7 +42,8 @@ class PushSendersTest {
     private static final Instant NOW = Instant.parse("2026-12-30T12:00:00Z");
     private static final Duration TIMEOUT = Duration.ofMillis(500);
     private static final String PHONE = "secret-address-of-a-phone";
-    private static final PushMessage MESSAGE = new PushMessage("CarService", "Ai o lucrare nouă", "/service-records/1");
+    private static final PushMessage MESSAGE =
+            new PushMessage("CarService", "Ai o lucrare nouă", "/service-records/1", Duration.ofHours(4));
     private static final String UNREGISTERED = """
             {"error": {"code": 404, "message": "Requested entity was not found.", "status": "NOT_FOUND", "details": [
               {"@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError", "errorCode": "UNREGISTERED"}]}}""";
@@ -84,7 +85,7 @@ class PushSendersTest {
                 .containsEntry("apns-push-type", "alert")
                 .containsEntry(
                         "apns-expiration",
-                        String.valueOf(NOW.plus(Duration.ofDays(1)).getEpochSecond()));
+                        String.valueOf(NOW.plus(Duration.ofHours(4)).getEpochSecond()));
         SignedJWT token = SignedJWT.parse(message.headers().get("authorization").substring("bearer ".length()));
         assertThat(token.verify(new ECDSAVerifier((ECPublicKey) PushServer.APPLE_KEY.getPublic())))
                 .isTrue();
@@ -103,7 +104,7 @@ class PushSendersTest {
         assertThat(message.headers()).containsEntry("authorization", "Bearer google-access");
         assertThat(message.json()).isEqualTo(json.readTree("""
                 {"message": {"token": "%s", "notification": {"title": "CarService", "body": "Ai o lucrare nouă"},
-                             "data": {"path": "/service-records/1"}, "android": {"priority": "HIGH", "ttl": "86400s"}}}""".formatted(PHONE + 2)));
+                             "data": {"path": "/service-records/1"}, "android": {"priority": "HIGH", "ttl": "14400s"}}}""".formatted(PHONE + 2)));
         String form = URLDecoder.decode(accesses().getLast().text(), StandardCharsets.UTF_8);
         assertThat(form).startsWith("grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=");
         SignedJWT request = SignedJWT.parse(form.substring(form.lastIndexOf('=') + 1));

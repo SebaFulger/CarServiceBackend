@@ -3,6 +3,7 @@ package com.carservice.appointment;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
@@ -22,6 +23,19 @@ record AppointmentDetails(
 
     Slot slot(ZoneId zone) {
         return Slot.of(day, startTime, endTime, zone);
+    }
+
+    /** Whoever has to be there for it. */
+    @Nullable
+    UUID expectedMechanic() {
+        return status == AppointmentStatus.CANCELLED ? null : mechanicId;
+    }
+
+    boolean isAtAnotherTimeOrForAnotherCar(AppointmentDetails other) {
+        return !day.equals(other.day)
+                || !startTime.equals(other.startTime)
+                || !endTime.equals(other.endTime)
+                || !Objects.equals(vehicleId, other.vehicleId);
     }
 
     /**

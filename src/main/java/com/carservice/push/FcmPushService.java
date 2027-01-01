@@ -78,8 +78,12 @@ class FcmPushService implements PushService {
                         "token", deviceToken,
                         "notification", Map.of("title", message.title(), "body", message.body()),
                         "data", Map.of("path", message.path()),
-                        // A phone that was off for longer has the job in its list by then.
-                        "android", Map.of("priority", "HIGH", "ttl", "86400s")));
+                        "android",
+                                Map.of(
+                                        "priority",
+                                        "HIGH",
+                                        "ttl",
+                                        message.keptFor().toSeconds() + "s")));
         var request = HttpRequest.newBuilder(messages)
                 .header("Authorization", "Bearer " + access)
                 .header("Content-Type", "application/json")

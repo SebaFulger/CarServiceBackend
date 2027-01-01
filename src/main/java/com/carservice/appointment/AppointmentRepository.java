@@ -54,6 +54,13 @@ interface AppointmentRepository extends Repository<Appointment, UUID> {
     List<AppointmentRow> findRows(
             Instant from, Instant to, @Nullable UUID mechanicId, @Nullable UUID vehicleId, Limit limit);
 
+    /** @param mechanicId null for an appointment of anybody, or of nobody yet */
+    @Query("""
+            select count(a) > 0 from Appointment a
+            where a.startsAt >= :from and a.startsAt < :to and a.status in (REQUESTED, CONFIRMED, IN_SHOP)
+              and a.mechanicId is not distinct from coalesce(:mechanicId, a.mechanicId)""")
+    boolean existsToDo(Instant from, Instant to, @Nullable UUID mechanicId);
+
     /** By start. Those the customer has made, also with a vehicle they have sold since. */
     @Query("select a.id from Appointment a where a.customerId = :customerId order by a.startsAt, a.id")
     List<UUID> findIdsOfCustomer(UUID customerId, Limit limit);

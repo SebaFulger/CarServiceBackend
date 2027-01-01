@@ -2,11 +2,13 @@ package com.carservice.user;
 
 import com.carservice.tenancy.BusinessEntity;
 import com.carservice.tenancy.Role;
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.time.LocalDate;
 
 @Entity
 @Table(name = "users")
@@ -26,6 +28,13 @@ public class User extends BusinessEntity {
      * colleague who has left. Queries for people who still work here have to check it.
      */
     private Instant deletedAt;
+
+    /**
+     * The last day on which they got the notification of the morning. Only one statement sets it: somebody who saves this
+     * colleague at the same moment would put back the day of before.
+     */
+    @Column(insertable = false, updatable = false)
+    private LocalDate morningNoticeOn;
 
     protected User() {}
 

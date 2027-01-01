@@ -229,7 +229,7 @@ class SchemaIT {
         return tables(database).stream()
                 .filter(table -> !NEW_TABLES.contains(table))
                 .flatMap(table -> rows(database, """
-                        SELECT '%1$s ' || (to_jsonb(t) - 'customer_name' - 'customer_phone' - 'search_text' - 'interval_km' - 'interval_months' - 'messages_stopped_at')::text
+                        SELECT '%1$s ' || (to_jsonb(t) - 'customer_name' - 'customer_phone' - 'search_text' - 'interval_km' - 'interval_months' - 'messages_stopped_at' - 'morning_notice_on')::text
                           FROM %1$s t
                          WHERE to_jsonb(t) ->> 'kind' IS DISTINCT FROM 'USER' ORDER BY 1""".formatted(table)).stream())
                 .toList();

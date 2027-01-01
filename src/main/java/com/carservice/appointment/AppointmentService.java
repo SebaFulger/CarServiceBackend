@@ -159,6 +159,7 @@ public class AppointmentService {
         UUID id = appointments.saveAndFlush(new Appointment(details, zone)).getId();
         auditLog.recordChange(me.userId(), AuditAction.CREATED, AuditSubject.APPOINTMENT, id, null, details);
         events.publishEvent(new AppointmentSaved(me.shopId(), id));
+        tellColleagues(me, id, null, details, zone);
         return id;
     }
 
@@ -193,8 +194,28 @@ public class AppointmentService {
             appointments.saveAndFlush(appointment);
             auditLog.recordChange(me.userId(), AuditAction.UPDATED, AuditSubject.APPOINTMENT, id, before, after);
             events.publishEvent(new AppointmentSaved(me.shopId(), id));
+            tellColleagues(me, id, before, after, zone);
         }
         return get(me, id);
+    }
+
+    /** Only what changes the day of a mechanic, and is still to come. */
+    private void tellColleagues(
+            SignedInUser me, UUID id, @Nullable AppointmentDetails before, AppointmentDetails after, ZoneId zone) {
+        boolean over = !after.slot(zone).endsAt().isAfter(clock.instant())
+                || after.status() == AppointmentStatus.DONE
+                || after.status() == AppointmentStatus.NO_SHOW;
+        var planned = new VisitPlanned(
+                me.shopId(),
+                id,
+                me.userId(),
+                before == null ? null : before.expectedMechanic(),
+                after.expectedMechanic());
+        if (!over
+                && (planned.isForSomebodyElse()
+                        || planned.mechanicNow() != null && after.isAtAnotherTimeOrForAnotherCar(before))) {
+            events.publishEvent(planned);
+        }
     }
 
     /** In all shops at once. No erasure finds these names, because there is no customer, nor why a colleague was away. */

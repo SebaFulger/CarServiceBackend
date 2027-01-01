@@ -56,7 +56,7 @@ public class DueVehicles {
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     PageResponse<DueVehicleResponse> list(SignedInUser me, @Nullable Boolean told, Pageable page) {
-        Map<UUID, List<DueItem>> byVehicle = findAll(me);
+        Map<UUID, List<DueItem>> byVehicle = findAll(me.shopId());
         if (told != null) {
             keepOnly(told, byVehicle);
         }
@@ -77,10 +77,10 @@ public class DueVehicles {
         return PageResponse.from(new PageImpl<>(answers, page, byVehicle.size()));
     }
 
-    /** How many are in the list of whom to call. */
+    /** How many are in the list of whom to call. The caller has opened the scope of the shop. */
     @Transactional(readOnly = true)
-    public int countToCall(SignedInUser me) {
-        Map<UUID, List<DueItem>> byVehicle = findAll(me);
+    public int countToCall(UUID shopId) {
+        Map<UUID, List<DueItem>> byVehicle = findAll(shopId);
         keepOnly(false, byVehicle);
         return byVehicle.size();
     }
@@ -103,8 +103,8 @@ public class DueVehicles {
     }
 
     /** By vehicle, the earliest first. */
-    private Map<UUID, List<DueItem>> findAll(SignedInUser me) {
-        LocalDate today = shops.findById(me.shopId()).orElseThrow().today(clock);
+    private Map<UUID, List<DueItem>> findAll(UUID shopId) {
+        LocalDate today = shops.findById(shopId).orElseThrow().today(clock);
         return kinds().flatMap(
                         kind -> items.find(kind, today.minusDays(DAYS_OVERDUE), today.plusDays(DAYS_AHEAD)).stream())
                 .sorted(Comparator.comparing(DueItem::dueOn))

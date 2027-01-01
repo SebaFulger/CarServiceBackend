@@ -6,7 +6,7 @@ interface PushService {
     PushPlatform platform();
 
     /**
-     * Once. A message that gets lost costs nothing, because the job is in the list.
+     * Once. A message that gets lost costs nothing, because the pages of the app have it all.
      *
      * @return false if there is no phone at this address any more
      */

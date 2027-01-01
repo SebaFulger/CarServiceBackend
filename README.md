@@ -189,6 +189,7 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.offline.copies-at-once`, `app.offline.copies-per-shop` | `40`, `5` | Copies for phones that are read and sent at the same time, for all shops together and for one of them. A phone that has the newest one already is not counted |
 | `app.offline.longest-copy`, `app.offline.turn-timeout` | `2m`, `5s` | After the first, a phone that is still reading is cut off. After the second, one that waits for its turn gets 429 `RATE_LIMITED` |
 | `app.push.timeout` | `10s` | How long to wait for Apple or Google. A message is sent once and may get lost |
+| `app.push.morning-cron` | `0 */5 * * * *` | When colleagues are looked for who have something today and have not heard of it. Only between 08:00 and 10:00 of their shop. `-` stops it |
 | `app.push.apns.host`, `app.push.fcm.host` | the ones of Apple and Google | Another address, such as `https://api.sandbox.push.apple.com` for a build from Xcode |
 | `app.storage.timeout`, `app.scanner-timeout` | `10s` each | Then an upload is refused. Together, and with five more for a logo, less than the 30 seconds that nginx waits |
 | `app.scanner-port` | `3310` | Of clamd |
@@ -277,9 +278,14 @@ message never leaves again, neither way.
 
 ## Messages to phones
 
-One event: somebody gives open work to someone else. After the transaction, and in a thread of its own, `NewWorkMessages`
-asks which phones of theirs belong to a session that is still open, and hands each a sentence of ours and a path. A phone
-lies where customers can read it, so `PushMessage` has no field for a name, a plate or a text (ADR 0019).
+A colleague hears of open work that somebody else gives them, and of an appointment of theirs that somebody else makes,
+changes or cancels (`NewsForColleagues`). In the morning, between 08:00 and 10:00 on the clock of the shop, everyone hears
+once that there is something today (`MorningJob`, ADR 0023). `users.morning_notice_on` is moved on before that is sent, so
+two instances cannot both do it.
+
+After the transaction, and in threads of its own, `Notifier` asks which phones of theirs belong to a session that is still
+open, and hands each a sentence of ours and a path. A phone lies where customers can read it, so `PushMessage` has no field
+for a name, a plate or a text (ADR 0019).
 
 `push_devices` belongs to sessions. A trigger deletes the row when its session ends, so nothing has to be taken back. The
 sentences are in `src/main/resources/texts`, next to those of the documents.

@@ -30,9 +30,6 @@ class ApnsPushService implements PushService {
     /** Apple refuses a token that is older than an hour, and a sender who makes a new one more than every 20 minutes. */
     private static final Duration TOKEN_USED_FOR = Duration.ofMinutes(40);
 
-    /** A phone that was off for longer has the job in its list by then. */
-    private static final Duration KEPT_FOR = Duration.ofDays(1);
-
     private final PushProperties.Apns settings;
     private final ECPrivateKey key;
     private final PushHttp http;
@@ -70,7 +67,7 @@ class ApnsPushService implements PushService {
                 .header("apns-push-type", "alert")
                 .header(
                         "apns-expiration",
-                        String.valueOf(clock.instant().plus(KEPT_FOR).getEpochSecond()))
+                        String.valueOf(clock.instant().plus(message.keptFor()).getEpochSecond()))
                 .POST(BodyPublishers.ofByteArray(json.writeValueAsBytes(body)));
         int status = http.send(request)
                 .map(answer -> {

@@ -42,6 +42,16 @@ interface TimeOffRepository extends Repository<TimeOff, UUID> {
             order by t.startsAt, t.id""")
     List<TimeOffRow> findRows(Instant earliest, Instant from, Instant to, @Nullable UUID mechanicId, Limit limit);
 
+    /**
+     * @param earliest as above
+     * @param mechanicId null for that of the whole shop
+     */
+    @Query("""
+            select count(t) > 0 from TimeOff t
+            where t.startsAt >= :earliest and t.startsAt <= :now and t.endsAt > :now
+              and t.mechanicId is not distinct from :mechanicId""")
+    boolean existsAt(Instant earliest, Instant now, @Nullable UUID mechanicId);
+
     /** Why somebody was away is often about their health. */
     @Modifying
     @Query("update TimeOff t set t.notes = null where t.endsAt < :before and t.notes is not null")

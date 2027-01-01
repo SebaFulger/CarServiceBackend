@@ -20,6 +20,11 @@ public interface ShopRepository extends Repository<Shop, UUID> {
     @Query("select s.id from Shop s where s.status = ACTIVE order by s.id")
     List<UUID> findActiveIds();
 
+    /** The same, for a job that depends on the time of day there. */
+    @Query(
+            "select new com.carservice.shop.ActiveShop(s.id, s.timeZone) from Shop s where s.status = ACTIVE order by s.id")
+    List<ActiveShop> findActive();
+
     /** Keeps the currency as it is until this transaction is over. */
     @Lock(LockModeType.PESSIMISTIC_READ)
     @Query("select s from Shop s where s.id = :id")
