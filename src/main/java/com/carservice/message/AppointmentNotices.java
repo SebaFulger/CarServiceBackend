@@ -59,6 +59,9 @@ class AppointmentNotices {
         }
         Instant now = clock.instant();
         Shop shop = shops.findById(event.shopId()).orElseThrow();
+        if (!shop.mayWriteToCustomers()) {
+            return;
+        }
         AnnouncedVisit visit = announcements.find(event.appointmentId()).orElseThrow();
         CustomerMessage waiting = messages.findAndLockWaitingNotice(visit.id()).orElse(null);
         if (waiting != null) {
@@ -89,7 +92,7 @@ class AppointmentNotices {
                         .filter(customer -> customer.agreesToEmail()
                                 && !customer.isArchived()
                                 && customer.getEmail() != null
-                                && !messages.isRefused(customer.getId(), customer.getEmail()))
+                                && !messages.isRefused(customer.getEmail()))
                         .isPresent();
     }
 }

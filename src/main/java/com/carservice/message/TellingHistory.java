@@ -2,32 +2,22 @@ package com.carservice.message;
 
 import static java.util.stream.Collectors.groupingBy;
 
-import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
+import java.util.Set;
 
-/** What customers have heard of the things that are due. Put together in memory from one plain query (ADR 0027). */
+/** What customers have heard of some things that are due, as {@link PastMessages} has found it. */
 final class TellingHistory {
 
-    /** Maintenance of a type, whenever it was done last. */
-    private record Work(UUID customerId, UUID vehicleId, UUID jobTemplateId) {
-
-        static Work of(Topic topic) {
-            return new Work(topic.customerId(), topic.vehicleId(), topic.subjectId());
-        }
-    }
-
     private final Map<Topic, List<PastMessage>> byTopic;
-    private final Map<Work, List<PastMessage>> maintenance;
+    private final Set<WorkOfVehicle> toldLately;
 
-    TellingHistory(List<PastMessage> messages) {
+    /** @param toldLately work that its customer has heard of a short while ago, also from before it was done the last time */
+    TellingHistory(List<PastMessage> messages, Set<WorkOfVehicle> toldLately) {
         this.byTopic = messages.stream().collect(groupingBy(PastMessage::topic));
-        this.maintenance = messages.stream()
-                .filter(message -> message.topic().kind() == MessageKind.MAINTENANCE)
-                .collect(groupingBy(message -> Work.of(message.topic())));
+        this.toldLately = toldLately;
     }
 
     /** Whether the shop can count on it. Of a message without an answer it cannot, so somebody should call. */
@@ -51,10 +41,9 @@ final class TellingHistory {
         return about(topic).stream().anyMatch(message -> message.occasion().equals(occasion));
     }
 
-    /** About this work on this vehicle, also from before it was done the last time. */
-    boolean heardOfWorkSince(Topic topic, Instant since) {
-        return maintenance.getOrDefault(Work.of(topic), List.of()).stream()
-                .anyMatch(message -> message.mayBeHeard() && message.dueAt().isAfter(since));
+    boolean heardOfWorkLately(Topic topic) {
+        return topic.kind() == MessageKind.MAINTENANCE
+                && toldLately.contains(new WorkOfVehicle(topic.vehicleId(), topic.subjectId()));
     }
 
     private List<PastMessage> about(Topic topic) {

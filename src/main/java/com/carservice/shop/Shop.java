@@ -1,6 +1,7 @@
 package com.carservice.shop;
 
 import com.carservice.common.Language;
+import com.carservice.common.PhoneKey;
 import com.carservice.common.Versioned;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EntityListeners;
@@ -113,6 +114,11 @@ public class Shop implements Versioned {
 
     public boolean isActive() {
         return status == ShopStatus.ACTIVE;
+    }
+
+    /** Nobody gets a message that tells them to call a number which costs extra. */
+    public boolean mayWriteToCustomers() {
+        return isActive() && !PhoneKey.isPremium(phone);
     }
 
     /** When everything the shop has is erased for good. Empty unless it is closed. */

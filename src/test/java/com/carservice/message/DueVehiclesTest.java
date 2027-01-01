@@ -40,7 +40,11 @@ class DueVehiclesTest {
     private final DueRepository due = mock();
     private final ShopRepository shops = mock();
     private final DueVehicles vehicles = new DueVehicles(
-            new DueItems(due), due, mock(), shops, Clock.fixed(Instant.parse("2027-01-12T22:30:00Z"), ZoneOffset.UTC));
+            new DueItems(due),
+            due,
+            new PastMessages(mock(), Clock.systemUTC()),
+            shops,
+            Clock.fixed(Instant.parse("2027-01-12T22:30:00Z"), ZoneOffset.UTC));
 
     @BeforeEach
     void openAShopInBucharest() {

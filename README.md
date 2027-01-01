@@ -131,6 +131,7 @@ have agreed:
 | `APP_MESSAGES_FROM` | An address of their own, such as `mesaje@example.ro`, so that a complaint about them does not hurt the emails with passwords. Without it, or empty, they come from `APP_MAIL_FROM`. The name is always that of the shop |
 | `APP_MESSAGES_FROMHOUR`, `APP_MESSAGES_TOHOUR` | When they may leave, on the clock of the shop: `9` and `20`. Reminders wait until 10:00, and on Sundays only messages about appointments leave. `0` and `24` mean at any time and are for a local stack |
 | `APP_MESSAGES_SENDCRON` | `-` stops all of them at once |
+| `APP_MESSAGES_CALLSPERDAY` | How many calls a shop can note in 24 hours: `1000`. Then 429 `RATE_LIMITED` |
 
 To replace the key, move the old one to `APP_JWT_KEYS_1_ID` and `APP_JWT_KEYS_1_SECRET`, and put the new one in its
 place, under a new name. If both have the same name, the API does not start. The first key signs and all of them verify,
@@ -155,7 +156,7 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.mail.per-hour-and-address` | `3` | Emails of one kind to one address. More registrations and password resets are dropped without a word, a shop that asks for more invitations, or a person who asks for more new addresses, is refused, and notices have no limit. Counting starts anew once the links that were sent no longer work |
 | `app.mail.send-cron` | `*/2 * * * * *` | When waiting emails are sent, ten at a time. One that fails is tried again after 5 minutes, then after twice as long each time, for a day |
 | `app.mail.cleanup-cron` | `0 10 * * * *` | When emails sent more than a day ago are deleted from the queue |
-| `app.messages.per-customer` | `5` | Messages that a customer gets from one shop in a day. What is more is left out, and the vehicle stays on the list of whom to call |
+| `app.messages.per-customer` | `5` | Messages that an address gets from one shop in a day, whichever customers have it. What is more is left out, and the vehicle stays on the list of whom to call |
 | `app.messages.per-shop`, `app.messages.per-new-shop` | `300`, `30` | The same for all that a shop sends, and for one in its first 14 days. A reminder of a paper or of work waits for the next day, if that is not too late |
 | `app.messages.plan-cron` | `0 */15 * * * *` | When every shop is asked what its customers have to hear |
 | `app.messages.send-cron` | `*/10 * * * * *` | When messages leave, up to a hundred at a time. One that the server has refused is tried again after 5 minutes, then after twice as long each time, for a day. One without an answer never is |

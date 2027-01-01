@@ -28,9 +28,13 @@ class MessagePlanner {
 
     private static final Limit MOST_VISITS = Limit.of(2_000);
 
+    /** Far more than one evening brings. Beyond it, the next change of an appointment announces it again. */
+    private static final Limit MOST_RESTORED = Limit.of(5_000);
+
     private final DueItems items;
     private final DueRepository due;
     private final CustomerMessageRepository messages;
+    private final PastMessages pastMessages;
     private final Announcements announcements;
     private final ShopSettingsRepository settings;
     private final ShopRepository shops;
@@ -41,6 +45,7 @@ class MessagePlanner {
             DueItems items,
             DueRepository due,
             CustomerMessageRepository messages,
+            PastMessages pastMessages,
             Announcements announcements,
             ShopSettingsRepository settings,
             ShopRepository shops,
@@ -49,6 +54,7 @@ class MessagePlanner {
         this.items = items;
         this.due = due;
         this.messages = messages;
+        this.pastMessages = pastMessages;
         this.announcements = announcements;
         this.settings = settings;
         this.shops = shops;
@@ -61,7 +67,7 @@ class MessagePlanner {
     void plan(UUID shopId) {
         ShopSettings chosen = settings.findAndLockIfFree().orElse(null);
         Shop shop = shops.findById(shopId).filter(Shop::isActive).orElse(null);
-        if (chosen == null || shop == null) {
+        if (chosen == null || shop == null || !shop.mayWriteToCustomers() && !chosen.areMessagesHeld()) {
             return;
         }
         Instant now = clock.instant();
@@ -82,7 +88,7 @@ class MessagePlanner {
 
     /** They may have left after the backup. Otherwise the next small change of the appointment would announce it again. */
     private void believeRestoredNotices(Instant now) {
-        for (UUID appointment : messages.findAppointmentsOfRestoredNotices()) {
+        for (UUID appointment : messages.findAppointmentsOfRestoredNotices(MOST_RESTORED)) {
             announcements
                     .findAndLock(appointment)
                     .filter(visit -> visit.status() == AppointmentStatus.CONFIRMED
@@ -112,14 +118,7 @@ class MessagePlanner {
                         kind, ReminderWindow.from(reminder, today), ReminderWindow.to(reminder, today), onlyReachable));
             }
         }
-        // The search above goes back for some months. Work that was done longer ago can have an older message.
         return Stream.concat(planDue(found, shop, now), planVisits(visits, shop, now))
-                .filter(message -> !messages.exists(
-                        message.customerId(),
-                        message.vehicleId(),
-                        message.kind(),
-                        message.subjectId(),
-                        message.occasion()))
                 .toList();
     }
 
@@ -127,7 +126,7 @@ class MessagePlanner {
         if (found.isEmpty()) {
             return Stream.empty();
         }
-        var history = new TellingHistory(messages.findPast(now.minus(DueVehicles.HISTORY)));
+        TellingHistory history = pastMessages.before(found, null);
         return found.stream().flatMap(item -> whatToTell.remindOf(item, history, shop, now).stream());
     }
 
@@ -138,7 +137,15 @@ class MessagePlanner {
         LocalDate yesterday = LocalDate.ofInstant(now, shop.getTimeZone()).minusDays(1);
         List<VisitMessage> told = messages.findAboutVisits(
                 visits.stream().map(ComingVisit::appointmentId).toList(), startOf(yesterday, shop));
-        return visits.stream().flatMap(visit -> whatToTell.remindOf(visit, told, shop, now).stream());
+        // Also one that was skipped has used up its occasion.
+        return visits.stream()
+                .flatMap(visit -> whatToTell.remindOf(visit, told, shop, now).stream())
+                .filter(message -> !messages.exists(
+                        message.customerId(),
+                        message.vehicleId(),
+                        message.kind(),
+                        message.subjectId(),
+                        message.occasion()));
     }
 
     private static Instant startOf(LocalDate day, Shop shop) {

@@ -42,10 +42,25 @@ class PlainNameTest {
         assertThat(PlainName.of("𠀀".repeat(61))).isEqualTo("𠀀".repeat(60));
     }
 
-    @Test
-    void keepsTheCommasOfAPlace() {
-        assertThat(PlainName.ofPlace("Str. Fabricii nr. 12, bl. A/2,Cluj-Napoca,"))
-                .isEqualTo("Str Fabricii nr 12, bl A 2, Cluj-Napoca");
-        assertThat(PlainName.ofPlace("Strada 1,evil.example/a")).isEqualTo("Strada 1, evil example a");
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "Auto Popescu                              | Auto Popescu",
+                "Service Auto 24/7                         | Service Auto 24 7",
+                "Auto 2000                                 | Auto",
+                "Ulei 5W-30                                | Ulei 5W-30",
+                "Revizie 60000 km                          | Revizie km",
+                "Revizie 60 000                            | Revizie",
+                "Distribuție 1.9 TDI                       | Distribuție 1 9 TDI",
+                "Schimb ulei și filtre la 2 ani            | Schimb ulei și filtre la 2 ani",
+                "contul BLOCAT sunati urgent 0900 123 456  | contul BLOCAT sunati urgent",
+                "Sunați 0-9-0-0-1-2-3-4-5-6 acum           | Sunați acum",
+                "Sunați 0.9/0 (0) 1234 acum                | Sunați acum",
+                "0900123456                                | …",
+                "contul BLOCAT sunati urgent pentru bani   | contul BLOCAT sunati urgent pe"
+            })
+    void leavesNoPhoneNumberInWhatStrangersGet(String typed, String shown) {
+        assertThat(PlainName.toStrangers(typed, 30)).isEqualTo(shown);
     }
 }

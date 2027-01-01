@@ -12,8 +12,11 @@ import org.springframework.stereotype.Component;
 @Component
 class DueItems {
 
-    /** Of each kind. About ten times what a shop with 10,000 vehicles has, so that no shop fills the memory of all. */
-    private static final Limit MOST = Limit.of(20_000);
+    /**
+     * Of each kind. More than twice what a shop with 10,000 vehicles has. Ten requests at once, which is what the connections to
+     * the database allow, have to fit into the memory that all shops share.
+     */
+    private static final Limit MOST = Limit.of(5_000);
 
     private final DueRepository due;
 

@@ -172,7 +172,7 @@ class RestoredMessagesIT {
         return jar.api()
                 .post("/customers")
                 .as(owner)
-                .json(with(with(Bodies.newCustomer(), "email", email), "emailConsent", consent))
+                .json(with(with(with(Bodies.newCustomer(), "email", email), "phone", null), "emailConsent", consent))
                 .send()
                 .expect(201)
                 .id();

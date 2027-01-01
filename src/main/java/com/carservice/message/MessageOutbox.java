@@ -51,6 +51,7 @@ class MessageOutbox {
 
     private final CustomerMessageRepository messages;
     private final DueItems items;
+    private final PastMessages pastMessages;
     private final Announcements announcements;
     private final ShopSettingsRepository settings;
     private final ShopRepository shops;
@@ -66,6 +67,7 @@ class MessageOutbox {
     MessageOutbox(
             CustomerMessageRepository messages,
             DueItems items,
+            PastMessages pastMessages,
             Announcements announcements,
             ShopSettingsRepository settings,
             ShopRepository shops,
@@ -79,6 +81,7 @@ class MessageOutbox {
             Clock clock) {
         this.messages = messages;
         this.items = items;
+        this.pastMessages = pastMessages;
         this.announcements = announcements;
         this.settings = settings;
         this.shops = shops;
@@ -119,8 +122,12 @@ class MessageOutbox {
             message.waitUntil(allowed);
             return Optional.empty();
         }
-        if (!shop.isActive()) {
-            message.drop();
+        if (!shop.mayWriteToCustomers()) {
+            message.skip(MessageReason.NOT_ALLOWED);
+            return Optional.empty();
+        }
+        if (chosen != null && chosen.areMessagesHeld()) {
+            // The planning has to note first what may have been sent before the restore.
             return Optional.empty();
         }
         if (chosen == null || !chosen.tellsAbout(message.getKind().setting())) {
@@ -145,11 +152,11 @@ class MessageOutbox {
             message.skip(MessageReason.CHANGED);
             return Optional.empty();
         }
-        if (messages.isRefused(customer.getId(), recipient)) {
+        if (messages.isRefused(recipient)) {
             message.fail(MessageReason.ADDRESS_REFUSED);
             return Optional.empty();
         }
-        MessageReason tooMany = findLimit(customer, shop, now).orElse(null);
+        MessageReason tooMany = findLimit(recipient, shop, now).orElse(null);
         if (tooMany != null) {
             skipOrWaitForTomorrow(message, tooMany, shop, now);
             return Optional.empty();
@@ -164,21 +171,21 @@ class MessageOutbox {
     }
 
     /**
-     * What the shop has no room for today may still help tomorrow. Not an appointment: about that somebody has to call now. A
-     * customer who has had enough for a day gets no more of the same.
+     * What the shop has no room for today may still help tomorrow. Then all that it has waiting goes there at once, or it would
+     * take one after the other and hold up the others. Not an appointment: about that somebody has to call now. An address that
+     * has had enough for a day gets no more of the same.
      */
     private void skipOrWaitForTomorrow(CustomerMessage message, MessageReason tooMany, Shop shop, Instant now) {
+        if (tooMany != MessageReason.SHOP_LIMIT || message.getKind().isAboutAppointment()) {
+            message.skip(tooMany);
+            return;
+        }
         ZoneId zone = shop.getTimeZone();
         Instant tomorrow =
                 LocalDate.ofInstant(now, zone).plusDays(1).atStartOfDay(zone).toInstant();
         Instant next = hours.firstFrom(tomorrow, zone, message.getKind());
-        if (tooMany == MessageReason.SHOP_LIMIT
-                && !message.getKind().isAboutAppointment()
-                && !message.isExpired(next)) {
-            message.startAgainAt(next);
-        } else {
-            message.skip(tooMany);
-        }
+        messages.moveReminders(now, next);
+        messages.skipReminders(now, next);
     }
 
     private OutgoingMessage.@Nullable Announced announce(
@@ -221,17 +228,13 @@ class MessageOutbox {
     /** Asks what the planner has asked. So a vehicle that was sold, and a day that was changed, are not found any more. */
     private Optional<DueItem> findDue(CustomerMessage message, Shop shop, LocalDate today, Instant now) {
         MessageKind kind = message.getKind();
-        var history = new TellingHistory(
-                messages.findPastOf(List.of(message.getVehicleId()), now.minus(DueVehicles.HISTORY)).stream()
-                        .filter(other -> !other.id().equals(message.getId()))
-                        .toList());
-        return items
-                .findOf(
-                        message.getVehicleId(),
-                        kind.setting(),
-                        ReminderWindow.from(kind, today),
-                        ReminderWindow.to(kind, today))
-                .stream()
+        List<DueItem> due = items.findOf(
+                message.getVehicleId(),
+                kind.setting(),
+                ReminderWindow.from(kind, today),
+                ReminderWindow.to(kind, today));
+        TellingHistory history = pastMessages.before(due, message.getId());
+        return due.stream()
                 .filter(item -> item.topic().customerId().equals(message.getCustomerId())
                         && item.topic().subjectId().equals(message.getSubjectId())
                         && whatToTell
@@ -263,13 +266,13 @@ class MessageOutbox {
     }
 
     /** Keeps the sender that all shops share from looking like spam. Beyond it the shop should call. */
-    private Optional<MessageReason> findLimit(Customer customer, Shop shop, Instant now) {
+    private Optional<MessageReason> findLimit(String recipient, Shop shop, Instant now) {
         LocalDate today = LocalDate.ofInstant(now, shop.getTimeZone());
         Instant start = today.atStartOfDay(shop.getTimeZone()).toInstant();
         Instant planned = today.minusDays(MOST_DAYS_WAITING)
                 .atStartOfDay(shop.getTimeZone())
                 .toInstant();
-        if (messages.countLeft(customer.getId(), start, planned) >= limits.perCustomer()) {
+        if (messages.countLeft(recipient, start, planned) >= limits.perCustomer()) {
             return Optional.of(MessageReason.CUSTOMER_LIMIT);
         }
         int most = shop.isYoungerThan(NEW_SHOP, now) ? limits.perNewShop() : limits.perShop();

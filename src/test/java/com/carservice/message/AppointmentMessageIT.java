@@ -44,6 +44,9 @@ class AppointmentMessageIT {
     private Messenger messenger;
 
     @Autowired
+    private MessageJob job;
+
+    @Autowired
     private Mailbox mailbox;
 
     @Autowired
@@ -246,6 +249,27 @@ class AppointmentMessageIT {
         send(Duration.ofMinutes(6));
 
         assertThat(log()).containsExactlyInAnyOrder("APPOINTMENT SKIPPED CHANGED", "APPOINTMENT SKIPPED STOPPED");
+    }
+
+    /** Between the start of the API and its first planning. Only that knows what may have been sent after the backup. */
+    @Test
+    void leavesAShopAloneThatIsHeldAfterARestore() {
+        UUID visit = book("2027-01-19", "10:00", "CONFIRMED");
+        jdbc.sql("UPDATE customer_messages SET status = 'SKIPPED', reason = 'RESTORED' WHERE shop_id = ?")
+                .param(owner.shopId())
+                .update();
+        jdbc.sql("UPDATE shop_settings SET messages_held = true WHERE shop_id = ?")
+                .param(owner.shopId())
+                .update();
+        change(visit, with(visit("2027-01-19", "10:00", "CONFIRMED"), "notes", "Aduce piesele"));
+        clock.advance(Duration.ofMinutes(6));
+        job.sendDue();
+        assertThat(subjects()).isEmpty();
+        assertThat(log()).contains("APPOINTMENT WAITING");
+
+        messenger.planAndSend(owner.shopId());
+        assertThat(subjects()).isEmpty();
+        assertThat(log()).contains("APPOINTMENT SKIPPED CHANGED");
     }
 
     /** At 21:00. The next morning at 9:00 is allowed for what a colleague has just done, reminders wait until 10:00. */

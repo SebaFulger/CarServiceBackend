@@ -28,7 +28,11 @@ class MessageLinks {
 
     void stop(String token) {
         LinkOwner owner = find(token);
-        TenantScope.inShop(owner.shopId(), () -> messages.stopAll(owner));
+        TenantScope.inShop(owner.shopId(), () -> {
+            while (messages.stopSome(owner)) {
+                // Each time some more of those with the same address, until nobody is left.
+            }
+        });
     }
 
     /** Whatever is wrong with a token, the answer is the same. */

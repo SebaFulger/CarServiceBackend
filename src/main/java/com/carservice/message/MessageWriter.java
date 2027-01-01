@@ -14,9 +14,7 @@ import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
-import java.util.Objects;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -27,6 +25,12 @@ import org.springframework.util.StringUtils;
  */
 @Component
 class MessageWriter {
+
+    private static final int LONGEST_SHOP = 60;
+    private static final int LONGEST_WORK = 30;
+
+    /** A plate has room for a phone number, and no car has a seventh digit in a row. */
+    private static final Pattern TOO_MANY_DIGITS = Pattern.compile("(\\p{Nd}{6}).*");
 
     private final Texts<MessageText> texts = new Texts<>("messages", MessageText.class);
     private final MessageProperties settings;
@@ -40,7 +44,8 @@ class MessageWriter {
         Language language = shop.getLanguage();
         if (item.jobTemplate() == null) {
             MessageText paper = MessageText.valueOf(item.topic().kind().name());
-            return fill(paper, language, Map.of("plate", licensePlate, "day", dayOf(item.dueOn(), language)));
+            return fill(
+                    paper, language, Map.of("plate", plainPlate(licensePlate), "day", dayOf(item.dueOn(), language)));
         }
         boolean dayPassed = item.byMonths() != null && item.byMonths().isBefore(today);
         boolean kmPassed = item.dueKm() != null && mileageKm != null && mileageKm >= item.dueKm();
@@ -59,9 +64,9 @@ class MessageWriter {
                 language,
                 Map.of(
                         "plate",
-                        licensePlate,
+                        plainPlate(licensePlate),
                         "work",
-                        PlainName.of(item.jobTemplate().name()),
+                        PlainName.toStrangers(item.jobTemplate().name(), LONGEST_WORK),
                         "day",
                         item.byMonths() == null ? "" : dayOf(item.byMonths(), language),
                         "km",
@@ -77,7 +82,7 @@ class MessageWriter {
                 language,
                 Map.of(
                         "plate",
-                        licensePlate,
+                        plainPlate(licensePlate),
                         "weekday",
                         DateTimeFormatter.ofPattern("EEEE", language.locale()).format(start),
                         "day",
@@ -90,17 +95,12 @@ class MessageWriter {
     CustomerEmail asEmail(String sentence, String recipient, String link, Shop shop) {
         Language language = shop.getLanguage();
         ShopDetails details = shop.details();
-        String shopName = PlainName.of(details.name());
+        String shopName = PlainName.toStrangers(details.name(), LONGEST_SHOP);
         String subject = StringUtils.capitalize(sentence);
-        String address = Stream.of(details.address(), details.city())
-                .filter(Objects::nonNull)
-                .map(PlainName::ofPlace)
-                .collect(Collectors.joining(", "));
         String phone = details.phone() == null
                 ? null
                 : fill(MessageText.PHONE, language, Map.of("phone", plainPhone(details.phone())));
-        String aboutTheShop =
-                Stream.of(shopName, address, phone).filter(StringUtils::hasText).collect(Collectors.joining("\n"));
+        String aboutTheShop = phone == null ? shopName : shopName + "\n" + phone;
         String why = fill(MessageText.WHY_EMAIL, language, Map.of("shop", shopName, "link", link));
         return new CustomerEmail(
                 recipient,
@@ -109,6 +109,10 @@ class MessageWriter {
                 details.email(),
                 subject,
                 String.join("\n\n", subject, aboutTheShop, why) + "\n");
+    }
+
+    private static String plainPlate(String licensePlate) {
+        return TOO_MANY_DIGITS.matcher(licensePlate).replaceFirst("$1");
     }
 
     /** People write numbers with dots and slashes, and 10.20.30.40 looks like an address. */

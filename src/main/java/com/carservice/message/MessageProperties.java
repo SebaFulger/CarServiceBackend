@@ -12,9 +12,10 @@ import org.springframework.validation.annotation.Validated;
 /**
  * @param from the sender, whose name is replaced by that of the shop. Empty for the one of all other emails
  * @param fromHour and toHour when messages may leave, on the clock of the shop. 0 and 24 mean at any time
- * @param perCustomer how many a customer gets in a day
+ * @param perCustomer how many an address gets from a shop in a day, whichever customers have it
  * @param perShop how many a shop sends in a day
  * @param perNewShop the same in its first 14 days
+ * @param callsPerDay how many calls a shop can note in 24 hours
  */
 @Validated
 @ConfigurationProperties("app.messages")
@@ -24,7 +25,8 @@ record MessageProperties(
         @Min(1) @Max(24) int toHour,
         @Positive int perCustomer,
         @Positive int perShop,
-        @Positive int perNewShop) {
+        @Positive int perNewShop,
+        @Positive int callsPerDay) {
 
     /** Reminders of a day leave between 10:00 and the end. */
     @AssertTrue(message = "APP_MESSAGES_TOHOUR has to be after APP_MESSAGES_FROMHOUR, and after 10")

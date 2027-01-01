@@ -729,6 +729,8 @@ paths:
       description: |
         Roles: OWNER. A shop without a phone number cannot switch messages on: `INVALID_VALUE` on `notices`, because a customer has to
         be able to reach whoever writes to them.
+
+        The same for a phone number that begins with `090`, however it is written: calls to it cost extra.
       requestBody:
         required: true
         content:
@@ -1382,6 +1384,8 @@ paths:
       description: |
         Roles: OWNER, MECHANIC. For everything that `listDueVehicles` shows for this vehicle now. It goes into the log of messages
         as `PHONE`, and no more messages follow about the same thing. Doing it again changes nothing.
+
+        429 `RATE_LIMITED` if the shop has noted 1,000 things in the last 24 hours.
       responses:
         "204": { description: Noted }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -2804,6 +2808,11 @@ components:
 
     UpdateCustomerRequest:
       type: object
+      description: |
+        **A consent belongs to the address that was there.** With another `email` or another `phone` the one for it ends, unless this
+        request has it as true: then it was given again, for the new address, and its time is that of this request. So a client takes
+        the tick away when somebody changes the address, and the person ticks it again. A phone that is only written in another way
+        is the same one.
       description: Same field rules as `CreateCustomerRequest`.
       required: [name, version]
       properties:
@@ -3378,6 +3387,9 @@ components:
           items: { $ref: "#/components/schemas/NoticeKind" }
         sms: { $ref: "#/components/schemas/SmsUsage" }
         version: { type: integer, format: int32, description: -1 as long as nobody has saved any. }
+        barrier:
+          description: Why this shop sends nothing at all, whatever `notices` says. One of the first two, or left out.
+          $ref: "#/components/schemas/MessageBarrier"
 
     UpdateShopSettingsRequest:
       type: object
@@ -3508,7 +3520,7 @@ components:
       description: |
         Why it is `FAILED`: `ADDRESS_REFUSED`, `GAVE_UP`. Why it is `SKIPPED`: `CHANGED`, it was no longer true; `STOPPED`, no consent
         any more; `SHOP_LIMIT`, `CUSTOMER_LIMIT`; `RESTORED`, it may have been sent before the database was restored.
-      enum: [ADDRESS_REFUSED, GAVE_UP, CHANGED, STOPPED, SHOP_LIMIT, CUSTOMER_LIMIT, RESTORED]
+      enum: [ADDRESS_REFUSED, GAVE_UP, CHANGED, STOPPED, SHOP_LIMIT, CUSTOMER_LIMIT, RESTORED, NOT_ALLOWED]
 
     CustomerMessage:
       type: object
@@ -3519,7 +3531,11 @@ components:
         aboutOn: { type: string, format: date, description: The day it is about. }
         channel: { $ref: "#/components/schemas/ContactChannel" }
         status: { $ref: "#/components/schemas/MessageStatus" }
-        reason: { $ref: "#/components/schemas/MessageReason" }
+        reason:
+          description: |
+            `NOT_ALLOWED` is `SKIPPED`: a platform admin has stopped the messages of the shop or suspended it, or its phone begins
+            with `090`. The customer does not know, so somebody has to call.
+          $ref: "#/components/schemas/MessageReason"
         vehicle:
           description: Left out if it was deleted.
           $ref: "#/components/schemas/VehicleSummary"
@@ -3543,6 +3559,28 @@ components:
         size: { type: integer, format: int32 }
         totalItems: { type: integer, format: int64 }
         totalPages: { type: integer, format: int32 }
+
+    MessageBarrier:
+      type: string
+      description: |
+        Why no message reaches a customer. If several apply, the first in this list.
+
+        - `BLOCKED_BY_PLATFORM`: a platform admin has stopped all messages of this shop. `PREMIUM_NUMBER`: the phone of the shop
+          begins with `090`, so it sends none. These two are about the shop.
+        - `NO_CUSTOMER`: the appointment has no customer from the list.
+        - `ARCHIVED`: the customer is.
+        - `SWITCHED_OFF`: the shop does not send messages about this. For a customer: about nothing.
+        - `STOPPED`: they used the link in a message. `NO_CONSENT`: they have not agreed to SMS or email.
+        - `ADDRESS_REFUSED`: the email or number they agreed to was refused before. `NO_MOBILE_NUMBER`: their number cannot get an
+          SMS. `SMS_OFF`: they agreed only to SMS, and this server sends none. `NO_ADDRESS`: what they agreed to is missing.
+        - `LIMIT`: the shop or the customer has had too many today, or there is no SMS left this month.
+        - `TOO_LATE`: it would leave only when they have to be here already, or count on it.
+        - `NOT_TOLD`: no message about this has reached them, and none follows. The list of messages says why, if there was one.
+        - `NO_ANSWER`: the last message may have arrived or not.
+
+        The last four are only about an appointment.
+      enum: [BLOCKED_BY_PLATFORM, PREMIUM_NUMBER, NO_CUSTOMER, ARCHIVED, SWITCHED_OFF, STOPPED, NO_CONSENT, ADDRESS_REFUSED,
+        NO_MOBILE_NUMBER, SMS_OFF, NO_ADDRESS, LIMIT, TOO_LATE, NOT_TOLD, NO_ANSWER]
 
     MessageLink:
       type: object

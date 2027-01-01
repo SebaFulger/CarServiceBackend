@@ -24,8 +24,8 @@ class ShopSettingsController {
 
     @RolesAllowed({"OWNER", "MECHANIC", "READ_ONLY"})
     @GetMapping
-    ShopSettingsResponse getShopSettings() {
-        return settings.get();
+    ShopSettingsResponse getShopSettings(@AuthenticationPrincipal SignedInUser me) {
+        return settings.get(me);
     }
 
     @RolesAllowed("OWNER")

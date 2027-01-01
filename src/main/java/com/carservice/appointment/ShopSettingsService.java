@@ -3,6 +3,7 @@ package com.carservice.appointment;
 import com.carservice.audit.AuditAction;
 import com.carservice.audit.AuditLog;
 import com.carservice.audit.AuditSubject;
+import com.carservice.common.PhoneKey;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
@@ -14,6 +15,7 @@ import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,18 +44,19 @@ class ShopSettingsService {
 
     /** With one view of the database, or the version could be from before a change and the hours from after it. */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    ShopSettingsResponse get() {
+    ShopSettingsResponse get(SignedInUser me) {
+        String phone = phoneOf(me);
         return settings.find()
-                .map(saved -> answer(storedHours(), saved.notices(), saved.getVersion()))
-                .orElseGet(() -> answer(OpeningHours.USUAL, List.of(), ShopSettings.NEVER_SAVED));
+                .map(saved -> answer(storedHours(), saved.notices(), phone, saved.getVersion()))
+                .orElseGet(() -> answer(OpeningHours.USUAL, List.of(), phone, ShopSettings.NEVER_SAVED));
     }
 
     @Transactional
     ShopSettingsResponse update(SignedInUser me, UpdateShopSettingsRequest request) {
         requirePossible(request.openingHours());
-        // Whoever gets a message has to be able to call the shop.
-        if (!request.notices().isEmpty()
-                && shops.findById(me.shopId()).orElseThrow().details().phone() == null) {
+        // Whoever gets a message has to be able to call the shop, and for no more than any other call.
+        String phone = phoneOf(me);
+        if (!request.notices().isEmpty() && (phone == null || PhoneKey.isPremium(phone))) {
             throw ApiException.invalidField("notices", FieldErrorCode.INVALID_VALUE);
         }
         ShopSettings saved = settings.findAndLock().orElse(null);
@@ -78,15 +81,21 @@ class ShopSettingsService {
             days.saveAll(hours.stream().map(OpeningDay::new).toList());
             auditLog.recordChange(me.userId(), AuditAction.UPDATED, AuditSubject.SHOP, me.shopId(), before, after);
         }
-        return answer(hours, notices, saved.getVersion());
+        return answer(hours, notices, phone, saved.getVersion());
     }
 
     private List<OpeningHours> storedHours() {
         return days.findAllByOrderByWeekday().stream().map(OpeningDay::hours).toList();
     }
 
-    private static ShopSettingsResponse answer(List<OpeningHours> hours, List<NoticeKind> notices, int version) {
-        return new ShopSettingsResponse(hours, notices, SmsUsage.NONE, version);
+    private @Nullable String phoneOf(SignedInUser me) {
+        return shops.findById(me.shopId()).orElseThrow().details().phone();
+    }
+
+    private static ShopSettingsResponse answer(
+            List<OpeningHours> hours, List<NoticeKind> notices, @Nullable String phone, int version) {
+        MessageBarrier barrier = PhoneKey.isPremium(phone) ? MessageBarrier.PREMIUM_NUMBER : null;
+        return new ShopSettingsResponse(hours, notices, SmsUsage.NONE, version, barrier);
     }
 
     private static void requirePossible(List<OpeningHours> hours) {

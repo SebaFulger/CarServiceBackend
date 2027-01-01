@@ -17,7 +17,6 @@ import org.springframework.stereotype.Component;
 @Component
 class WhatToTell {
 
-    private static final Duration BETWEEN_TWO_ABOUT_ONE_WORK = Duration.ofDays(60);
     private static final Duration TIME_TO_CORRECT = Duration.ofMinutes(5);
     private static final Duration LONGEST_WAIT = Duration.ofDays(2);
 
@@ -34,7 +33,7 @@ class WhatToTell {
         if (window == null
                 || history.has(item.topic(), window.occasion())
                 || history.wasCalledAbout(item.topic())
-                || history.heardOfWorkSince(item.topic(), now.minus(BETWEEN_TWO_ABOUT_ONE_WORK))) {
+                || history.heardOfWorkLately(item.topic())) {
             return Optional.empty();
         }
         Instant leaves = hours.firstFrom(now, shop.getTimeZone(), item.topic().kind());

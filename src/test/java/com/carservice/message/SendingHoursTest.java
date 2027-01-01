@@ -41,6 +41,6 @@ class SendingHoursTest {
     }
 
     private static SendingHours hours(int from, int to) {
-        return new SendingHours(new MessageProperties("", from, to, 5, 300, 30));
+        return new SendingHours(new MessageProperties("", from, to, 5, 300, 30, 1000));
     }
 }

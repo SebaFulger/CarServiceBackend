@@ -156,12 +156,6 @@ class CustomerMessage extends TenantOwnedEntity {
         this.dueAt = allowed;
     }
 
-    /** On another day. What was tried before does not count any more, or it would look like something that is stuck. */
-    void startAgainAt(Instant next) {
-        this.dueAt = next;
-        this.attempts = 0;
-    }
-
     void fail(MessageReason why) {
         takeBack();
         this.status = MessageStatus.FAILED;
@@ -169,14 +163,9 @@ class CustomerMessage extends TenantOwnedEntity {
     }
 
     void skip(MessageReason why) {
-        drop();
-        this.reason = why;
-    }
-
-    /** Without a reason: it is still true, and only the shop could not send. So once it can, it has to call. */
-    void drop() {
         takeBack();
         this.status = MessageStatus.SKIPPED;
+        this.reason = why;
     }
 
     private void takeBack() {

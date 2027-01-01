@@ -11,6 +11,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 /** Runs the two jobs for messages to customers, which do not run by themselves in tests. */
 public final class Messenger {
 
+    private static final int MOST_RUNS = 2_000;
+
     private final MessageJob job;
     private final MessagePlanner planner;
     private final JdbcClient jdbc;
@@ -30,7 +32,10 @@ public final class Messenger {
 
     /** For all shops, until nothing is due. */
     public void send() {
-        while (somethingIsDue()) {
+        for (int run = 0; somethingIsDue(); run++) {
+            if (run == MOST_RUNS) {
+                throw new AssertionError("Something is due and does not leave");
+            }
             job.sendDue();
         }
     }

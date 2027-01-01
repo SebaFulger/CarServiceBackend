@@ -5,6 +5,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Component;
 
@@ -15,9 +16,14 @@ class MessageQueue {
     /** Some for one run. The next one follows a few seconds later. */
     private static final Limit AT_ONCE = Limit.of(100);
 
+    private static final int OF_ONE_SHOP = 5;
+
     private final CustomerMessageRepository messages;
     private final SendingHours hours;
     private final Clock clock;
+
+    /** With more shops than there is room for in one run, the next run goes on behind this one. */
+    private UUID servedLast = new UUID(0, 0);
 
     MessageQueue(CustomerMessageRepository messages, SendingHours hours, Clock clock) {
         this.messages = messages;
@@ -25,9 +31,14 @@ class MessageQueue {
         this.clock = clock;
     }
 
-    /** The one that has waited longest comes first. */
+    /** Some of each shop, in turns. Only for the job, because whoever asks moves the turns on. */
     List<DueMessage> findDue() {
-        return TenantScope.inSystem(() -> messages.findDue(clock.instant(), AT_ONCE));
+        List<DueMessage> due =
+                TenantScope.inSystem(() -> messages.findDue(clock.instant(), servedLast, OF_ONE_SHOP, AT_ONCE));
+        if (!due.isEmpty()) {
+            servedLast = due.getLast().shopId();
+        }
+        return due;
     }
 
     /**

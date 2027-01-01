@@ -3,17 +3,9 @@ package com.carservice.message;
 import com.carservice.customer.ContactChannel;
 import java.time.Instant;
 import java.util.UUID;
-import org.jspecify.annotations.Nullable;
 
 /** What the log knows of one message about something that is due, or of a call. The second constructor is for the query. */
-record PastMessage(
-        UUID id,
-        Topic topic,
-        String occasion,
-        ContactChannel channel,
-        MessageStatus status,
-        @Nullable MessageReason reason,
-        Instant dueAt) {
+record PastMessage(UUID id, Topic topic, String occasion, ContactChannel channel, MessageStatus status, Instant dueAt) {
 
     PastMessage(
             UUID id,
@@ -24,7 +16,6 @@ record PastMessage(
             String occasion,
             ContactChannel channel,
             MessageStatus status,
-            @Nullable MessageReason reason,
             Instant dueAt) {
         this(
                 id,
@@ -32,18 +23,12 @@ record PastMessage(
                 occasion,
                 channel,
                 status,
-                reason,
                 dueAt);
     }
 
     /** They were told, or will be. */
     boolean isHeard() {
         return status == MessageStatus.SENT || status == MessageStatus.WAITING;
-    }
-
-    /** Also if nobody can say. */
-    boolean mayBeHeard() {
-        return isHeard() || status == MessageStatus.UNKNOWN;
     }
 
     boolean isCall() {

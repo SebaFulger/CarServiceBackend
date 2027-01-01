@@ -8,8 +8,6 @@ import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.SignedInUser;
 import java.time.Clock;
-import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -33,24 +31,20 @@ public class DueVehicles {
     private static final int DAYS_AHEAD = 30;
     private static final int DAYS_OVERDUE = 60;
 
-    /** What was said before that is about something else by now, or long forgotten. */
-    static final Duration HISTORY = Duration.ofDays(120);
-
     /** An id by its text, as PostgreSQL has it. {@link UUID#compareTo} takes half of them for negative. */
     private static final Comparator<DueItem> THE_EARLIEST_FIRST = Comparator.comparing(DueItem::dueOn)
             .thenComparing(item -> item.vehicleId().toString());
 
     private final DueItems items;
     private final DueRepository due;
-    private final CustomerMessageRepository messages;
+    private final PastMessages pastMessages;
     private final ShopRepository shops;
     private final Clock clock;
 
-    DueVehicles(
-            DueItems items, DueRepository due, CustomerMessageRepository messages, ShopRepository shops, Clock clock) {
+    DueVehicles(DueItems items, DueRepository due, PastMessages pastMessages, ShopRepository shops, Clock clock) {
         this.items = items;
         this.due = due;
-        this.messages = messages;
+        this.pastMessages = pastMessages;
         this.shops = shops;
         this.clock = clock;
     }
@@ -75,7 +69,8 @@ public class DueVehicles {
                 .toList();
         Map<UUID, DueVehicleRow> rows = due.read(shown).stream()
                 .collect(Collectors.toMap(row -> row.vehicle().id(), Function.identity()));
-        var history = new TellingHistory(messages.findPastOf(shown, startOfHistory()));
+        TellingHistory history = pastMessages.about(
+                shown.stream().flatMap(id -> byVehicle.get(id).stream()).toList());
         List<DueVehicleResponse> answers = shown.stream()
                 .map(id -> DueVehicleResponse.from(rows.get(id), byVehicle.get(id), history))
                 .toList();
@@ -102,12 +97,9 @@ public class DueVehicles {
     }
 
     private void keepOnly(boolean told, Map<UUID, List<DueItem>> byVehicle) {
-        var history = new TellingHistory(messages.findPast(startOfHistory()));
+        TellingHistory history = pastMessages.about(
+                byVehicle.values().stream().flatMap(List::stream).toList());
         byVehicle.values().removeIf(needs -> told != needs.stream().allMatch(item -> history.knows(item.topic())));
-    }
-
-    private Instant startOfHistory() {
-        return clock.instant().minus(HISTORY);
     }
 
     /** By vehicle, the earliest first. */

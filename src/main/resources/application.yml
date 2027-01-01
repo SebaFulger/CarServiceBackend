@@ -159,6 +159,8 @@ app:
     per-shop: 300
     # In its first 14 days.
     per-new-shop: 30
+    # Noted by people, in 24 hours.
+    calls-per-day: 1000
     plan-cron: "0 */15 * * * *"
     # "-" stops all messages at once. Those that wait are looked at again before they leave.
     send-cron: "*/10 * * * * *"

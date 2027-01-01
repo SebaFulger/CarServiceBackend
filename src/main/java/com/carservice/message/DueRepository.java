@@ -77,7 +77,7 @@ interface DueRepository extends Repository<Vehicle, UUID> {
     String REACHABLE = """
              c.emailConsentAt is not null and c.email is not null
              and not exists (select 1 from CustomerMessage f
-                             where f.customerId = c.id and f.recipient = c.email and f.reason = ADDRESS_REFUSED)
+                             where f.recipient = c.email and f.reason = ADDRESS_REFUSED)
             """;
 
     /**

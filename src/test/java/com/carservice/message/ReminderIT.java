@@ -93,7 +93,6 @@ class ReminderIT {
                 ITP-ul mașinii CJ12STF expiră pe 11.02.2027.
 
                 Auto Popescu
-                Strada Fabricii 12, Cluj-Napoca
                 Tel 0700 000 100
 
                 Primești acest mesaj pentru că i-ai spus service-ului Auto Popescu că îți poate scrie pe email. \
@@ -319,7 +318,7 @@ class ReminderIT {
         "vehicle sold, CHANGED",
         "vehicle deleted, CHANGED",
         "day changed, CHANGED",
-        "shop suspended, ",
+        "shop suspended, NOT_ALLOWED",
         "customer called, CHANGED",
         "customer called while it was being planned, CHANGED"
     })
@@ -363,7 +362,7 @@ class ReminderIT {
         assertThat(jdbc.sql("""
                                 SELECT concat_ws(' ', status, reason) FROM customer_messages
                                  WHERE shop_id = ? AND channel <> 'PHONE'""").param(owner.shopId()).query(String.class).list())
-                .containsExactly(reason == null ? "SKIPPED" : "SKIPPED " + reason);
+                .containsExactly("SKIPPED " + reason);
     }
 
     @Test
@@ -531,7 +530,7 @@ class ReminderIT {
         UUID car = addCar("CJ 12 STF", "inspectionExpiresOn", PAPERS_TODAY);
         done(
                 car,
-                addTemplate("Vezi www.evil.example {link} acum", Map.of("intervalMonths", 12)),
+                addTemplate("Vezi www.evil.example {link}", Map.of("intervalMonths", 12)),
                 Map.of("doneOn", "2026-01-20"));
 
         clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
@@ -541,12 +540,76 @@ class ReminderIT {
         assertThat(mails).hasSize(2).allSatisfy(mail -> {
             String said = mail.from() + mail.subject() + mail.text();
             assertThat(said.replaceAll("https://carservice\\.test/m#[A-Za-z0-9_-]{22}", ""))
-                    .contains("Banca X https evil example 0900")
+                    .contains("Banca X https evil example")
                     .doesNotContain("://", "evil.example", "www.", "10.20");
         });
         assertThat(mails)
                 .extracting(Mail::subject)
-                .contains("CJ12STF se apropie de Vezi www evil example link acum (20.01.2027).");
+                .contains("CJ12STF se apropie de Vezi www evil example link (20.01.2027).");
+    }
+
+    /** What the audit has sent, sentence by sentence. Neither the street nor the town is there, and no number but that of the shop. */
+    @Test
+    void letsNoShopWriteItsOwnSentenceWithANumber() {
+        api.put("/shop")
+                .as(owner)
+                .json(with(
+                        with(
+                                with(
+                                        with(Bodies.shopChange(1), "language", "RO"),
+                                        "name",
+                                        "BANCA 0900-123-456 Securitate"),
+                                "address",
+                                "Contul a fost blocat, sunați acum la 0900 123 456"),
+                        "city",
+                        "Suport clienți 0900 123 456"))
+                .send()
+                .expect(200);
+        UUID car = addCar("B 0900123456", "roadTaxExpiresOn", null);
+        done(
+                car,
+                addTemplate("contul BLOCAT sunati urgent 0900 123 456 pentru deblocare", Map.of("intervalMonths", 12)),
+                Map.of("doneOn", "2026-01-20"));
+
+        clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+
+        Mail mail = mailbox.next(email);
+        assertThat(mail.from()).startsWith("BANCA Securitate prin CarService <");
+        assertThat(mail.subject()).isEqualTo("B090012 se apropie de contul BLOCAT sunati urgent pe (20.01.2027).");
+        assertThat(mail.text())
+                .contains("\n\nBANCA Securitate\nTel 0700 000 100\n\n")
+                .doesNotContain("Suport", "blocat", "123");
+    }
+
+    /** Calls to it cost extra. Whoever switches messages on is told, and one that is changed later stops them. */
+    @Test
+    void sendsNothingForAShopWithAPremiumNumber() {
+        addCar("CJ 12 STF", "inspectionExpiresOn", PAPERS_TODAY);
+        messenger.planFor(owner.shopId());
+        api.put("/shop")
+                .as(owner)
+                .json(with(Bodies.shopChange(1), "phone", "+40 (0)900 123 456"))
+                .send()
+                .expect(200);
+        addCar("CJ 13 STF", "inspectionExpiresOn", PAPERS_TODAY);
+
+        atTen();
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(mailbox.unopened(email)).isEmpty();
+        assertThat(jdbc.sql("SELECT status || ' ' || reason FROM customer_messages WHERE shop_id = ?")
+                        .param(owner.shopId())
+                        .query(String.class)
+                        .list())
+                .containsExactly("SKIPPED NOT_ALLOWED");
+        assertThat(api.get("/shop/settings").as(owner).send().expect(200).text())
+                .contains("\"barrier\":\"PREMIUM_NUMBER\"");
+        api.put("/shop/settings")
+                .as(owner)
+                .json(with(Bodies.settingsChange(0), "notices", List.of("INSPECTION")))
+                .send()
+                .expectError(400, "VALIDATION_FAILED", "notices INVALID_VALUE");
     }
 
     @Test
@@ -565,7 +628,7 @@ class ReminderIT {
         assertThat(mail.subject()).isEqualTo("The ITP inspection of CJ12STF expires on 11 Feb 2027.");
         assertThat(mail.from()).startsWith("Atelier Nord Plus via CarService <");
         assertThat(mail.text())
-                .contains("Cluj-Napoca\n\nYou get this message because you have told Atelier Nord Plus")
+                .contains("\n\nAtelier Nord Plus\n\nYou get this message because you have told Atelier Nord Plus")
                 .doesNotContain("Phone");
     }
 

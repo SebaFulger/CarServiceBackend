@@ -217,6 +217,43 @@ class MessageLogIT {
         assertThat(mailbox.unopened(email)).isEmpty();
     }
 
+    @Test
+    void notesAThousandCallsInADayAtMost() {
+        jdbc.sql("""
+                        INSERT INTO customer_messages (id, shop_id, kind, channel, status, due_at, expires_at, attempts, parts,
+                                                       created_at)
+                        SELECT gen_random_uuid(), ?, 'INSPECTION', 'PHONE', 'SENT', now(), now(), 0, 0,
+                               timestamptz '2027-01-11T09:00:00Z' + i * interval '1 second'
+                          FROM generate_series(0, 998) AS i""").param(owner.shopId()).update();
+        api.post("/vehicles/" + car + "/told").as(owner).send().expect(204);
+        UUID next = addCar("CJ 13 STF", ana, Map.of("inspectionExpiresOn", "2027-02-11"));
+
+        ApiResponse refused =
+                api.post("/vehicles/" + next + "/told").as(owner).send().expectError(429, "RATE_LIMITED");
+
+        // The oldest of the thousand is from yesterday at 9:00 in UTC, and it is 8:00.
+        assertThat(Integer.parseInt(refused.header("Retry-After"))).isBetween(3_580, 3_600);
+        // Noted already, so there is nothing to add.
+        api.post("/vehicles/" + car + "/told").as(owner).send().expect(204);
+        clock.moveTo(Instant.parse("2027-01-12T09:00:01Z"));
+        owner = shops.signIn(owner.email(), owner.password());
+        api.post("/vehicles/" + next + "/told").as(owner).send().expect(204);
+    }
+
+    /** They moved the day again and again. Only what was said about the day of now counts. */
+    @Test
+    void knowsNothingOfADayThatWasChanged() {
+        api.post("/vehicles/" + car + "/told").as(owner).send().expect(204);
+        assertThat(due("?told=true")).containsExactly(car);
+
+        jdbc.sql("UPDATE vehicles SET inspection_expires_on = '2027-02-10' WHERE id = ?")
+                .param(car)
+                .update();
+        assertThat(due("?told=false")).containsExactly(car);
+        messenger.planAndSend(owner.shopId());
+        assertThat(mailbox.unopened(email)).hasSize(1);
+    }
+
     /** A call after a message that may be lost is what the list is for. */
     @Test
     void notesACallAfterAMessage() {

@@ -18,7 +18,7 @@ class MessageWriterTest {
     /** A Tuesday, 10:00 in Bucharest. */
     private static final Instant START = Instant.parse("2027-01-19T08:00:00Z");
 
-    private final MessageWriter writer = new MessageWriter(new MessageProperties("", 9, 20, 5, 300, 30));
+    private final MessageWriter writer = new MessageWriter(new MessageProperties("", 9, 20, 5, 300, 30, 1000));
 
     @ParameterizedTest
     @CsvSource(

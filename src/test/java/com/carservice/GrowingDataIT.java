@@ -84,11 +84,11 @@ class GrowingDataIT {
             DELETE /time-off/{id}                | a fixed few rows
             GET /shop/settings                   | seven days
             PUT /shop/settings                   | seven days
-            GET /reminders                       | a page, of 20,000 due days of each kind at most, and what was said in 120 days
-            POST /vehicles/{id}/told             | what is due for one vehicle, and its messages that wait
+            GET /reminders                       | a page, of 5,000 due days of each kind at most. Of what was said three messages for each
+            POST /vehicles/{id}/told             | what is due for one vehicle, and its messages that wait. 1,000 calls in a day
             GET /messages                        | a page
             POST /messages/link/lookup           | a fixed few rows
-            POST /messages/link/stop             | messages that wait change in one statement
+            POST /messages/link/stop             | 200 customers with the same address at a time. Messages that wait change in one statement
             GET /today                           | the database counts jobs. Of vehicles as for the list of due ones
             GET /reports/work                    | 13 months, ten types and ten customers. The database counts
             GET /service-records                 | a page

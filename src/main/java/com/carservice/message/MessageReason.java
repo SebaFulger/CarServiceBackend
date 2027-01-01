@@ -11,5 +11,7 @@ public enum MessageReason {
     SHOP_LIMIT,
     CUSTOMER_LIMIT,
     /** It may have been sent before the database was restored. */
-    RESTORED
+    RESTORED,
+    /** The shop was suspended or its number costs extra. It is still true, so somebody has to call. */
+    NOT_ALLOWED
 }
