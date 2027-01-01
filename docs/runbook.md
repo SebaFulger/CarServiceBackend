@@ -37,7 +37,7 @@ Nothing of this can be in the repository. The steps are in the two sections afte
 | An account with an email provider in the EU, see [Email](#email) | `SPRING_MAIL_...`, `APP_MAIL_FROM` in `api.env` |
 | A mailbox that someone reads every day, see [An owner has lost the account](#an-owner-has-lost-the-account) | `APP_MAIL_SUPPORT` in `api.env` |
 | If customers should get messages, a lawyer's yes to their words, and an address for them at the provider above, see [Messages to customers](#messages-to-customers) | `APP_MESSAGES_FROM` in `api.env` |
-| If they should get them by SMS too, an account at SMSAPI, and a decision about what it may cost | `APP_SMS_...` in `api.env` |
+| If they should get them by SMS too, an account at SMSAPI, and a decision about what it may cost: 44 EUR a day at most, as it is set | `APP_SMS_...` in `api.env` |
 | For photos and documents, storage in the EU, see [Files](#files) | `APP_STORAGE_...`, `APP_SCANNER` in `api.env`, `WEB_FILES_ORIGIN` in `.env` |
 | If wanted, two Sentry projects | `API_SENTRY_DSN`, `WEB_SENTRY_DSN` in `.env` |
 | For the phone apps, accounts at Apple and Google and three keys, see [The phone apps](#the-phone-apps) | Secrets and variables in the API's repository, `WEB_APP_ID`, `WEB_APPLE_TEAM`, `WEB_ANDROID_CERTIFICATE` in `.env` |
@@ -275,9 +275,17 @@ then the restore can be undone, though what was entered after it is lost: run `r
 
 **No customer gets a message twice.** What waited in the backup is dropped, and what is due at that moment is noted and not
 sent, because it may have left after the backup. So some customers are not told once. They are on the page "De sunat" of
-their shop: tell the owners to look there. Whoever said no to messages after the backup still gets none: the script carries
-that over from the database it replaces, and says for how many. This is also done when a restore is undone. Never restore with `pg_restore` by
+their shop: tell the owners to look there. This is also done when a restore is undone. Never restore with `pg_restore` by
 hand and start the API on it: it would write to all of them again.
+
+**What was stopped after the backup stays stopped.** The script carries this over from the database it replaces, and says for
+how many: the kinds of messages that a shop has switched off, customers who said no or have another address now, and addresses
+that a provider has refused. What was switched on or agreed to after the backup is not carried over, so shops have to do that
+again. Tell the owners to look at their settings.
+
+**Share links that were deleted after the backup work again,** also those of a car that was sold since, until they expire after
+90 days at most. Tell the owners to look at the links of their cars. Customers who were archived are back in the list, and get
+messages if they agreed to them.
 
 **If the database is lost together with its server,** see [below](#the-server-and-its-database-are-both-lost).
 
@@ -300,6 +308,29 @@ same way.
 this has a line, because without it the API does not start: `SELECT * FROM pg_available_extensions WHERE name = 'btree_gist'`.
 After a restore this extension and `unaccent` belong to `postgres` and no longer to `carservice`. The API does not notice.
 Migrations never alter or drop an extension; if that is ever needed, do it by hand as `postgres`.
+
+### If the old database cannot be read
+
+`restore.sh` first saves what is there, because it has to know who was erased and who said no since the backup. If the disk or
+a table is damaged, it stops and says so. The API stays stopped. Look at the disk first (`df -h /`), and run the script again.
+If that does not help, put the damaged database aside. **Do not delete it:** perhaps a part can still be read.
+
+```bash
+docker exec carservice-db-1 psql -U postgres -c 'ALTER DATABASE carservice RENAME TO carservice_damaged'
+```
+
+Everything that the script would have carried over is now as it was at the time of the backup. So before you restore, put the
+two lines of step 1 in [The server and its database are both lost](#the-server-and-its-database-are-both-lost) in `api.env`,
+run `restore.sh`, deploy the same release again, and go through step 3 there.
+
+What you can still read helps with that, such as the table of who was erased:
+
+```bash
+docker exec carservice-db-1 psql -U postgres carservice_damaged -c 'SELECT * FROM erasures'
+```
+
+**Delete the damaged one within 30 days,** because people who were erased may still be in it:
+`docker exec carservice-db-1 psql -U postgres -c 'DROP DATABASE carservice_damaged'`.
 
 ### A shop has no owner after a restore
 
@@ -367,7 +398,8 @@ and the bucket.
    the old password, and has to delete it once more: ask the owners who that was.
 
    **Customers who have stopped the messages since then would get them again.** Nothing here knows who they were. Ask each
-   owner who has said no since then, and have them take the consents back on the pages of these customers.
+   owner who has said no since then, and have them take the consents back on the pages of these customers. The same goes for
+   kinds of messages that they had switched off, and for customers with a new phone or email.
 
    A shop that was closed or suspended since then is open again: ask, and
    look at your emails.
@@ -511,15 +543,39 @@ yet with a real provider, and a lawyer has to read the words before the first on
 **Email.** At the provider of [Email](#email) add an address of its own, such as `mesaje@<domain>`, with the same records in
 the DNS, and put it in `APP_MESSAGES_FROM`. Then a complaint about a message does not hurt the emails with passwords.
 
-**SMS.** Without `APP_SMS_PROVIDER` none is sent, and everything else works. The operator of the platform pays: a shop may
-use 100 parts a month, which is up to 4.40 EUR without VAT, and all together 1,000 a day.
+**SMS.** Without `APP_SMS_PROVIDER` none is sent, and everything else works. **Nothing has been sent to a real provider yet.**
 
-1. Open an account at SMSAPI, sign its contract for personal data, and ask where its servers are.
+1. Open an account at SMSAPI, sign its contract for personal data, and ask where its servers are. **Pay in advance, and leave
+   automatic payments off:** the balance is the last limit.
 2. Have the name of the sender and the domain of the site registered there. That takes about four weeks. Until then the
    operators replace the name and may drop messages with a link.
-3. Make a token that may only send. Put it in `APP_SMS_TOKEN`, the name in `APP_SMS_SENDER`, and `smsapi` in
-   `APP_SMS_PROVIDER`. Deploy the running release once more.
-4. Send one to a phone of each network, and open the link in it.
+3. Make a token that may only send. In `api.env`:
+
+   | Variable | What it is |
+   |---|---|
+   | `APP_SMS_PROVIDER` | `smsapi` |
+   | `APP_SMS_TOKEN` | The token. No other container gets it, and no log has it |
+   | `APP_SMS_SENDER` | The registered name |
+   | `APP_MESSAGES_SMSPERSHOP` | If not 100: how many parts a shop may send in a month |
+   | `APP_MESSAGES_SMSPERDAY` | If not 1000: how many all shops together may send in 24 hours |
+
+   Deploy the running release once more. Without token or name the API does not start, and it names the variable. `mail`, which
+   the stack of a developer uses, does not work on a server.
+4. **Before there is money in the account, try what happens without it.** Send yourself a message, which SMSAPI has to refuse
+   with error 103. Pay, and wait for the next try. If the log then says error 53 and no SMS arrives, tell the developers before
+   any shop uses it: such messages would be noted as sent.
+5. Send one to a phone of each network, and open the link in it.
+
+**What it costs at most.** SMSAPI takes about 0.044 EUR for a part, without VAT (end of 2026), and a message has one or two.
+
+| Limit | Parts | EUR, without VAT |
+|---|---|---|
+| A shop, in a month | 100 | 4.40 |
+| All shops, in 24 hours | 1,000 | 44 |
+| So all shops, in a month of 31 days | 31,000 | 1,364 |
+
+Beyond a limit customers get an email if they agreed to that. The others are on the list of whom to call. To change a limit,
+change the variable and deploy again. 0 sends none.
 
 **To see what happened** in the last seven days. This shows no name, number or address:
 
@@ -535,7 +591,7 @@ docker exec carservice-db-1 psql -U postgres carservice \
 | `SENT` | The provider has taken it. Whether it arrived only the account of the provider knows |
 | `UNKNOWN` | **It was handed over and there was no clear answer.** It may have arrived or not, and nobody can know from here. It is marked so before it is sent, so for some seconds this is normal, and it also stays if the API was stopped in that moment. It is **never sent again, and nobody should make it wait again by hand:** the customer could get it twice. The shop sees "Nu știm dacă a ajuns" and calls |
 | `FAILED` | The address was refused, or the provider did for a whole day |
-| `SKIPPED` | It was not sent, and `reason` says why. `RESTORED`: the database was restored. None: one of us dropped it, as below |
+| `SKIPPED` | It was not sent, and `reason` says why. `RESTORED`: the database was restored. `NOT_ALLOWED`: the shop is suspended. None: one of us dropped it, as below |
 
 ### Stop all messages at once
 
@@ -546,8 +602,8 @@ about accounts go on:
 APP_MESSAGES_SENDCRON=-
 ```
 
-To stop only SMS, empty `APP_SMS_PROVIDER` instead. Then customers who agreed to email get that, and the others are on the list
-of whom to call.
+To stop only SMS, empty `APP_SMS_PROVIDER` instead. Then customers who agreed to email get that. The others are on the list of
+whom to call about papers and work, but **a shop is not told that a notice about an appointment did not leave.**
 
 What waits stays there. Without the line it leaves after the next deploy, unless it is too late for it by then. If it must
 not leave, drop it **before** you take the line out:
@@ -561,6 +617,37 @@ Without a reason the shops read "Nu a plecat. Sună clientul.", which is what th
 says something that is not true, such as `STOPPED`, that the customer wants no more messages.
 
 While messages are stopped, the alert `MessagesWait` is true. That is right: somebody should remember it.
+
+### SMS do not arrive
+
+This shows what SMSAPI has answered since the last deploy. There is never a number or a text in it:
+
+```bash
+docker logs carservice-api-1 2>&1 | grep -oE 'SMSAPI (did not take|said neither)[^"]*|No answer from SMSAPI: [A-Za-z]*' | sort | uniq -c
+```
+
+| What it says | What it means | What to do |
+|---|---|---|
+| `did not take an SMS: error 103` | **No money left** | Pay. Each message is tried again for a day, after 5 minutes and then longer, so nothing is lost until then. Whoever also agreed to email gets one meanwhile |
+| `error 101` or `105` | The token is wrong or revoked, or the account allows other addresses than that of this server | Correct it there, or replace the token, see [Replace a secret](#replace-a-secret). Tried again for a day too |
+| `error 14` or `94` | The name of the sender, or the link, is not registered yet | Ask SMSAPI. Until then empty `APP_SMS_PROVIDER` |
+| `error 13`, `57` or `59` | This number is wrong, blocked, or has refused messages at SMSAPI | Nothing. Nobody in this shop writes to it again, and the shop sees that it has to call |
+| Another error | It was refused, and is tried again | The number is explained in section 18 of https://www.smsapi.com/docs |
+| `No answer from SMSAPI: ConnectException` or `HttpConnectTimeoutException` | Nothing has left, and it is tried again | Can the server reach `api.smsapi.com`? See below |
+| `No answer from SMSAPI:` with another name, `said neither yes nor no`, `error 201` or `999` | **SMSAPI hangs, or answers something that we do not understand.** The message may have left, so it is `UNKNOWN` and never sent again. SMS then wait for 5 minutes, and one tries again. Emails go on | See whether they report a disturbance. If it lasts for more than half an hour, empty `APP_SMS_PROVIDER`: every try is one more customer of whom nobody knows whether they were told |
+
+**When SMSAPI hangs, only the alert `MessagesWithoutAnswer` is raised, and not `MessagesWait`.** The messages behind the one that
+got no answer have a later time, so to the second alert nothing is late. It is raised when SMSAPI refuses: no money, a wrong
+token, or no connection.
+
+**If the network limits what the server may reach,** let it reach `api.smsapi.com` on port 443. Nothing in our stack limits
+that. The API uses this name only, and no second address. It also needs the mail server on port 587, `api.pwnedpasswords.com`,
+and if they are set the storage, `api.push.apple.com`, `fcm.googleapis.com`, `oauth2.googleapis.com` and Sentry, all on port 443.
+To see whether it can, which is right if it prints any answer with HTTP in it:
+
+```bash
+docker exec carservice-api-1 wget -S -O /dev/null https://api.smsapi.com/ 2>&1 | head -n 3
+```
 
 ### A shop sends nonsense
 
@@ -1095,8 +1182,8 @@ docker exec carservice-prometheus-1 promtool query instant http://127.0.0.1:9090
 
 | Alert | What it means | What to do |
 |---|---|---|
-| `MessagesWait` | A message to a customer could have left more than an hour ago, and is still here | Were they stopped on purpose, with `APP_MESSAGES_SENDCRON`? Otherwise the mail server or SMSAPI refuses, or the job stands still: `docker logs --since 2h carservice-api-1`, then the account of the provider. For SMS look whether there is money left. Nothing is lost for a day |
-| `MessagesWithoutAnswer` | In a day more than one message in a hundred got no clear answer, and at least three | The provider is slow, or the connection to it breaks. Look at `UNKNOWN` in [Messages to customers](#messages-to-customers), by channel. Nothing is sent again, so the shops have to call. If it goes on, stop the messages until the provider answers |
+| `MessagesWait` | A message to a customer could have left more than an hour ago, and is still here | Were they stopped on purpose, with `APP_MESSAGES_SENDCRON`? Otherwise the mail server or SMSAPI refuses, or the job stands still: `docker logs --since 2h carservice-api-1`, then the account of the provider. For SMS the most likely cause is that no money is left, see [SMS do not arrive](#sms-do-not-arrive). Nothing is lost for a day |
+| `MessagesWithoutAnswer` | In a day more than one message in a hundred got no clear answer, and at least three | The provider hangs, or the connection to it breaks. Look at `UNKNOWN` in [Messages to customers](#messages-to-customers), by channel, and for SMS at [SMS do not arrive](#sms-do-not-arrive). Nothing is sent again, so the shops have to call. If it goes on, stop the messages until the provider answers |
 
 The rules are in `deploy/alerts.yml`. A message whose sending was cut off when the API was stopped is `UNKNOWN` in the database
 and not in the second alert.
