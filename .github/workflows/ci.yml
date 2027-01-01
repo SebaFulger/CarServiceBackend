@@ -60,7 +60,7 @@ jobs:
   api:
     name: API
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - &checkout-api
         name: Check out the API
