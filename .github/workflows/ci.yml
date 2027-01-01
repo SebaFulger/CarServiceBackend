@@ -183,7 +183,7 @@ jobs:
           overwrite: true
           retention-days: 1
 
-  # Next to the other, because it takes as long as all of that. It builds images of its own, so those of a release come from a
+  # Next to the other, because it takes twelve minutes. It builds images of its own, so those of a release come from a
   # job that has no clock that can be moved.
   week:
     name: Months in two shops

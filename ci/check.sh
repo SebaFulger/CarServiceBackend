@@ -3,7 +3,7 @@
 # It has a project and ports of its own, so it can run next to a stack that is in use. Each file in ci/check/ looks at
 # one subject.
 #   check.sh         everything
-#   check.sh stack   without the months in two shops, which take about as long as all the rest
+#   check.sh stack   without the months in two shops, which take twelve minutes
 #   check.sh week    only those
 set -euo pipefail
 
