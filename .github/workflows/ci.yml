@@ -80,8 +80,8 @@ jobs:
           cache-dependency-path: CarService l/pom.xml
       - name: Test
         working-directory: CarService l
-        # Two processes, each with a PostgreSQL of its own, because one alone takes over 20 minutes.
-        run: ./mvnw --batch-mode --no-transfer-progress verify -DforkCount=2
+        # Two processes for the integration tests, each with a PostgreSQL of its own, because one alone takes over 20 minutes.
+        run: ./mvnw --batch-mode --no-transfer-progress verify -Dit.forks=2
 
   web:
     name: Web app
