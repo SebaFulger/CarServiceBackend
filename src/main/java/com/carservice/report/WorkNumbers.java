@@ -7,7 +7,6 @@ import com.carservice.servicerecord.ServiceRecord;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
-import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
@@ -17,12 +16,6 @@ import org.springframework.data.repository.Repository;
  * entered. Both days of a period count.
  */
 interface WorkNumbers extends Repository<ServiceRecord, UUID> {
-
-    /** @param mechanicId null for everybody */
-    @Query("""
-            select new com.carservice.report.OpenJobs(count(r), min(r.serviceDate)) from ServiceRecord r
-            where r.status in (DRAFT, IN_PROGRESS) and r.mechanicId = coalesce(:mechanicId, r.mechanicId)""")
-    OpenJobs countOpen(@Nullable UUID mechanicId);
 
     @Query("select new com.carservice.report.JobsAndTotal(count(r), coalesce(sum(r.total), 0.00bd))"
             + " from ServiceRecord r " + FINISHED)

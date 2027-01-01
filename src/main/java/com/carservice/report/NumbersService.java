@@ -44,7 +44,6 @@ class NumbersService {
         boolean mechanic = me.role() == Role.MECHANIC;
         return new TodayResponse(
                 today,
-                work.countOpen(mechanic ? me.userId() : null),
                 dueVehicles.countToCall(me.shopId()),
                 mechanic ? null : monthUntil(today),
                 mechanic ? null : monthUntil(today.minusMonths(1)));

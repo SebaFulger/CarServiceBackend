@@ -28,7 +28,9 @@ class MaintenanceRule extends BusinessEntity {
     private Integer intervalKm;
     private Integer intervalMonths;
     private boolean ownInterval;
+    /** Empty if no work of this type is left. The vehicle keeps its own interval for the next one. */
     private LocalDate lastDoneOn;
+
     private Integer lastDoneKm;
 
     /** When the vehicle reaches the kilometres, or did. */
@@ -74,6 +76,17 @@ class MaintenanceRule extends BusinessEntity {
         }
         this.lastDoneOn = work.getDoneOn();
         this.lastDoneKm = work.getDoneKm();
+    }
+
+    /** Nothing is due until there is work to count from. */
+    void waitForWork() {
+        this.lastDoneOn = null;
+        this.lastDoneKm = null;
+        this.estimatedOn = null;
+    }
+
+    boolean waitsForWork() {
+        return lastDoneOn == null;
     }
 
     /**

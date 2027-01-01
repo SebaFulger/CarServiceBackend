@@ -37,8 +37,10 @@ interface MaintenanceRuleRepository extends Repository<MaintenanceRule, UUID> {
     @Query("delete from MaintenanceRule r where r.jobTemplateId = :jobTemplateId")
     void deleteAllOfTemplate(UUID jobTemplateId);
 
-    /** The first due first, those without a day last. */
-    @Query(ANSWERS + " where r.vehicleId = :vehicleId order by r.dueOn nulls last, t.name, t.id")
+    /** The first due first, those without a day last, and at the very end those that wait for work. */
+    @Query(
+            ANSWERS
+                    + " where r.vehicleId = :vehicleId order by r.dueOn nulls last, case when r.lastDoneOn is null then 1 else 0 end, t.name, t.id")
     List<MaintenanceResponse> findAnswers(UUID vehicleId, Limit limit);
 
     @Query(ANSWERS + " where r.vehicleId = :vehicleId and r.jobTemplateId = :jobTemplateId")

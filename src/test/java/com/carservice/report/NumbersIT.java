@@ -70,32 +70,26 @@ class NumbersIT {
                 .expect(200);
 
         assertThat(today(owner).text()).isEqualTo("""
-                {"day":"2027-03-31","openJobs":{"count":2,"oldestDay":"2027-01-07"},"vehiclesToCall":1,\
+                {"day":"2027-03-31","vehiclesToCall":1,\
                 "thisMonth":{"jobs":3,"total":1234.86},"lastMonth":{"jobs":1,"total":999999.99}}""");
         assertThat(today(shops.addColleague(owner, "READ_ONLY")).text())
                 .isEqualTo(today(owner).text());
     }
 
     @Test
-    void showsAMechanicOnlyTheirOwnOpenJobsAndNoAmounts() {
+    void showsAMechanicNoAmounts() {
         Session vlad = shops.addColleague(owner, "MECHANIC");
         addWork(car, "2027-03-01", "DONE", "100");
-        addWork(car, "2027-02-01", "IN_PROGRESS", "100");
-        api.post("/service-records")
-                .as(vlad)
-                .json(with(with(newWork(car, vlad.userId()), "status", "DRAFT"), "serviceDate", "2027-03-04"))
-                .send()
-                .expect(201);
 
         assertThat(today(vlad).text()).isEqualTo("""
-                {"day":"2027-03-31","openJobs":{"count":1,"oldestDay":"2027-03-04"},"vehiclesToCall":0}""");
+                {"day":"2027-03-31","vehiclesToCall":0}""");
         api.get("/reports/work?from=2027-03-01&to=2027-03-31").as(vlad).send().expectError(403, "FORBIDDEN");
     }
 
     @Test
     void showsANewShopZeros() {
         assertThat(today(shops.registerOwner()).text()).isEqualTo("""
-                {"day":"2027-03-31","openJobs":{"count":0},"vehiclesToCall":0,\
+                {"day":"2027-03-31","vehiclesToCall":0,\
                 "thisMonth":{"jobs":0,"total":0.00},"lastMonth":{"jobs":0,"total":0.00}}""");
     }
 
@@ -235,7 +229,7 @@ class NumbersIT {
         }
 
         assertThat(today(owner).text()).isEqualTo("""
-                {"day":"2027-03-31","openJobs":{"count":1,"oldestDay":"2027-03-04"},"vehiclesToCall":1,\
+                {"day":"2027-03-31","vehiclesToCall":1,\
                 "thisMonth":{"jobs":1,"total":70.70},"lastMonth":{"jobs":0,"total":0.00}}""");
         JsonNode report = report("2027-03-01", "2027-03-31").json();
         assertThat(report.get("jobs").intValue()).isEqualTo(1);

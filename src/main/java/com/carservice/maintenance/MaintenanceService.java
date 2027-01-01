@@ -78,9 +78,14 @@ class MaintenanceService {
         elsewhere = noteWorkElsewhere(vehicleId, jobTemplateId, elsewhere, request);
         MaintenanceRule rule = known == null ? new MaintenanceRule(vehicleId, jobTemplateId) : known;
         chooseInterval(rule, request.interval(), ofTemplate);
-        rule.countFrom(types.findLast(vehicleId, List.of(jobTemplateId)).stream()
+        WorkType last = types.findLast(vehicleId, List.of(jobTemplateId)).stream()
                 .findFirst()
-                .orElseThrow(() -> ApiException.invalidField("doneOn", FieldErrorCode.REQUIRED)));
+                .orElse(null);
+        if (last != null) {
+            rule.countFrom(last);
+        } else if (known == null || !known.waitsForWork() || !known.hasOwnInterval()) {
+            throw ApiException.invalidField("doneOn", FieldErrorCode.REQUIRED);
+        }
         rules.saveAndFlush(rule);
         events.publishEvent(new MaintenanceSet(vehicleId, jobTemplateId));
         logChange(me, vehicleId, before, MaintenanceDetails.of(jobTemplateId, rule.interval(), elsewhere));

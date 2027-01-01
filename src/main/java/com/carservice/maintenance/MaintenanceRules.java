@@ -141,6 +141,8 @@ public class MaintenanceRules {
                 rule.countFrom(last.get(id));
                 rule.estimate(driving, vehicle.getMileageKm(), today);
                 rules.save(rule);
+            } else if (rule.hasOwnInterval()) {
+                rule.waitForWork();
             } else if (known.containsKey(id)) {
                 rules.delete(rule);
             }

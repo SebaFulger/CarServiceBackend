@@ -1326,6 +1326,9 @@ paths:
 
         Send the `version` of the maintenance that is there. If there is one and `version` is left out or old, 409
         `STALE_VERSION`.
+
+        Maintenance that is there without `lastDoneOn` can get another interval of its own without `doneOn`. It then still has no
+        last time, and nothing is due.
       requestBody:
         required: true
         content:
@@ -1424,9 +1427,6 @@ paths:
               schema: { $ref: "#/components/schemas/CustomerMessagePage" }
         default: { $ref: "#/components/responses/Error" }
 
-  /messages/link/lookup:
-    post:
-      tags: [reminders]
   /appointments/{id}/outlook:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -1498,6 +1498,9 @@ paths:
               schema: { $ref: "#/components/schemas/MessageExamples" }
         default: { $ref: "#/components/responses/Error" }
 
+  /messages/link/lookup:
+    post:
+      tags: [reminders]
       operationId: lookUpMessageLink
       summary: Which shop a link in a message belongs to
       description: |
@@ -1526,12 +1529,12 @@ paths:
       description: |
         Takes back the consent for SMS, email and offers at once, and drops what waits. The link works again and again, and a
         second time changes nothing. 404 `LINK_NOT_VALID` as in `lookUpMessageLink`.
-      security: []
-      requestBody:
-        required: true
 
         For every customer of this shop with the address that the message went to, or with the email or phone of its customer: it
         is a person who says no, whatever the shop has noted them as.
+      security: []
+      requestBody:
+        required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/LinkRequest" }
@@ -2338,9 +2341,6 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         default: { $ref: "#/components/responses/Error" }
 
-components:
-  securitySchemes:
-    bearerAuth:
   /admin/shops/{id}/messages/block:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -2396,6 +2396,9 @@ components:
         "409": { $ref: "#/components/responses/Conflict" }
         default: { $ref: "#/components/responses/Error" }
 
+components:
+  securitySchemes:
+    bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
@@ -3565,13 +3568,18 @@ components:
 
     Maintenance:
       type: object
-      required: [jobTemplate, ownInterval, lastDoneOn, estimated, version]
+      required: [jobTemplate, ownInterval, estimated, version]
       properties:
         jobTemplate: { $ref: "#/components/schemas/JobTemplateSummary" }
         intervalKm: { type: integer, format: int32 }
         intervalMonths: { type: integer, format: int32 }
         ownInterval: { type: boolean, description: "False if it follows the template, from the next job on." }
-        lastDoneOn: { type: string, format: date }
+        lastDoneOn:
+          type: string
+          format: date
+          description: |
+            Left out if no finished job of this type is left and the vehicle has an interval of its own. That is kept for the next
+            one. Until then there is neither a next time nor `dueOn`, and nobody is reminded.
         lastDoneKm: { type: integer, format: int32 }
         lastServiceRecordId: { type: string, format: uuid, description: Left out if it was done elsewhere. }
         nextDueOn: { type: string, format: date, description: By months. }
@@ -3735,14 +3743,6 @@ components:
       enum: [BLOCKED_BY_PLATFORM, PREMIUM_NUMBER, NO_CUSTOMER, ARCHIVED, SWITCHED_OFF, STOPPED, NO_CONSENT, ADDRESS_REFUSED,
         NO_MOBILE_NUMBER, SMS_OFF, NO_ADDRESS, LIMIT, TOO_LATE, NOT_TOLD, NO_ANSWER]
 
-    MessageLink:
-      type: object
-      description: Nothing about the customer, because a message can reach the wrong phone.
-      required: [shopName, language, stopped]
-      properties:
-        shopName: { type: string }
-        shopPhone: { type: string }
-        language: { $ref: "#/components/schemas/Language" }
     AppointmentNews:
       type: string
       description: "`REMINDER` comes the day before, or on the day itself, if they have heard nothing since."
@@ -3868,6 +3868,14 @@ components:
           description: Every sentence there is, in the order of `NoticeKind`.
           items: { $ref: "#/components/schemas/MessageExample" }
 
+    MessageLink:
+      type: object
+      description: Nothing about the customer, because a message can reach the wrong phone.
+      required: [shopName, language, stopped]
+      properties:
+        shopName: { type: string }
+        shopPhone: { type: string }
+        language: { $ref: "#/components/schemas/Language" }
         stopped: { type: boolean, description: Whether there are no more messages already. }
 
     JobsAndTotal:
@@ -3877,21 +3885,11 @@ components:
         jobs: { type: integer, format: int32 }
         total: { type: number, description: In the shop's currency. }
 
-    OpenJobs:
-      type: object
-      required: [count]
-      properties:
-        count: { type: integer, format: int32 }
-        oldestDay: { type: string, format: date }
-
     Today:
       type: object
-      required: [day, openJobs, vehiclesToCall]
+      required: [day, vehiclesToCall]
       properties:
         day: { type: string, format: date, description: In the shop's time zone. }
-        openJobs:
-          description: "`DRAFT` and `IN_PROGRESS`, of the whole shop. For a mechanic only their own."
-          $ref: "#/components/schemas/OpenJobs"
         vehiclesToCall: { type: integer, format: int32, description: "`totalItems` of `listDueVehicles` with `told=false`." }
         thisMonth:
           description: From the first day until today, counted as in `getWorkReport`.
@@ -4119,10 +4117,10 @@ components:
         - INVITATION_ACCEPTED
         - EXPORTED
         - SUSPENDED
-        - MESSAGES_BLOCKED
-        - MESSAGES_ALLOWED
         - REACTIVATED
         - CLOSED
+        - MESSAGES_BLOCKED
+        - MESSAGES_ALLOWED
 
     AuditSubject:
       type: string
@@ -4271,6 +4269,8 @@ components:
         customers: { type: integer, format: int64 }
         vehicles: { type: integer, format: int64 }
         serviceRecords: { type: integer, format: int64 }
+        storedBytes: { type: integer, format: int64 }
+        smsLast30Days: { type: integer, format: int64, description: "Parts that were sent, which is what the provider bills." }
         messagesSentLast30Days: { type: integer, format: int64, description: "Emails and SMS, also those without a clear answer." }
         messagesRefusedLast30Days: { type: integer, format: int64, description: Because the address does not take any. }
         customersStoppedLast30Days:
@@ -4281,8 +4281,6 @@ components:
           type: string
           format: date-time
           description: When a platform admin stopped the messages of this shop to its customers. Left out if they may leave.
-        storedBytes: { type: integer, format: int64 }
-        smsLast30Days: { type: integer, format: int64, description: "Parts that were sent, which is what the provider bills." }
         version: { type: integer, format: int32 }
 
     AdminShopPage:

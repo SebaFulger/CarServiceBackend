@@ -56,7 +56,6 @@ class NumbersServiceTest {
         assertThat(today.day()).isEqualTo("2027-03-31");
         assertThat(today.thisMonth()).isEqualTo(march);
         assertThat(today.lastMonth()).isEqualTo(february);
-        verify(work).countOpen(null);
     }
 
     @Test
@@ -68,7 +67,6 @@ class NumbersServiceTest {
         assertThat(today.thisMonth()).isNull();
         assertThat(today.lastMonth()).isNull();
         verify(work, never()).addUp(any(), any());
-        verify(work).countOpen(mechanic.userId());
     }
 
     @Test

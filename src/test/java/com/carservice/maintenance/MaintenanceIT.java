@@ -439,6 +439,58 @@ class MaintenanceIT {
         assertThat(followed.get("nextDueOn").stringValue()).isEqualTo("2027-01-31");
     }
 
+    /** A job that is opened for a correction, or deleted. */
+    @ParameterizedTest
+    @ValueSource(strings = {"opened", "deleted"})
+    void keepsItsOwnIntervalForTheNextJob(String what) {
+        UUID job = addJob("2026-01-31", 142_500, "DONE", oil);
+        addJob("2026-01-31", 142_500, "DONE", addTemplate("Zgomot", 60_000, null));
+        set(car, oil, Map.of("intervalKm", 120_000, "version", 0)).expect(200);
+
+        if (what.equals("opened")) {
+            changeJob(job, Map.of("status", "IN_PROGRESS"));
+        } else {
+            deleteJob(job);
+        }
+
+        // Nothing is due, and it stands behind the one that only has no day.
+        assertThat(maintenance()).extracting(MaintenanceIT::nameOf).containsExactly("Zgomot", "Ulei și filtre");
+        JsonNode waiting = maintenanceOf(oil);
+        assertThat(waiting.propertyNames())
+                .containsExactlyInAnyOrder("jobTemplate", "intervalKm", "ownInterval", "estimated", "version");
+        assertThat(api.get("/vehicles/" + car + "/outlook")
+                        .as(owner)
+                        .send()
+                        .expect(200)
+                        .json()
+                        .get("items"))
+                .isEmpty();
+
+        // It can get another interval, and follows its template again only with a day to count from.
+        int version = waiting.get("version").intValue();
+        JsonNode changed = set(car, oil, Map.of("intervalKm", 100_000, "version", version))
+                .expect(200)
+                .json();
+        assertThat(changed.get("intervalKm").intValue()).isEqualTo(100_000);
+        assertThat(changed.has("lastDoneOn")).isFalse();
+        int next = changed.get("version").intValue();
+        set(car, oil, Map.of("version", next)).expectError(400, "VALIDATION_FAILED", "doneOn REQUIRED");
+
+        addJob("2026-04-01", 150_000, "DONE", oil);
+        assertThat(maintenanceOf(oil).get("nextDueKm").intValue()).isEqualTo(250_000);
+        assertThat(maintenanceOf(oil).get("ownInterval").booleanValue()).isTrue();
+    }
+
+    /** It was never more than a copy of the template. */
+    @Test
+    void endsWithItsLastJobIfItFollowsTheTemplate() {
+        UUID job = addJob("2026-01-31", 142_500, "DONE", oil);
+
+        changeJob(job, Map.of("status", "IN_PROGRESS"));
+
+        assertThat(maintenance()).isEmpty();
+    }
+
     @Test
     void saysWhatIsMissingOrImpossible() {
         UUID neverAgain = addTemplate("Baterie", null, null);
