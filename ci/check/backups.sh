@@ -102,7 +102,7 @@ join() {
   sql "INSERT INTO users (id, shop_id, email, full_name, password_hash, role, active, version, created_at, updated_at)
        VALUES ('00000000-0000-7000-c000-0000000000$1', '$2', 'u$1@restore.test', 'x', 'p$1', '$3', true, 0, now(), now())"
 }
-# share <digit> and invite <digit> <by>: as the API makes them, with an entry in the log.
+# made <what> <id>: the entry of the log that the API writes when it makes something.
 made() {
   sql "INSERT INTO audit_log (id, shop_id, occurred_at, actor_kind, user_id, action, subject_type, subject)
        VALUES (gen_random_uuid(), '$shop', now(), 'USER', '$shop', 'CREATED', '$1', '$2')"
@@ -115,7 +115,6 @@ share() {
 invite() {
   sql "INSERT INTO invitations (id, shop_id, email, role, invited_by, token_hash, created_at, expires_at)
        VALUES ('00000000-0000-7000-e000-00000000000$1', '$shop', 'i$1@restore.test', 'MECHANIC', '$2', '$1', now(), now() + interval '7 days')"
-  made INVITATION "00000000-0000-7000-e000-00000000000$1"
 }
 ask_for_password() {
   sql "INSERT INTO account_links (id, shop_id, user_id, kind, token_hash, created_at, expires_at)
@@ -194,7 +193,12 @@ join 21 "$opened" OWNER
 join 22 "$opened" MECHANIC
 join 31 "$suspended" OWNER
 for n in 1 2; do share "$n"; done
-for n in 1 2; do invite "$n" "$shop"; done
+for n in 1 2; do
+  invite "$n" "$shop"
+  made INVITATION "00000000-0000-7000-e000-00000000000$n"
+done
+# By an owner who is none any more. The log of the replaced database does not know it, as when a restore is undone and the owner
+# has lost the role since.
 invite 3 00000000-0000-7000-c000-000000000013
 for n in 11 12 14 16; do ask_for_password "00000000-0000-7000-c000-0000000000$n"; done
 sql "INSERT INTO push_devices (session_id, user_id, platform, token, updated_at) VALUES ('$shop', '$shop', 'IOS', 'x', now())"
@@ -252,6 +256,7 @@ sql "UPDATE customers SET archived_at = now(), updated_at = now() WHERE name = '
      DELETE FROM account_links WHERE right(token_hash, 2) IN ('11', '12', '16')"
 share 3
 invite 4 "$shop"
+made INVITATION 00000000-0000-7000-e000-000000000004
 join 32 "$suspended" OWNER
 sql "SELECT erase_user('$suspended', '00000000-0000-7000-c000-000000000031', 'x', now())"
 in_use="$(team "$shop") / $(team "$opened") / $(team "$suspended") / $(open_links) / $(archived)"
