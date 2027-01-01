@@ -21,6 +21,7 @@ class GrowingDataIT {
     private static final String REASONS = """
             GET /health                          | one row
             GET /features                        | one row
+            GET /legal/{document}                | none, the texts are read at the start
             POST /auth/register                  | a fixed few rows
             POST /auth/register/lookup           | a fixed few rows
             POST /auth/register/confirm          | a fixed few rows
@@ -53,6 +54,7 @@ class GrowingDataIT {
             DELETE /invitations/{id}             | a fixed few rows
             GET /shop                            | a fixed few rows
             PUT /shop                            | a fixed few rows
+            PUT /shop/terms                      | a fixed few rows
             POST /shop/closure                   | sessions end in one statement, and only owners get an email
             DELETE /shop/logo                    | a fixed few rows
             PUT /uploads/logo                    | the database adds up the sizes

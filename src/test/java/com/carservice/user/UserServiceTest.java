@@ -41,8 +41,8 @@ class UserServiceTest {
     private final InvitationService invitations = mock();
     private final EmailQueue emails = mock();
     private final List<Object> events = new ArrayList<>();
-    private final UserService service =
-            new UserService(users, shops, invitations, emails, mock(), events::add, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final UserService service = new UserService(
+            users, shops, mock(), invitations, emails, mock(), events::add, Clock.fixed(NOW, ZoneOffset.UTC));
 
     private final User colleague = new User("vlad@nord.test", "Vlad Câmpean", "hash", Role.OWNER);
 

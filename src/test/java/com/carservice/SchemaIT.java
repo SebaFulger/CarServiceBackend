@@ -39,7 +39,8 @@ class SchemaIT {
             "appointments",
             "opening_hours",
             "shop_settings",
-            "customer_messages");
+            "customer_messages",
+            "terms_acceptances");
 
     /** Each car with its customer and its mileage, and each job with its total, which its lines have to add up to. */
     private static final String CARS = """

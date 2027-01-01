@@ -12,6 +12,7 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 enum PublicEndpoint {
     HEALTH(HttpMethod.GET, "/api/v1/health"),
     FEATURES(HttpMethod.GET, "/api/v1/features"),
+    LEGAL_DOCUMENT(HttpMethod.GET, "/api/v1/legal/{document}"),
     REGISTER(HttpMethod.POST, "/api/v1/auth/register"),
     LOOK_UP_REGISTRATION(HttpMethod.POST, "/api/v1/auth/register/lookup"),
     CONFIRM_REGISTRATION(HttpMethod.POST, "/api/v1/auth/register/confirm"),

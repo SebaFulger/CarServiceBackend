@@ -6,6 +6,7 @@ import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.UniqueRule;
 import com.carservice.feature.Feature;
 import com.carservice.feature.FeatureSwitches;
+import com.carservice.legal.TermsService;
 import com.carservice.tenancy.ShopToken;
 import com.carservice.tenancy.TenantScope;
 import com.carservice.user.Accounts;
@@ -20,6 +21,7 @@ class RegistrationService {
     private final Accounts accounts;
     private final Passwords passwords;
     private final ShopRegistrar registrar;
+    private final TermsService terms;
     private final FeatureSwitches switches;
 
     RegistrationService(
@@ -27,11 +29,13 @@ class RegistrationService {
             Accounts accounts,
             Passwords passwords,
             ShopRegistrar registrar,
+            TermsService terms,
             FeatureSwitches switches) {
         this.registrations = registrations;
         this.accounts = accounts;
         this.passwords = passwords;
         this.registrar = registrar;
+        this.terms = terms;
         this.switches = switches;
     }
 
@@ -44,7 +48,7 @@ class RegistrationService {
     RegistrationPreviewResponse lookUp(String linkToken) {
         requireNewShopsAllowed();
         return new RegistrationPreviewResponse(
-                requireOpen(ShopToken.ofLink(linkToken)).email());
+                requireOpen(ShopToken.ofLink(linkToken)).email(), terms.currentVersion());
     }
 
     /** The token names the shop before it exists: the first owner is created inside its tenant scope. */

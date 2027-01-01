@@ -141,6 +141,10 @@ And these send them by SMS, which the operator pays for. Without a provider none
 |---|---|
 | `APP_SMS_PROVIDER` | `smsapi`, or empty for no SMS. `mail` stands in for one: an SMS is an email to `<number>@sms.invalid`. The API refuses to start with it unless `app.mail.secure` is `false`. On in `local` |
 | `APP_SMS_TOKEN`, `APP_SMS_SENDER` | The token of the account at SMSAPI, and the name that is registered there. Both, if the provider is `smsapi` |
+| `APP_LEGAL_OPERATOR`, `_TAXID`, `_REGISTRY`, `_ADDRESS`, `_EMAIL` | Who runs the platform, for the legal texts: name, CUI, number in the trade register, address, and where people write |
+| `APP_LEGAL_HOSTING`, `APP_LEGAL_MAILPROVIDER` | Name and country of the companies that have the server and send the emails |
+| `APP_LEGAL_STORAGE`, `APP_LEGAL_BACKUPS`, `APP_LEGAL_ERRORREPORTS` | The same for files, copies of the backups and Sentry, each only if there is one |
+| `APP_LEGAL_APPROVED` | The newest version of the legal texts that a lawyer has approved, such as `2027-02-01`. Without all of these the texts are shown as a draft |
 | `APP_MESSAGES_SMSPERSHOP`, `APP_MESSAGES_SMSPERDAY` | What it may cost at most: `100` parts in a month for a shop, and `1000` in 24 hours for all of them. A message has one part or two |
 | `APP_MESSAGES_SMSPERNEWSHOP` | The same for the first 14 days of a shop together: `10`. Registering is free, so a few new shops could use up the SMS of all others |
 
@@ -269,6 +273,19 @@ stopped, for whatever reason, gets the answer of one that never existed.
 A CSV file is read 500 rows at a time and sent at once, so it needs little memory whatever its size. Between two parts
 there is no transaction and no database connection. `X-Accel-Buffering: no` tells nginx not to collect it. If something
 fails in the middle, the connection is closed without the usual end, so that nobody takes half a file for all of it.
+
+## Legal texts
+
+Terms, privacy policy, processing agreement and cookies are in `src/main/resources/texts/legal`, and everybody gets them from
+there (ADR 0031). A file is a small part of Markdown, and anything else in it stops the API. `{operator}` and its like come from
+the settings, and a line that begins with `?sms`, `?apple`, `?google`, `?storage`, `?backups` or `?errors` is there only if the
+server uses that. The log says at the start what is missing until the texts are no draft any more. `LegalFilesTest` knows the
+fingerprint of each file: whoever changes one decides there whether it is a new version.
+
+## Switches
+
+A platform admin can switch five things off for everybody (ADR 0030). `FeatureSwitches` has them, and each is asked for in the
+one place that knows the missing setting already. The newest row of `feature_changes` is the state, and no row means on.
 
 ## Messages to customers
 

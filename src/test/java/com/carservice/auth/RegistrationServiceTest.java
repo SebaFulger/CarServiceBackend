@@ -16,6 +16,7 @@ import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
 import com.carservice.feature.Feature;
 import com.carservice.feature.FeatureSwitches;
+import com.carservice.legal.TermsService;
 import com.carservice.support.BrokenConstraint;
 import com.carservice.tenancy.ShopToken;
 import com.carservice.user.Accounts;
@@ -39,9 +40,10 @@ class RegistrationServiceTest {
     private final Accounts accounts = mock();
     private final Passwords passwords = mock();
     private final ShopRegistrar registrar = mock();
+    private final TermsService terms = mock();
     private final FeatureSwitches switches = mock();
     private final RegistrationService service =
-            new RegistrationService(registrations, accounts, passwords, registrar, switches);
+            new RegistrationService(registrations, accounts, passwords, registrar, terms, switches);
 
     @BeforeEach
     void storeRegistration() {
@@ -80,7 +82,7 @@ class RegistrationServiceTest {
 
     @Test
     void createsTheShopWithWhatWasChosenBehindTheLink() {
-        assertThat(service.lookUp(TOKEN.text())).isEqualTo(new RegistrationPreviewResponse("ana@nord.test"));
+        assertThat(service.lookUp(TOKEN.text())).isEqualTo(new RegistrationPreviewResponse("ana@nord.test", null));
 
         service.confirm(CHOSEN);
 
@@ -136,7 +138,7 @@ class RegistrationServiceTest {
     }
 
     private static ConfirmRegistrationRequest chosenBehind(String token) {
-        return new ConfirmRegistrationRequest(token, "Nord", "Ana Pop", "cheie-dinamometrica", Language.RO);
+        return new ConfirmRegistrationRequest(token, "Nord", "Ana Pop", "cheie-dinamometrica", Language.RO, null);
     }
 
     private static void assertNotValid(Executable call) {

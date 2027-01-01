@@ -14,7 +14,8 @@ public enum UniqueRule {
     VIN("uq_vehicles_vin", ErrorCode.VIN_TAKEN, "vin"),
     TEMPLATE_NAME("uq_job_templates_name", ErrorCode.TEMPLATE_NAME_TAKEN, "name"),
     MECHANIC("ex_appointments_mechanic", ErrorCode.MECHANIC_BUSY, "startTime"),
-    SHOP_SETTINGS("uq_shop_settings_shop", ErrorCode.STALE_VERSION, null);
+    SHOP_SETTINGS("uq_shop_settings_shop", ErrorCode.STALE_VERSION, null),
+    TERMS("uq_terms_acceptances_version", ErrorCode.STALE_VERSION, null);
 
     private final String constraint;
     private final ErrorCode code;

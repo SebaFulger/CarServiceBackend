@@ -64,6 +64,7 @@ class SessionServiceTest {
             links,
             users,
             shops,
+            mock(),
             accessTokens(),
             emails,
             mock(),

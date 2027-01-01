@@ -629,6 +629,8 @@ class ValidationIT {
         valid.put(
                 "POST /admin/shops/{id}/messages/allow",
                 new Request(elsewhere + "/messages/allow", Map.of("reason", "S-a lămurit", "version", 3), 200));
+        // The texts are a draft here.
+        valid.put("PUT /shop/terms", new Request("/shop/terms", Map.of("version", "2027-02-01"), 409));
         // As it is already, so that nothing is switched off for the others.
         valid.put(
                 "PUT /admin/features/{feature}",

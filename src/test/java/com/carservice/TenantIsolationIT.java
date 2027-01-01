@@ -92,6 +92,7 @@ class TenantIsolationIT {
     private static final Map<String, String> NOTHING_TO_BORROW = Map.of(
             "GET /health", "asks the database for nothing but an answer",
             "GET /features", "says what is switched off for all shops",
+            "GET /legal/{document}", "is the same for everybody",
             "GET /auth/csrf", "sets a random cookie and reads no data",
             "POST /auth/register", "always asks for a shop of its own",
             "POST /auth/password-reset", "gives every address the same answer, and mails only the address itself",
@@ -739,6 +740,7 @@ class TenantIsolationIT {
                         me -> api.put("/users/me/push-device").json(pushDevice("IOS", newEmail()))),
                 new Own("DELETE /users/me/push-device", 204, me -> api.delete("/users/me/push-device")),
                 new Own("GET /users", 200, me -> api.get("/users")),
+                new Own("PUT /shop/terms", 409, me -> api.put("/shop/terms").json(Map.of("version", "2027-02-01"))),
                 new Own("PUT /users/me", 200, me -> api.put("/users/me").json(ownChange(0))),
                 new Own(
                         "POST /users/me/email-change",

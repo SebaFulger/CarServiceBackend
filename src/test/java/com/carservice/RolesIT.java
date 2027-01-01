@@ -77,6 +77,7 @@ class RolesIT {
     private static final String TABLE = """
             GET /health                   | 204 204 204 204
             GET /features                 | 200 200 200 200
+            GET /legal/{document}         | 200 200 200 200
             POST /auth/register           | 202 202 202 202
             POST /auth/register/lookup    | 200 200 200 200
             POST /auth/register/confirm   | 204 204 204 204
@@ -109,6 +110,7 @@ class RolesIT {
             DELETE /invitations/{id}      | 204 403 403 401
             GET /shop                     | 200 200 200 401
             PUT /shop                     | 200 403 403 401
+            PUT /shop/terms               | 409 403 403 401
             POST /shop/closure            | 200 403 403 401
             DELETE /shop/logo             | 204 403 403 401
             PUT /uploads/logo             | 200 403 403 401
@@ -309,6 +311,9 @@ class RolesIT {
             case "PUT /users/me" -> api.put("/users/me").json(ownChange(versionOf(caller)));
             case "POST /users/me/email-change" ->
                 api.post(pathOf(cell)).json(emailChange(newEmail(), caller.password()));
+            case "GET /legal/{document}" -> api.get("/legal/TERMS?language=RO");
+            // The texts are a draft here, and nobody can accept that. TermsIT has those that count.
+            case "PUT /shop/terms" -> api.put("/shop/terms").json(Map.of("version", "2027-02-01"));
             case "GET /auth/csrf" -> api.get("/auth/csrf");
             case "POST /auth/login" -> api.post("/auth/login").json(signIn(caller.email(), caller.password()));
             case "POST /auth/mobile/login" ->

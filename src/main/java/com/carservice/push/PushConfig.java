@@ -1,8 +1,12 @@
 package com.carservice.push;
 
+import com.carservice.legal.Processor;
+import com.carservice.legal.UsedProcessors;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
@@ -31,5 +35,16 @@ class PushConfig {
                         ? "nobody"
                         : services.stream().map(PushService::platform).toList());
         return services;
+    }
+
+    @Bean
+    UsedProcessors pushProcessors(List<PushService> services) {
+        Set<Processor> processors = services.stream()
+                .map(service -> switch (service.platform()) {
+                    case IOS -> Processor.APPLE;
+                    case ANDROID -> Processor.GOOGLE;
+                })
+                .collect(Collectors.toSet());
+        return () -> processors;
     }
 }
