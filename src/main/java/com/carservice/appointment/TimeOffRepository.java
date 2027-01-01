@@ -42,6 +42,12 @@ interface TimeOffRepository extends Repository<TimeOff, UUID> {
             order by t.startsAt, t.id""")
     List<TimeOffRow> findRows(Instant earliest, Instant from, Instant to, @Nullable UUID mechanicId, Limit limit);
 
+    /** Why somebody was away is often about their health. */
+    @Modifying
+    @Query("update TimeOff t set t.notes = null where t.endsAt < :before and t.notes is not null")
+    int forgetNotesBefore(Instant before);
+
+    /** The database deletes them for good, like every other time off that is deleted (V20). */
     @Modifying
     @Query("delete from TimeOff t where t.mechanicId = :mechanicId")
     void deleteAllOf(UUID mechanicId);

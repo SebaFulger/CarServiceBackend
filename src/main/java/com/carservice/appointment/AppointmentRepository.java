@@ -115,10 +115,14 @@ interface AppointmentRepository extends Repository<Appointment, UUID> {
     @Query("delete from Appointment a where a.vehicleId = :vehicleId")
     void deleteAllOfVehicle(UUID vehicleId);
 
+    /** Without a vehicle the note is where people write who it is, and no erasure finds it. */
     @Modifying
     @Query("""
-            update versioned Appointment a set a.contactName = null, a.contactPhone = null
-            where a.endsAt < :before and a.contactName is not null""")
+            update versioned Appointment a
+               set a.contactName = null, a.contactPhone = null,
+                   a.notes = case when a.vehicleId is null then null else a.notes end
+            where a.endsAt < :before
+              and (a.contactName is not null or a.contactPhone is not null or a.vehicleId is null and a.notes is not null)""")
     int forgetContactsBefore(Instant before);
 
     String ROWS = """

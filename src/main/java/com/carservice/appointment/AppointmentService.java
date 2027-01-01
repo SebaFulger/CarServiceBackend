@@ -20,6 +20,7 @@ import com.carservice.vehicle.Vehicle;
 import com.carservice.vehicle.VehicleRepository;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Collection;
@@ -196,10 +197,11 @@ public class AppointmentService {
         return get(me, id);
     }
 
-    /** In all shops at once. No erasure finds these names, because there is no customer. */
+    /** In all shops at once. No erasure finds these names, because there is no customer, nor why a colleague was away. */
     @Transactional
     public int forgetOldContacts() {
-        return appointments.forgetContactsBefore(clock.instant().minus(CONTACT_KEPT_FOR));
+        Instant before = clock.instant().minus(CONTACT_KEPT_FOR);
+        return appointments.forgetContactsBefore(before) + timeOff.forgetNotesBefore(before);
     }
 
     /**

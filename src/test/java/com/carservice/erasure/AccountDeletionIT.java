@@ -21,7 +21,9 @@ import com.carservice.support.Session;
 import com.carservice.support.SharedPostgres;
 import com.carservice.support.ShopRows;
 import com.carservice.support.TestShops;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -113,6 +115,44 @@ class AccountDeletionIT {
         assertThat(api.get("/users").as(owner).send().expect(200).items("fullName"))
                 .hasSize(1);
         assertThat(SharedPostgres.dump()).doesNotContain(leaver.email(), newEmail, NAME);
+    }
+
+    /** It is often about their health. Also what an owner has deleted before, and what is over. */
+    @Test
+    void leavesNothingOfWhyTheyWereAway() {
+        Session leaver = shops.addColleague(owner, "MECHANIC", NAME);
+        LocalDate today = LocalDate.now();
+        UUID deleted = addTimeOff(leaver, today.plusDays(20), "Zenobia unu");
+        addTimeOff(leaver, today.plusDays(30), "Zenobia doi");
+        UUID over = addTimeOff(leaver, today.plusDays(40), "Zenobia trei");
+        jdbc.sql(
+                        "UPDATE appointments SET starts_at = starts_at - interval '50 days', ends_at = ends_at - interval '50 days' WHERE id = ?")
+                .param(over)
+                .update();
+        assertThat(SharedPostgres.dump()).contains("Zenobia unu", "Zenobia doi", "Zenobia trei");
+
+        api.delete("/time-off/" + deleted).as(owner).send().expect(204);
+        assertThat(SharedPostgres.dump()).doesNotContain("Zenobia unu");
+
+        delete(leaver).expect(204);
+        assertThat(SharedPostgres.dump()).doesNotContain("Zenobia");
+    }
+
+    private UUID addTimeOff(Session colleague, LocalDate day, String notes) {
+        return api.post("/time-off")
+                .as(owner)
+                .json(Map.of(
+                        "mechanicId",
+                        colleague.userId(),
+                        "fromDay",
+                        day.toString(),
+                        "toDay",
+                        day.toString(),
+                        "notes",
+                        notes))
+                .send()
+                .expect(201)
+                .id();
     }
 
     /** The email may be written a day later, and still says when it was. */

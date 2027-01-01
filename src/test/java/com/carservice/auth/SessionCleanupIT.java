@@ -229,14 +229,49 @@ class SessionCleanupIT {
 
         clock.moveTo(Instant.parse("2027-02-11T08:59:00Z"));
         cleanup.deleteEnded();
-        assertThat(contactOf(first)).isEqualTo("Ion Popescu 0744 123 456");
+        assertThat(contactOf(first)).isEqualTo("Ion Popescu 0744 123 456 Fratele lui Dan");
 
         // Thirty days after 11:00 in Bucharest.
         clock.moveTo(Instant.parse("2027-02-11T09:01:00Z"));
         cleanup.deleteEnded();
         assertThat(contactOf(first)).isEmpty();
         assertThat(contactOf(elsewhere)).isEmpty();
-        assertThat(contactOf(next)).isEqualTo("Ion Popescu 0744 123 456");
+        assertThat(contactOf(next)).isEqualTo("Ion Popescu 0744 123 456 Fratele lui Dan");
+    }
+
+    /** Why a colleague was away. What was noted about a visit of a car stays with the car. */
+    @Test
+    void forgetsWhySomebodyWasAwayThirtyDaysLater() {
+        clock.moveTo(Instant.parse("2027-01-10T08:00:00Z"));
+        Session owner = shops.registerOwner();
+        UUID away = api.post("/time-off")
+                .as(owner)
+                .json(Map.of("fromDay", "2027-01-11", "toDay", "2027-01-12", "notes", "Operație"))
+                .send()
+                .expect(201)
+                .id();
+        UUID visit = api.post("/appointments")
+                .as(owner)
+                .json(Map.of(
+                        "day", "2027-01-12",
+                        "startTime", "10:00",
+                        "endTime", "11:00",
+                        "status", "CONFIRMED",
+                        "vehicleId", shops.addVehicle(owner),
+                        "notes", "Zgomot la frânare"))
+                .send()
+                .expect(201)
+                .id();
+
+        // The last day ends at midnight in Bucharest.
+        clock.moveTo(Instant.parse("2027-02-11T21:59:00Z"));
+        cleanup.deleteEnded();
+        assertThat(contactOf(away)).isEqualTo("Operație");
+        clock.moveTo(Instant.parse("2027-02-11T22:01:00Z"));
+        cleanup.deleteEnded();
+
+        assertThat(contactOf(away)).isEmpty();
+        assertThat(contactOf(visit)).isEqualTo("Zgomot la frânare");
     }
 
     private UUID bookStranger(Session owner, String day) {
@@ -248,14 +283,15 @@ class SessionCleanupIT {
                         "endTime", "11:00",
                         "status", "CONFIRMED",
                         "contactName", "Ion Popescu",
-                        "contactPhone", "0744 123 456"))
+                        "contactPhone", "0744 123 456",
+                        "notes", "Fratele lui Dan"))
                 .send()
                 .expect(201)
                 .id();
     }
 
     private String contactOf(UUID appointment) {
-        return jdbc.sql("SELECT concat_ws(' ', contact_name, contact_phone) FROM appointments WHERE id = ?")
+        return jdbc.sql("SELECT concat_ws(' ', contact_name, contact_phone, notes) FROM appointments WHERE id = ?")
                 .param(appointment)
                 .query(String.class)
                 .single();
