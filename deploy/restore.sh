@@ -273,6 +273,66 @@ SQL
   fi
 }
 
+# The accounts of the platform, which can stop every shop. create-admin.sh notes whom it removes: no replaced database could
+# say so for certain, because the last one may be from a restore that failed half way, and have the account again. A password
+# is taken from the newest one that has another than this backup and was saved after it.
+saved_at() { in_database pg_restore --list <"$1" | grep '^; *Archive created at ' | sed 's/.*created at //'; }
+keep_admins() {
+  local removed known there since rows at replaced passwords left
+  known=$(sql --dbname carservice --command "SELECT to_regclass('platform_admins') IS NOT NULL")
+  if [[ $known != t ]]; then return; fi
+  there=
+  if [[ -f $home/removed-admins ]]; then there=$(sort -u "$home/removed-admins"); fi
+  removed=$(with_carried 'id uuid' "$there" <<'SQL'
+WITH gone AS (DELETE FROM platform_admins USING carried WHERE platform_admins.id = carried.id RETURNING 1) SELECT count(*) FROM gone;
+SQL
+  )
+  since=$(saved_at "$file")
+  rows=$(
+    for replaced in "$home"/backups/*-restore.dump; do
+      if [[ ! -f $replaced ]]; then continue; fi
+      at=$(saved_at "$replaced") || exit 1
+      if [[ $at > $since ]]; then
+        columns_in "$replaced" platform_admins id password_hash | awk -v at="$at" '{ print at "\t" $0 }' || exit 1
+      fi
+    done
+  )
+  passwords=$(with_carried 'at timestamptz, id uuid, password_hash text' "$rows" <<'SQL'
+WITH changed AS (
+  UPDATE platform_admins AS kept SET password_hash = newest.password_hash
+    FROM (SELECT DISTINCT ON (carried.id) carried.* FROM carried JOIN platform_admins AS old USING (id)
+           WHERE carried.password_hash <> old.password_hash ORDER BY carried.id, at DESC) AS newest
+   WHERE kept.id = newest.id
+  RETURNING 1)
+SELECT count(*) FROM changed;
+SQL
+  )
+  echo "Accounts of the platform that were removed after the backup, and stay so: $removed. That keep the password of now: $passwords."
+  left=$(sql --dbname carservice --command "SELECT count(*) FROM platform_admins")
+  if [[ $left == 0 ]]; then
+    echo "Nobody can sign in at /admin. To make an account: $release/create-admin.sh <email>"
+  fi
+}
+
+# As the API does it when somebody loses access or can only read: what they had ahead of them is for nobody, and their time
+# off is deleted, because why they were away is nobody's business any more.
+clear_calendars() {
+  local known freed
+  known=$(sql --dbname carservice --command "SELECT to_regclass('appointments') IS NOT NULL")
+  if [[ $known != t ]]; then return; fi
+  freed=$(sql --dbname carservice --single-transaction <<'SQL'
+CREATE TEMPORARY TABLE away AS SELECT id FROM users WHERE role = 'READ_ONLY' OR NOT active OR deleted_at IS NOT NULL;
+DELETE FROM appointments WHERE kind = 'TIME_OFF' AND mechanic_id IN (SELECT id FROM away);
+WITH freed AS (
+  UPDATE appointments SET mechanic_id = NULL, updated_at = now(), version = version + 1
+   WHERE kind = 'VISIT' AND deleted_at IS NULL AND starts_at > now() AND mechanic_id IN (SELECT id FROM away)
+  RETURNING 1)
+SELECT count(*) FROM freed;
+SQL
+  )
+  echo "Appointments of colleagues who are not there any more, and that are for nobody now: $freed."
+}
+
 # ended <table> <its name in the log>: the ids of rows that a replaced database has had and has no more. Only its log proves
 # that: a database that was restored from an older backup has never had the newer ones, and that says nothing about them.
 ended() {
@@ -307,6 +367,8 @@ in_database pg_restore --username postgres --dbname postgres --clean --if-exists
 had_messages=$(has_messages)
 if [[ $had_messages == t ]]; then quieten_messages; fi
 keep_out
+clear_calendars
+keep_admins
 keep_closed
 # This ends the notifications on their phones too.
 sql --dbname carservice --command "UPDATE user_sessions SET revoked_at = now() WHERE revoked_at IS NULL"

@@ -39,6 +39,8 @@ elif [[ $action != create && $known == 0 ]]; then
 fi
 
 if [[ $action == remove ]]; then
+  # For restore.sh, or an older backup would bring the account back. Before the account is gone, and only its random id.
+  (umask 077 && in_accounts <<<"SELECT id FROM platform_admins WHERE email = :'email'" >>"$home/removed-admins")
   in_accounts <<<"DELETE FROM platform_admins WHERE email = :'email'"
   echo "$email has no account any more."
   exit

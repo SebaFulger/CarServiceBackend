@@ -126,6 +126,22 @@ open_links() {
                         (SELECT string_agg(token_hash, ' ' ORDER BY token_hash) FROM invitations),
                         (SELECT string_agg(right(token_hash, 2), ' ' ORDER BY token_hash) FROM account_links))"
 }
+# The accounts of the platform with their passwords.
+admins() { sql "SELECT string_agg(split_part(email, '@', 1) || ' ' || password_hash, ', ' ORDER BY email) FROM platform_admins"; }
+admin() {
+  sql "INSERT INTO platform_admins (id, email, password_hash, created_at)
+       VALUES ('00000000-0000-7000-f000-00000000000$1', 'a$1@restore.test', 'p$1', now())"
+}
+# plan <digit> <colleague> <kind> <days from now>. calendar says whose each of them is.
+plan() {
+  sql "INSERT INTO appointments (id, shop_id, kind, status, mechanic_id, starts_at, ends_at, version, created_at, updated_at)
+       VALUES ('00000000-0000-7000-f100-00000000000$1', '$shop', '$3', 'CONFIRMED', '00000000-0000-7000-c000-0000000000$2',
+               now() + interval '$4 days', now() + interval '$4 days 1 hour', 0, now(), now())"
+}
+calendar() {
+  sql "SELECT string_agg(right(id::text, 1) || ' ' || coalesce(right(mechanic_id::text, 2), 'nobody'), ', ' ORDER BY id)
+       FROM appointments WHERE id::text LIKE '00000000-0000-7000-f100-%'"
+}
 archived() { sql "SELECT string_agg(name, ' ' ORDER BY name) FROM customers WHERE archived_at IS NOT NULL"; }
 discard() { on_server "$ANSWERS/server/releases/r1-1/discard-unknown-files.sh" "$ANSWERS/bucket" >"$ANSWERS/discard" 2>&1; }
 
@@ -138,6 +154,7 @@ if discard; then fail "without any shop in the database, all files of the bucket
 look || fail "a new server has no backup: $(cat "$ANSWERS/look")"
 # As on a new server, where the database that is replaced has nothing in it.
 restore "$(find "$backups" -name '*Z-nightly.dump')" || { cat "$ANSWERS/restore" >&2; fail "restore.sh does not work on an empty database"; }
+grep -q 'create-admin.sh <email>' "$ANSWERS/restore" || fail "nobody can sign in at /admin after a restore, and restore.sh does not say so: $(cat "$ANSWERS/restore")"
 rm "$backups"/*-restore.dump
 sql "INSERT INTO shops (id, name, phone, logo_key, currency, time_zone, status, version, created_at, updated_at)
      VALUES ('$shop', 'Before', '0744123456', '$logo', 'RON', 'Europe/Bucharest', 'ACTIVE', 0, now(), now());
@@ -201,6 +218,15 @@ done
 # has lost the role since.
 invite 3 00000000-0000-7000-c000-000000000013
 for n in 11 12 14 16; do ask_for_password "00000000-0000-7000-c000-0000000000$n"; done
+# Visits of tomorrow for 11, 14 and 16, one of yesterday for 11, and a day off for 11 and 16.
+plan 1 11 VISIT 1
+plan 2 14 VISIT 1
+plan 3 16 VISIT 1
+plan 4 11 VISIT -1
+plan 5 11 TIME_OFF 3
+plan 6 16 TIME_OFF 3
+admin 1
+admin 2
 sql "INSERT INTO push_devices (session_id, user_id, platform, token, updated_at) VALUES ('$shop', '$shop', 'IOS', 'x', now())"
 sql "UPDATE shops SET messages_blocked_at = now() WHERE id = '$closed'"
 night_falls
@@ -254,12 +280,18 @@ sql "UPDATE customers SET archived_at = now(), updated_at = now() WHERE name = '
      DELETE FROM share_links WHERE token_hash = '2';
      DELETE FROM invitations WHERE token_hash IN ('2', '3');
      DELETE FROM account_links WHERE right(token_hash, 2) IN ('11', '12', '16')"
+sql "DELETE FROM appointments WHERE kind = 'TIME_OFF' AND right(mechanic_id::text, 2) = '11';
+     UPDATE appointments SET mechanic_id = NULL WHERE starts_at > now() AND right(mechanic_id::text, 2) IN ('11', '14')"
+# Of the accounts of the platform the first is removed, the second gets another password, and the third is new.
+on_server "$ANSWERS/server/releases/r1-1/create-admin.sh" --remove a1@restore.test >/dev/null || fail "create-admin.sh cannot remove an account"
+sql "UPDATE platform_admins SET password_hash = 'new' WHERE email = 'a2@restore.test'"
+admin 3
 share 3
 invite 4 "$shop"
 made INVITATION 00000000-0000-7000-e000-000000000004
 join 32 "$suspended" OWNER
 sql "SELECT erase_user('$suspended', '00000000-0000-7000-c000-000000000031', 'x', now())"
-in_use="$(team "$shop") / $(team "$opened") / $(team "$suspended") / $(open_links) / $(archived)"
+in_use="$(admins) / $(calendar) / $(team "$shop") / $(team "$opened") / $(team "$suspended") / $(open_links) / $(archived)"
 attach "$new_photo"
 message 1 FAILED "'ADDRESS_REFUSED'"
 message 2 FAILED "'ADDRESS_REFUSED'"
@@ -280,6 +312,8 @@ restore "$good" || { cat "$ANSWERS/restore" >&2; fail "restore.sh did not work";
   || fail "after the backup colleagues have lost access and rights, or changed password and address, and after a restore they are: $(team "$shop")"
 [[ $(team "$opened") == 'u21 MECHANIC p21, u22 OWNER p22' ]] || fail "a shop whose owner has become a mechanic has after a restore: $(team "$opened")"
 [[ $(team "$suspended") == 'u31 OWNER inactive gone -, u32 OWNER p32' ]] || fail "a shop whose only owner was erased has after a restore: $(team "$suspended")"
+[[ $(admins) == 'a2 new, before x' ]] || fail "one account of the platform was removed after the backup and one has another password, and after a restore there are: $(admins)"
+[[ $(calendar) == '1 nobody, 2 nobody, 3 16, 4 11, 6 16' ]] || fail "after a restore the calendar of colleagues who have lost access is: $(calendar)"
 [[ $(open_links) == '1, 1, 14' ]] || fail "links, invitations and new passwords that work after a restore: $(open_links)"
 [[ $(archived) == 'leaves returns' ]] || fail "one customer was archived after the backup, and after a restore these are: $(archived)"
 [[ $(sql "SELECT count(*) FROM platform_admin_sessions") == 0 ]] || fail "sessions of platform admins from the backup are open again"
@@ -320,8 +354,8 @@ if discard; then fail "discard-unknown-files.sh accepts a list without a file of
 
 restore "$replaced" || { cat "$ANSWERS/restore" >&2; fail "a restore cannot be undone"; }
 [[ $(sql "SELECT name || count(attachments.id) FROM shops JOIN attachments ON shop_id = shops.id GROUP BY name") == After1 ]] || fail "after undoing a restore, something is missing"
-[[ "$(team "$shop") / $(team "$opened") / $(team "$suspended") / $(open_links) / $(archived)" == "$in_use" ]] \
-  || fail "after undoing a restore, teams, links and archived customers are not as before: $(team "$shop") / $(team "$opened") / $(team "$suspended") / $(open_links) / $(archived)"
+[[ "$(admins) / $(calendar) / $(team "$shop") / $(team "$opened") / $(team "$suspended") / $(open_links) / $(archived)" == "$in_use" ]] \
+  || fail "after undoing a restore, teams, links and archived customers are not as before: $(admins) / $(calendar) / $(team "$shop") / $(team "$opened") / $(team "$suspended") / $(open_links) / $(archived)"
 [[ $(goes_in_30_days) == "$nobodys" ]] || fail "undoing a restore deletes these files: $(goes_in_30_days)"
 [[ $(waiting '0 hours' '1 hour') == "$half_sent" ]] || fail "undoing a restore changes when a broken upload is deleted"
 [[ $(notices "$shop") == 'appointments road tax' && $(notices "$opened") == 'road tax' ]] \
@@ -330,9 +364,13 @@ restore "$replaced" || { cat "$ANSWERS/restore" >&2; fail "a restore cannot be u
 [[ $(consents) == 'moves email sms, stays email sms' ]] || fail "after undoing a restore, the consents are: $(consents)"
 ok "a file that the database in use knows stays, all others go after 30 days, also when a restore is undone"
 
+# As if the next restore had stopped half way: the accounts of the platform are those of the backup.
+admin 1
+sql "UPDATE platform_admins SET password_hash = 'p2' WHERE email = 'a2@restore.test'"
 # The files of both restores still say that this shop is closed. Only the newest state counts.
 sql "UPDATE shops SET status = 'ACTIVE', closed_at = NULL, updated_at = now() WHERE id = '$closed'"
 restore "$good" || { cat "$ANSWERS/restore" >&2; fail "restore.sh does not work a third time"; }
+[[ $(admins) == 'a2 new, before x' ]] || fail "when a restore is run again after a failure, the accounts of the platform are: $(admins)"
 [[ $(states) == 'closed ACTIVE open, opened ACTIVE open, suspended SUSPENDED open' ]] || fail "after a third restore the shops are: $(states)"
 { got_one waiting && got_one unplanned && got_one later; } || fail "after three restores, customers have $(letters_to waiting), $(letters_to unplanned) and $(letters_to later) messages instead of one"
 ok "a shop that was closed, opened or suspended after the backup stays so"
