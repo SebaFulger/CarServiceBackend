@@ -90,6 +90,43 @@ message() {
 refusals() { sql "SELECT count(*) FROM customer_messages WHERE recipient = 'refused@customer.test' AND reason = 'ADDRESS_REFUSED'"; }
 said_no() { sql "SELECT email_consent_at IS NULL AND messages_stopped_at IS NOT NULL FROM customers WHERE name = 'refuses'"; }
 is_restored() { [[ $(told waiting) == 'SKIPPED RESTORED' && $(told unplanned) == 'SKIPPED RESTORED' ]]; }
+# Everybody in the team of the shop $1: address, role, what ended the access, and the password.
+team() {
+  sql "SELECT string_agg(concat_ws(' ', split_part(email, '@', 1), role, CASE WHEN NOT active THEN 'inactive' END,
+                                   CASE WHEN deleted_at IS NOT NULL THEN 'gone' END, password_hash), ', ' ORDER BY id)
+       FROM users WHERE shop_id = '$1'"
+}
+# join <digits> <shop> <role>: a colleague with an address and a password of these digits.
+join() {
+  sql "INSERT INTO users (id, shop_id, email, full_name, password_hash, role, active, version, created_at, updated_at)
+       VALUES ('00000000-0000-7000-c000-0000000000$1', '$2', 'u$1@restore.test', 'x', 'p$1', '$3', true, 0, now(), now())"
+}
+# share <digit> and invite <digit> <by>: as the API makes them, with an entry in the log.
+made() {
+  sql "INSERT INTO audit_log (id, shop_id, occurred_at, actor_kind, user_id, action, subject_type, subject)
+       VALUES (gen_random_uuid(), '$shop', now(), 'USER', '$shop', 'CREATED', '$1', '$2')"
+}
+share() {
+  sql "INSERT INTO share_links (id, shop_id, vehicle_id, token_hash, created_by, created_at, expires_at)
+       VALUES ('00000000-0000-7000-d000-00000000000$1', '$shop', '$shop', '$1', '$shop', now(), now() + interval '30 days')"
+  made SHARE_LINK "00000000-0000-7000-d000-00000000000$1"
+}
+invite() {
+  sql "INSERT INTO invitations (id, shop_id, email, role, invited_by, token_hash, created_at, expires_at)
+       VALUES ('00000000-0000-7000-e000-00000000000$1', '$shop', 'i$1@restore.test', 'MECHANIC', '$2', '$1', now(), now() + interval '7 days')"
+  made INVITATION "00000000-0000-7000-e000-00000000000$1"
+}
+ask_for_password() {
+  sql "INSERT INTO account_links (id, shop_id, user_id, kind, token_hash, created_at, expires_at)
+       VALUES ('$1', '$shop', '$1', 'RESET_PASSWORD', '$1', now(), now() + interval '1 day')"
+}
+# What works without a password: share links, invitations, and links for a new password, by their last digits.
+open_links() {
+  sql "SELECT concat_ws(', ', (SELECT string_agg(token_hash, ' ' ORDER BY token_hash) FROM share_links),
+                        (SELECT string_agg(token_hash, ' ' ORDER BY token_hash) FROM invitations),
+                        (SELECT string_agg(right(token_hash, 2), ' ' ORDER BY token_hash) FROM account_links))"
+}
+archived() { sql "SELECT string_agg(name, ' ' ORDER BY name) FROM customers WHERE archived_at IS NOT NULL"; }
 discard() { on_server "$ANSWERS/server/releases/r1-1/discard-unknown-files.sh" "$ANSWERS/bucket" >"$ANSWERS/discard" 2>&1; }
 
 # --- One is made ---
@@ -137,6 +174,29 @@ sent=$(sql "SELECT jsonb_agg(m) FROM customer_messages m")
 sql "DELETE FROM customer_messages WHERE customer_id <> '00000000-0000-7000-a000-000000000001';
      UPDATE customer_messages SET status = 'WAITING', sent_at = NULL, link_hash = NULL, attempts = 0, due_at = now()"
 message 1 WAITING NULL
+sql "INSERT INTO customers (id, shop_id, name, version, created_at, updated_at, archived_at)
+     SELECT id::uuid, '$shop', name, 0, now(), now(), archived::timestamptz
+     FROM (VALUES ('00000000-0000-7000-a000-000000000004', 'leaves', NULL), ('00000000-0000-7000-a000-000000000005', 'returns', '2026-01-01Z'))
+       AS c (id, name, archived)"
+# Two digits for each colleague: 11 is removed after the backup, 12 deactivated, 13 and 14 get fewer rights, 15 more, 16 a new
+# password, 17 a new address, and 18 the address that 11 had. 21 and 22 are owner and mechanic of another shop, 31 is the only
+# owner of a third one.
+join 11 "$shop" MECHANIC
+join 12 "$shop" MECHANIC
+join 13 "$shop" OWNER
+join 14 "$shop" MECHANIC
+join 15 "$shop" READ_ONLY
+join 16 "$shop" MECHANIC
+join 17 "$shop" MECHANIC
+join 18 "$shop" MECHANIC
+join 21 "$opened" OWNER
+join 22 "$opened" MECHANIC
+join 31 "$suspended" OWNER
+for n in 1 2; do share "$n"; done
+for n in 1 2; do invite "$n" "$shop"; done
+invite 3 00000000-0000-7000-c000-000000000013
+for n in 11 12 14 16; do ask_for_password "00000000-0000-7000-c000-0000000000$n"; done
+sql "INSERT INTO push_devices (session_id, user_id, platform, token, updated_at) VALUES ('$shop', '$shop', 'IOS', 'x', now())"
 night_falls
 wait_for is_saved || fail "nobody made a backup in the night"
 sql "DELETE FROM customer_messages;
@@ -156,7 +216,9 @@ head -c $(($(wc -c <"$good") * 9 / 10)) "$good" >"$backups/half.dump"
 # Since then the photo was deleted, there is a new one and a new logo, an upload broke off, a customer was erased, and one
 # has used the link that stops messages. Another one has a new address and a new phone and has agreed again, and the address
 # of a third one was refused. The shop has switched off messages about insurance and switched on those about road tax, and
-# another one has saved its settings for the first time.
+# another one has saved its settings for the first time. One customer was archived and one brought back. In the team everybody
+# from 11 to 18 has changed, as said above. The second shop has swapped its owner and mechanic, and the owner of the third has
+# deleted the account after 32 had joined as another one.
 sql "UPDATE shops SET name = 'After', logo_key = '$new_logo' WHERE id = '$shop';
      UPDATE shops SET status = 'SUSPENDED', closed_at = '$day 12:00Z', updated_at = now() WHERE id = '$closed';
      UPDATE shops SET status = 'ACTIVE', closed_at = NULL, updated_at = now() WHERE id = '$opened';
@@ -172,6 +234,24 @@ sql "UPDATE shops SET name = 'After', logo_key = '$new_logo' WHERE id = '$shop';
      UPDATE shop_settings SET notify_insurance = false, notify_road_tax = true, version = version + 1, updated_at = now() WHERE shop_id = '$shop';
      INSERT INTO shop_settings (id, shop_id, notify_road_tax, version, created_at, updated_at) VALUES ('$opened', '$opened', true, 0, now(), now());
      INSERT INTO erasures (subject, kind, shop_id, erased_at) VALUES (gen_random_uuid(), 'CUSTOMER', '$shop', now())"
+sql "UPDATE customers SET archived_at = now(), updated_at = now() WHERE name = 'leaves';
+     UPDATE customers SET archived_at = NULL, updated_at = now() WHERE name = 'returns';
+     UPDATE users SET deleted_at = now(), updated_at = now() WHERE password_hash = 'p11';
+     UPDATE users SET active = false, updated_at = now() WHERE password_hash = 'p12';
+     UPDATE users SET role = 'MECHANIC', updated_at = now() WHERE password_hash IN ('p13', 'p21');
+     UPDATE users SET role = 'READ_ONLY', updated_at = now() WHERE password_hash = 'p14';
+     UPDATE users SET role = 'OWNER', updated_at = now() WHERE password_hash IN ('p15', 'p22');
+     UPDATE users SET password_hash = 'new', updated_at = now() WHERE password_hash = 'p16';
+     UPDATE users SET email = 'moved@restore.test', updated_at = now() WHERE password_hash = 'p17';
+     UPDATE users SET email = 'u11@restore.test', updated_at = now() WHERE password_hash = 'p18';
+     DELETE FROM share_links WHERE token_hash = '2';
+     DELETE FROM invitations WHERE token_hash IN ('2', '3');
+     DELETE FROM account_links WHERE right(token_hash, 2) IN ('11', '12', '16')"
+share 3
+invite 4 "$shop"
+join 32 "$suspended" OWNER
+sql "SELECT erase_user('$suspended', '00000000-0000-7000-c000-000000000031', 'x', now())"
+in_use="$(team "$shop") / $(team "$opened") / $(team "$suspended") / $(open_links) / $(archived)"
 attach "$new_photo"
 message 1 FAILED "'ADDRESS_REFUSED'"
 message 2 FAILED "'ADDRESS_REFUSED'"
@@ -187,6 +267,13 @@ grep -q 'nothing in it to restore' "$ANSWERS/restore" || fail "restore.sh does n
 restore "$good" || { cat "$ANSWERS/restore" >&2; fail "restore.sh did not work"; }
 [[ $(sql "SELECT name FROM shops WHERE id = '$shop'") == Before ]] || fail "restore.sh did not bring the data back"
 [[ $(sql "SELECT count(*) FROM user_sessions WHERE revoked_at IS NULL") == 0 ]] || fail "sessions from the backup are open again"
+[[ $(sql "SELECT count(*) FROM push_devices") == 0 ]] || fail "a phone gets notifications again after a restore"
+[[ $(team "$shop") == 'before OWNER x, u11 MECHANIC gone p11, u12 MECHANIC inactive p12, u13 MECHANIC p13, u14 READ_ONLY p14, u15 READ_ONLY p15, u16 MECHANIC new, moved MECHANIC p17, u11 MECHANIC p18' ]] \
+  || fail "after the backup colleagues have lost access and rights, or changed password and address, and after a restore they are: $(team "$shop")"
+[[ $(team "$opened") == 'u21 MECHANIC p21, u22 OWNER p22' ]] || fail "a shop whose owner has become a mechanic has after a restore: $(team "$opened")"
+[[ $(team "$suspended") == 'u31 OWNER inactive gone -, u32 OWNER p32' ]] || fail "a shop whose only owner was erased has after a restore: $(team "$suspended")"
+[[ $(open_links) == '1, 1, 14' ]] || fail "links, invitations and new passwords that work after a restore: $(open_links)"
+[[ $(archived) == 'leaves returns' ]] || fail "one customer was archived after the backup, and after a restore these are: $(archived)"
 [[ $(sql "SELECT count(*) FROM platform_admin_sessions") == 0 ]] || fail "sessions of platform admins from the backup are open again"
 since_then="closed SUSPENDED $day, opened ACTIVE open, suspended SUSPENDED open"
 [[ $(states) == "$since_then" ]] || fail "after a restore the shops are: $(states)"
@@ -195,7 +282,7 @@ grep -q 'are so again: 3' "$ANSWERS/restore" || fail "restore.sh does not say ho
 replaced=$(find "$backups" -name '*Z-restore.dump')
 [[ -n $replaced ]] || fail "restore.sh did not save what it replaced"
 grep -q After <<<"$(server exec -T db pg_restore --data-only --table shops --file - <"$replaced")" || fail "restore.sh saved something else than it replaced"
-[[ $(sql "SELECT count(*) FROM erasures") == 1 ]] || fail "restore.sh forgot who was erased after the backup"
+[[ $(sql "SELECT count(*) FROM erasures") == 2 ]] || fail "restore.sh forgot who was erased after the backup"
 [[ $(sql "SELECT count(*) FROM stored_object_deletions") == 3 && $(goes_in_30_days) == "$new_photo"$'\n'"$new_logo"$'\n'"$half_sent" ]] \
   || fail "of the files that only the replaced database knew, these are deleted in 30 days: $(goes_in_30_days)"
 ok "a backup can be restored, half a one is refused, and nobody who was erased is forgotten"
@@ -224,6 +311,8 @@ if discard; then fail "discard-unknown-files.sh accepts a list without a file of
 
 restore "$replaced" || { cat "$ANSWERS/restore" >&2; fail "a restore cannot be undone"; }
 [[ $(sql "SELECT name || count(attachments.id) FROM shops JOIN attachments ON shop_id = shops.id GROUP BY name") == After1 ]] || fail "after undoing a restore, something is missing"
+[[ "$(team "$shop") / $(team "$opened") / $(team "$suspended") / $(open_links) / $(archived)" == "$in_use" ]] \
+  || fail "after undoing a restore, teams, links and archived customers are not as before: $(team "$shop") / $(team "$opened") / $(team "$suspended") / $(open_links) / $(archived)"
 [[ $(goes_in_30_days) == "$nobodys" ]] || fail "undoing a restore deletes these files: $(goes_in_30_days)"
 [[ $(waiting '0 hours' '1 hour') == "$half_sent" ]] || fail "undoing a restore changes when a broken upload is deleted"
 [[ $(notices "$shop") == 'appointments road tax' && $(notices "$opened") == 'road tax' ]] \

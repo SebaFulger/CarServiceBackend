@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Puts a backup in the place of the database: restore.sh <file>. It saves what is there now, ends all sessions, and
-# keeps what has to outlive it: who was erased, which shops are closed or suspended, every no to messages, and which files
-# there are. No customer gets a message twice. After a failure run it again, also with another file. See docs/runbook.md.
+# keeps what has to outlive it: who was erased, which shops are closed or suspended, who lost access, every no to messages,
+# and which files there are. No customer gets a message twice. After a failure run it again, also with another file. See docs/runbook.md.
 set -euo pipefail
 
 if [[ $# -ne 1 || ! -f $1 ]]; then
@@ -97,7 +97,7 @@ with_carried() {
 # gets the usual ones for that, because it may have made them after the backup. RestoredMessagesIT runs the same statements.
 has_messages() { sql --dbname carservice --command "SELECT to_regclass('customer_messages') IS NOT NULL"; }
 quieten_messages() {
-  local dropped rows silenced said_no moved refused
+  local dropped rows silenced counts said_no moved archived refused
   dropped=$(sql --dbname carservice --single-transaction <<'SQL'
 INSERT INTO opening_hours (id, shop_id, weekday, opens, closes)
 SELECT gen_random_uuid(), shops.id, weekday, '08:00', '17:00' FROM shops, generate_series(1, 5) AS weekday
@@ -135,9 +135,17 @@ SQL
   )
   echo "Shops that switched off some of their messages after the backup, and have them off again: $silenced."
 
-  rows=$(in_replaced customers id sms_consent_at email_consent_at marketing_consent_at messages_stopped_at updated_at)
-  said_no=$(with_carried 'id uuid, sms_consent_at timestamptz, email_consent_at timestamptz,
-                          marketing_consent_at timestamptz, messages_stopped_at timestamptz, updated_at timestamptz' "$rows" <<'SQL'
+  # Who said no, who has another address, and who was archived. A consent is for one address, and the backup brings the old one
+  # back: whose it is by now nobody knows. "since" is made first, because each statement moves updated_at to that of the row
+  # it takes, and after that a row that was made by an earlier restore would look as new as the one it came from.
+  rows=$(in_replaced customers id sms_consent_at email_consent_at marketing_consent_at messages_stopped_at updated_at \
+    email phone archived_at)
+  counts=$(with_carried 'id uuid, sms_consent_at timestamptz, email_consent_at timestamptz, marketing_consent_at timestamptz,
+                         messages_stopped_at timestamptz, updated_at timestamptz, email text, phone text,
+                         archived_at timestamptz' "$rows" <<'SQL'
+CREATE TEMPORARY TABLE since AS
+SELECT newest.* FROM (SELECT DISTINCT ON (id) * FROM carried ORDER BY id, updated_at DESC) AS newest
+  JOIN customers ON customers.id = newest.id AND newest.updated_at > customers.updated_at;
 WITH changed AS (
   UPDATE customers
      SET sms_consent_at = CASE WHEN newest.sms_consent_at IS NOT NULL THEN customers.sms_consent_at END,
@@ -154,28 +162,28 @@ WITH changed AS (
              AND newest.messages_stopped_at IS DISTINCT FROM customers.messages_stopped_at)
   RETURNING 1)
 SELECT count(*) FROM changed;
-SQL
-  )
-  echo "Customers who said no to messages after the backup, and still do: $said_no."
-
-  # A consent is for one address, and the backup brings the old one back. Whose it is by now nobody knows. The statement
-  # above can have moved updated_at to that of the newest row, so here the same time counts too.
-  rows=$(in_replaced customers id email phone updated_at)
-  moved=$(with_carried 'id uuid, email text, phone text, updated_at timestamptz' "$rows" <<'SQL'
 WITH changed AS (
-  UPDATE customers
-     SET email_consent_at = CASE WHEN customers.email IS NOT DISTINCT FROM newest.email THEN email_consent_at END,
-         sms_consent_at = CASE WHEN phone_key(customers.phone) IS NOT DISTINCT FROM phone_key(newest.phone) THEN sms_consent_at END,
-         updated_at = newest.updated_at, version = version + 1
-    FROM (SELECT DISTINCT ON (id) * FROM carried ORDER BY id, updated_at DESC) AS newest
-   WHERE customers.id = newest.id AND newest.updated_at >= customers.updated_at
-     AND (email_consent_at IS NOT NULL AND customers.email IS DISTINCT FROM newest.email
-          OR sms_consent_at IS NOT NULL AND phone_key(customers.phone) IS DISTINCT FROM phone_key(newest.phone))
+  UPDATE customers AS kept
+     SET email_consent_at = CASE WHEN kept.email IS NOT DISTINCT FROM since.email THEN kept.email_consent_at END,
+         sms_consent_at = CASE WHEN phone_key(kept.phone) IS NOT DISTINCT FROM phone_key(since.phone) THEN kept.sms_consent_at END,
+         updated_at = since.updated_at, version = version + 1
+    FROM since
+   WHERE kept.id = since.id
+     AND (kept.email_consent_at IS NOT NULL AND kept.email IS DISTINCT FROM since.email
+          OR kept.sms_consent_at IS NOT NULL AND phone_key(kept.phone) IS DISTINCT FROM phone_key(since.phone))
+  RETURNING 1)
+SELECT count(*) FROM changed;
+WITH changed AS (
+  UPDATE customers AS kept SET archived_at = since.archived_at, updated_at = since.updated_at, version = version + 1
+    FROM since WHERE kept.id = since.id AND kept.archived_at IS NULL AND since.archived_at IS NOT NULL
   RETURNING 1)
 SELECT count(*) FROM changed;
 SQL
   )
-  echo "Customers with another email or phone since the backup, whose consent for the old one has ended: $moved."
+  read -r said_no moved archived <<<"$(tr '\n' ' ' <<<"$counts")"
+  echo "Customers who said no to messages after the backup, and still do: $said_no."
+  echo "Customers with another email or phone since the backup, whose consent for the old one has ended: ${moved:-0}."
+  echo "Customers who were archived after the backup, and still are: ${archived:-0}."
 
   # That an address was refused is known only from the message. It can be one that waited in the backup.
   rows=$(in_replaced customer_messages reason id shop_id customer_id vehicle_id kind subject_id occasion about_on channel \
@@ -196,11 +204,111 @@ SQL
   echo "Messages whose address was refused after the backup, so that nobody writes there again: $refused."
 }
 
+# Whoever lost access or rights after the backup does not get them back, and a password or an address that was changed stays
+# changed: somebody else may know the old one. Of two roles the one with fewer rights counts. Whoever was erased keeps the old
+# address until tonight, because the API goes by it when it erases them again.
+#
+# If that leaves a shop without an owner, it gets the last one it had, also somebody who joined after the backup.
+keep_out() {
+  local rows counts out passwords addresses taken owners ownerless
+  rows=$(in_replaced users id shop_id email full_name password_hash role active version created_at updated_at deleted_at)
+  counts=$(with_carried 'id uuid, shop_id uuid, email text, full_name text, password_hash text, role text, active boolean,
+                         version integer, created_at timestamptz, updated_at timestamptz, deleted_at timestamptz' "$rows" <<'SQL'
+CREATE TEMPORARY TABLE newest AS SELECT DISTINCT ON (id) * FROM carried ORDER BY id, updated_at DESC;
+CREATE TEMPORARY TABLE since AS
+SELECT newest.*, newest.password_hash <> kept.password_hash AND newest.deleted_at IS NULL AS has_new_password,
+       newest.email <> kept.email AND newest.deleted_at IS NULL AS has_new_email,
+       kept.active AND NOT newest.active OR kept.deleted_at IS NULL AND newest.deleted_at IS NOT NULL
+         OR array_position(ARRAY['OWNER', 'MECHANIC', 'READ_ONLY'], newest.role)
+          > array_position(ARRAY['OWNER', 'MECHANIC', 'READ_ONLY'], kept.role::text) AS has_less
+  FROM newest JOIN users AS kept ON kept.id = newest.id AND newest.updated_at > kept.updated_at;
+UPDATE users AS kept
+   SET role = CASE WHEN array_position(ARRAY['OWNER', 'MECHANIC', 'READ_ONLY'], since.role)
+                      > array_position(ARRAY['OWNER', 'MECHANIC', 'READ_ONLY'], kept.role::text) THEN since.role ELSE kept.role END,
+       active = kept.active AND since.active, deleted_at = coalesce(kept.deleted_at, since.deleted_at),
+       password_hash = since.password_hash, updated_at = since.updated_at, version = kept.version + 1
+  FROM since WHERE kept.id = since.id AND (has_less OR has_new_password);
+SELECT count(*) FILTER (WHERE has_less), count(*) FILTER (WHERE has_new_password) FROM since;
+-- An address belongs to one account. If another one has it in this backup, both stay as they are there.
+WITH changed AS (
+  UPDATE users AS kept SET email = since.email, updated_at = since.updated_at, version = kept.version + 1
+    FROM since
+   WHERE kept.id = since.id AND has_new_email
+     AND NOT EXISTS (SELECT FROM users AS other WHERE other.email = since.email AND other.id <> kept.id AND other.deleted_at IS NULL)
+     AND NOT EXISTS (SELECT FROM since AS other WHERE other.email = since.email AND other.id <> kept.id AND other.has_new_email)
+  RETURNING 1)
+SELECT count(*), (SELECT count(*) FROM since WHERE has_new_email) - count(*) FROM changed;
+WITH changed AS (
+  INSERT INTO users AS kept (id, shop_id, email, full_name, password_hash, role, active, version, created_at, updated_at)
+  SELECT DISTINCT ON (shop_id) id, shop_id, email, full_name, password_hash, role, active, version, created_at, updated_at
+    FROM newest
+   WHERE role = 'OWNER' AND active AND deleted_at IS NULL AND shop_id IN (SELECT id FROM shops)
+     AND NOT EXISTS (SELECT FROM users AS owner WHERE owner.shop_id = newest.shop_id AND owner.role = 'OWNER'
+                        AND owner.active AND owner.deleted_at IS NULL)
+     AND NOT EXISTS (SELECT FROM users AS other WHERE other.email = newest.email AND other.id <> newest.id AND other.deleted_at IS NULL)
+   ORDER BY shop_id, updated_at DESC
+  ON CONFLICT (id) DO UPDATE SET role = excluded.role, active = true, deleted_at = NULL, email = excluded.email,
+    password_hash = excluded.password_hash, updated_at = excluded.updated_at, version = kept.version + 1
+  RETURNING 1)
+SELECT count(*) FROM changed;
+DELETE FROM account_links USING users
+ WHERE user_id = users.id AND (NOT active OR deleted_at IS NOT NULL
+    OR user_id IN (SELECT id FROM since WHERE has_new_password OR has_new_email));
+DELETE FROM invitations USING users
+ WHERE invited_by = users.id AND (users.role <> 'OWNER' OR NOT users.active OR users.deleted_at IS NOT NULL);
+SELECT count(DISTINCT shop_id) FROM users
+ WHERE NOT EXISTS (SELECT FROM users AS owner WHERE owner.shop_id = users.shop_id AND owner.role = 'OWNER'
+                      AND owner.active AND owner.deleted_at IS NULL);
+SQL
+  )
+  read -r out passwords addresses taken owners ownerless <<<"$(tr '\n|' '  ' <<<"$counts")"
+  echo "Accounts that lost access or rights after the backup, and do not get them back: $out."
+  echo "Accounts that keep the password they have now: ${passwords:-0}. The email: ${addresses:-0}."
+  echo "Shops that have no owner in this backup any more, and got back the last one they had: ${owners:-0}."
+  if [[ ${taken:-0} != 0 ]]; then
+    echo "Accounts whose new email belongs to another account in this backup, so that they have the old one again: $taken."
+  fi
+  if [[ ${ownerless:-0} != 0 ]]; then
+    echo "Shops without an owner: $ownerless. docs/runbook.md says what to do, under 'A shop has no owner after a restore'."
+  fi
+}
+
+# ended <table> <its name in the log>: the ids of rows that a replaced database has had and has no more. Only its log proves
+# that: a database that was restored from an older backup has never had the newer ones, and that says nothing about them.
+ended() {
+  local replaced made left
+  for replaced in "$home"/backups/*-restore.dump; do
+    if [[ ! -f $replaced ]]; then continue; fi
+    made=$(columns_in "$replaced" audit_log action subject_type subject \
+      | awk -F '\t' -v type="$2" '$1 == "CREATED" && $2 == type { print $3 }' | sort) || exit 1
+    left=$(columns_in "$replaced" "$1" id | sort) || exit 1
+    if [[ -n $made ]]; then comm -23 <(echo "$made") <(echo "$left"); fi
+  done | sort -u
+}
+# Share links, and invitations that were withdrawn or accepted: whoever joined with one and was removed could use it again.
+keep_closed() {
+  local rows links invitations
+  rows=$(ended share_links SHARE_LINK)
+  links=$(with_carried 'id uuid' "$rows" <<'SQL'
+WITH closed AS (DELETE FROM share_links USING carried WHERE share_links.id = carried.id RETURNING 1) SELECT count(*) FROM closed;
+SQL
+  )
+  rows=$(ended invitations INVITATION)
+  invitations=$(with_carried 'id uuid' "$rows" <<'SQL'
+WITH closed AS (DELETE FROM invitations USING carried WHERE invitations.id = carried.id RETURNING 1) SELECT count(*) FROM closed;
+SQL
+  )
+  echo "Share links and invitations that ended after the backup, and do not work again: $links and $invitations."
+}
+
 echo "Restoring $file"
 in_database pg_restore --username postgres --dbname postgres --clean --if-exists --create --exit-on-error <"$file"
 # Before everything else: after a failure, a deploy would start the API.
 had_messages=$(has_messages)
 if [[ $had_messages == t ]]; then quieten_messages; fi
+keep_out
+keep_closed
+# This ends the notifications on their phones too.
 sql --dbname carservice --command "UPDATE user_sessions SET revoked_at = now() WHERE revoked_at IS NULL"
 sql --dbname carservice <<'SQL'
 SELECT 'DELETE FROM platform_admin_sessions' WHERE to_regclass('platform_admin_sessions') IS NOT NULL \gexec
