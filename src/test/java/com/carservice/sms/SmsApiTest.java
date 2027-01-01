@@ -142,6 +142,17 @@ class SmsApiTest {
         assertThat(server.received()).hasSize(1);
     }
 
+    /** It would say yes, but nobody reads that far. */
+    @Test
+    void breaksOffAnAnswerThatIsTooLong() {
+        String yes = "{\"count\":1,\"list\":[{\"id\":\"1\"}]}";
+        server.react(SmsServer.answering(200, " ".repeat(SmsApi.LONGEST_ANSWER - yes.length()) + yes));
+        assertThat(send(server.url())).isEqualTo(Delivery.ACCEPTED);
+
+        server.react(SmsServer.answering(200, " ".repeat(SmsApi.LONGEST_ANSWER - yes.length() + 1) + yes));
+        assertThat(send(server.url())).isEqualTo(Delivery.NO_ANSWER);
+    }
+
     @Test
     void doesNotKnowWhatBecameOfItIfNobodyReadsIt() {
         try (var silent = new SilentServer()) {

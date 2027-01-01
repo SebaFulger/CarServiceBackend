@@ -9,7 +9,6 @@ import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
-import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
@@ -34,6 +33,9 @@ import tools.jackson.databind.node.MissingNode;
 class SmsApi implements SmsGateway {
 
     private static final Logger log = LoggerFactory.getLogger(SmsApi.class);
+
+    /** A real one has some hundred bytes. */
+    static final int LONGEST_ANSWER = 64 * 1024;
 
     private static final int NUMBER_IS_WRONG = 13;
     private static final int TAKEN_BEFORE = 53;
@@ -66,7 +68,8 @@ class SmsApi implements SmsGateway {
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .POST(BodyPublishers.ofString(form(id, digits, text)))
                 .build();
-        CompletableFuture<HttpResponse<byte[]>> answer = http.sendAsync(request, BodyHandlers.ofByteArray());
+        CompletableFuture<HttpResponse<byte[]>> answer =
+                http.sendAsync(request, head -> new LimitedBody(LONGEST_ANSWER));
         try {
             // The timeout of a request ends with the headers, so a body that stops in the middle would hold us for
             // ever.
