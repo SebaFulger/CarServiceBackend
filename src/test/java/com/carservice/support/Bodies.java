@@ -12,12 +12,18 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class Bodies {
 
     private static final AtomicInteger CARS = new AtomicInteger();
+    private static final AtomicInteger PHONES = new AtomicInteger();
 
     private Bodies() {}
 
     /** An address that no account has. */
     public static String newEmail() {
         return "new-" + UUID.randomUUID() + "@shop.test";
+    }
+
+    /** A mobile number that no other customer has. */
+    public static String newPhone() {
+        return "0711%06d".formatted(PHONES.incrementAndGet());
     }
 
     public static Map<String, Object> registration(String email) {

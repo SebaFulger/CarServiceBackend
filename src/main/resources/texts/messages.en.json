@@ -13,5 +13,8 @@
   "appointmentCancelled": "the appointment on {day} at {time} for {plate} is cancelled.",
   "sender": "{shop} via CarService",
   "phone": "Phone {phone}",
-  "whyEmail": "You get this message because you have told {shop} that they may write to you by email. If you do not want that any more: {link}"
+  "whyEmail": "You get this message because you have told {shop} that they may write to you by email. If you do not want that any more: {link}",
+  "sms": "{shop}: {sentence} Stop: {link}",
+  "shopWithoutLetters": "Your garage",
+  "workWithoutLetters": "work"
 }

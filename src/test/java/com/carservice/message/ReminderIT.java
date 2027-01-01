@@ -270,8 +270,8 @@ class ReminderIT {
     @Test
     void writesToNobodyWithoutConsentForEmail() {
         List<Map<String, Object>> unreachable = List.of(
-                with(with(Bodies.newCustomer(), "email", email), "emailConsent", false),
-                with(Bodies.newCustomer(), "email", null));
+                with(with(with(Bodies.newCustomer(), "email", email), "emailConsent", false), "smsConsent", false),
+                with(with(Bodies.newCustomer(), "email", null), "smsConsent", false));
         int number = 10;
         for (Map<String, Object> customer : unreachable) {
             ana = api.post("/customers")
@@ -329,7 +329,10 @@ class ReminderIT {
 
         switch (event) {
             case "consent taken back" ->
-                changeCustomer(with(with(Bodies.customerChange(0), "email", email), "emailConsent", false));
+                changeCustomer(with(
+                        with(with(Bodies.customerChange(0), "email", email), "emailConsent", false),
+                        "smsConsent",
+                        false));
             case "setting switched off" -> shops.tellCustomersAbout(owner, "INSURANCE");
             case "customer archived" ->
                 api.post("/customers/" + ana + "/archive").as(owner).send().expect(200);
@@ -405,7 +408,7 @@ class ReminderIT {
         addCar("CJ 12 STF", "inspectionExpiresOn", PAPERS_TODAY);
         messenger.planFor(owner.shopId());
         String newer = Bodies.newEmail();
-        changeCustomer(with(Bodies.customerChange(0), "email", newer));
+        changeCustomer(with(with(Bodies.customerChange(0), "email", newer), "smsConsent", false));
 
         clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
         messenger.send();

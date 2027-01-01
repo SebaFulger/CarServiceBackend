@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Limit;
@@ -101,9 +102,11 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
             where m.kind = APPOINTMENT and m.reason = RESTORED and m.subjectId is not null order by m.subjectId""")
     List<UUID> findAppointmentsOfRestoredNotices(Limit limit);
 
-    /** Whether an address has said for good that it takes nothing, whichever customer has it. */
-    @Query("select count(m) > 0 from CustomerMessage m where m.recipient = :recipient and m.reason = ADDRESS_REFUSED")
-    boolean isRefused(String recipient);
+    /** Those of these addresses that have said for good that they take nothing, whichever customer has them. */
+    @Query("""
+            select distinct m.recipient from CustomerMessage m
+            where m.recipient in :addresses and m.reason = ADDRESS_REFUSED""")
+    Set<String> findRefused(Collection<String> addresses);
 
     @Query(ABOUT_PAPER + "INSPECTION and m.occasion in ("
             + "concat(cast(v.inspectionExpiresOn as string), '/30'), "
@@ -152,17 +155,22 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
     List<VisitMessage> findAboutVisits(Collection<UUID> appointmentIds, Instant since);
 
     /**
-     * How many have left since then, or have been refused. The day on which a message was planned bounds the search, because
-     * there is an index for it.
+     * How many have left since then, or have been refused. Not those that nobody was asked to send.
      *
-     * @param recipient the address, whichever customers have it, or null for the whole shop
+     * @param plannedSince see {@link ReminderWindow#LONGEST_WAIT}
      */
-    @Query("""
+    String LEFT = """
             select count(m) from CustomerMessage m
             where m.createdAt >= :plannedSince and m.dueAt >= :since and m.channel <> PHONE
-              and m.status in (UNKNOWN, SENT, FAILED)
-              and (:recipient is null or m.recipient = :recipient)""")
-    long countLeft(@Nullable String recipient, Instant since, Instant plannedSince);
+              and (m.status in (UNKNOWN, SENT) or m.status = FAILED and m.attempts > 0)""";
+
+    /** In the whole shop. */
+    @Query(LEFT)
+    long countLeft(Instant since, Instant plannedSince);
+
+    /** To one of these addresses, whichever customers have it. */
+    @Query(LEFT + " and m.recipient in :addresses")
+    long countLeftTo(Collection<String> addresses, Instant since, Instant plannedSince);
 
     /** When calls were noted since then, newest first. Also those of customers who were erased since. */
     @Query(
@@ -182,6 +190,15 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
 
     String WAITING_REMINDERS = """
             m.status = WAITING and m.dueAt <= :now and m.kind in (INSPECTION, INSURANCE, ROAD_TAX, MAINTENANCE)""";
+
+    /**
+     * How many SMS may be billed that were handed over since then. A refused one has none. Of all shops, if the caller has
+     * opened the system scope.
+     */
+    @Query("""
+            select coalesce(sum(m.parts), 0) from CustomerMessage m
+            where m.channel = SMS and m.createdAt >= :plannedSince and m.dueAt >= :since""")
+    long countParts(Instant since, Instant plannedSince);
 
     @Modifying
     @Query("""
@@ -249,7 +266,7 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
               and m.customerId = coalesce(:customerId, m.customerId)
               and (:appointmentId is null
                    or m.subjectId = :appointmentId and m.kind in (APPOINTMENT, APPOINTMENT_REMINDER))
+              and m.vehicleId = coalesce(:vehicleId, m.vehicleId)
               and m.status = coalesce(:status, m.status)
             """;
 }
-              and m.vehicleId = coalesce(:vehicleId, m.vehicleId)

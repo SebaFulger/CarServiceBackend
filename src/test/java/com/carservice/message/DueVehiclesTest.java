@@ -40,7 +40,7 @@ class DueVehiclesTest {
     private final DueRepository due = mock();
     private final ShopRepository shops = mock();
     private final DueVehicles vehicles = new DueVehicles(
-            new DueItems(due),
+            new DueItems(due, mock()),
             due,
             new PastMessages(mock(), Clock.systemUTC()),
             shops,
@@ -56,13 +56,13 @@ class DueVehiclesTest {
     void putsAllKindsTogetherTheEarliestVehicleFirst() {
         LocalDate from = LocalDate.of(2026, 11, 14);
         LocalDate to = LocalDate.of(2027, 2, 12);
-        when(due.findInspections(eq(from), eq(to), isNull(), eq(false), any()))
+        when(due.findInspections(eq(from), eq(to), isNull(), eq(false), eq(false), any()))
                 .thenReturn(List.of(paper(NEGATIVE, "2027-01-20"), paper(POSITIVE, "2027-01-20")));
-        when(due.findInsurances(eq(from), eq(to), isNull(), eq(false), any()))
+        when(due.findInsurances(eq(from), eq(to), isNull(), eq(false), eq(false), any()))
                 .thenReturn(List.of(paper(NEGATIVE, "2027-01-20")));
-        when(due.findRoadTaxes(eq(from), eq(to), isNull(), eq(false), any()))
+        when(due.findRoadTaxes(eq(from), eq(to), isNull(), eq(false), eq(false), any()))
                 .thenReturn(List.of(paper(OTHER, "2027-02-12")));
-        when(due.findMaintenance(eq(from), eq(to), isNull(), eq(false), any()))
+        when(due.findMaintenance(eq(from), eq(to), isNull(), eq(false), eq(false), any()))
                 .thenReturn(List.of(paper(OTHER, "2026-11-14")));
         when(due.read(any())).then(call -> rows(call.getArgument(0)));
 

@@ -13,5 +13,8 @@
   "appointmentCancelled": "programarea din {day}, ora {time}, pentru {plate} este anulată.",
   "sender": "{shop} prin CarService",
   "phone": "Tel {phone}",
-  "whyEmail": "Primești acest mesaj pentru că i-ai spus service-ului {shop} că îți poate scrie pe email. Dacă nu mai vrei: {link}"
+  "whyEmail": "Primești acest mesaj pentru că i-ai spus service-ului {shop} că îți poate scrie pe email. Dacă nu mai vrei: {link}",
+  "sms": "{shop}: {sentence} Stop: {link}",
+  "shopWithoutLetters": "Service auto",
+  "workWithoutLetters": "o lucrare"
 }

@@ -5,7 +5,10 @@ import com.carservice.appointment.Announcements;
 import com.carservice.appointment.AppointmentStatus;
 import com.carservice.appointment.ShopSettings;
 import com.carservice.appointment.ShopSettingsRepository;
+import com.carservice.appointment.SmsCount;
+import com.carservice.appointment.SmsUsage;
 import com.carservice.common.Delivery;
+import com.carservice.customer.ContactChannel;
 import com.carservice.customer.Customer;
 import com.carservice.customer.CustomerRepository;
 import com.carservice.mail.SiteProperties;
@@ -19,10 +22,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,12 +47,9 @@ class MessageOutbox {
 
     private static final Duration NEW_SHOP = Duration.ofDays(14);
 
-    /** The longest that a message can wait from the day it is planned: the whole time for reminding of work. */
-    private static final int MOST_DAYS_WAITING = ReminderWindow.WORK_DAYS_AHEAD + ReminderWindow.WORK_DAYS_OVERDUE + 1;
-
     /** @param news what the customer learns about their appointment, or null for anything else */
     private record Content(
-            String sentence, LocalDate aboutOn, @Nullable AppointmentNews news) {}
+            Sentence sentence, LocalDate aboutOn, @Nullable AppointmentNews news) {}
 
     private final CustomerMessageRepository messages;
     private final DueItems items;
@@ -56,11 +58,13 @@ class MessageOutbox {
     private final ShopSettingsRepository settings;
     private final ShopRepository shops;
     private final CustomerRepository customers;
+    private final Channels channels;
     private final VehicleRepository vehicles;
     private final MessageWriter writer;
     private final WhatToTell whatToTell;
     private final SendingHours hours;
     private final MessageProperties limits;
+    private final SmsCount smsCount;
     private final SiteProperties site;
     private final Clock clock;
 
@@ -72,11 +76,13 @@ class MessageOutbox {
             ShopSettingsRepository settings,
             ShopRepository shops,
             CustomerRepository customers,
+            Channels channels,
             VehicleRepository vehicles,
             MessageWriter writer,
             WhatToTell whatToTell,
             SendingHours hours,
             MessageProperties limits,
+            SmsCount smsCount,
             SiteProperties site,
             Clock clock) {
         this.messages = messages;
@@ -86,11 +92,13 @@ class MessageOutbox {
         this.settings = settings;
         this.shops = shops;
         this.customers = customers;
+        this.channels = channels;
         this.vehicles = vehicles;
         this.writer = writer;
         this.whatToTell = whatToTell;
         this.hours = hours;
         this.limits = limits;
+        this.smsCount = smsCount;
         this.site = site;
         this.clock = clock;
     }
@@ -98,11 +106,13 @@ class MessageOutbox {
     /**
      * Looks again whether everything still holds, and then takes the message. The caller has opened the scope of the shop.
      *
+     * @param run what the database does not know
      * @return empty if somebody else has it, if it is not the time for it, or if it must not leave at all
      */
     @Transactional
-    Optional<OutgoingMessage> take(UUID shopId, UUID id) {
-        // The messages of a shop take turns here, or two at once would each be the last one of the day.
+    Optional<OutgoingMessage> take(UUID shopId, UUID id, SendingRun run) {
+        // The messages of a shop take turns here, or two at once would each be the last one of the day, or of the
+        // month.
         ShopSettings chosen = settings.findAndLock().orElse(null);
         AnnouncedVisit visit = messages.findAppointmentOf(id)
                 .flatMap(announcements::findAndLock)
@@ -134,40 +144,64 @@ class MessageOutbox {
             message.skip(MessageReason.CHANGED);
             return Optional.empty();
         }
-        return take(message, visit, shop, now);
+        return take(message, visit, shop, now, run);
     }
 
     private Optional<OutgoingMessage> take(
-            CustomerMessage message, @Nullable AnnouncedVisit visit, Shop shop, Instant now) {
+            CustomerMessage message, @Nullable AnnouncedVisit visit, Shop shop, Instant now, SendingRun run) {
         Customer customer = customers.findById(message.getCustomerId()).orElseThrow();
-        if (!customer.agreesToEmail()) {
+        Reach reach = channels.reachOf(customer);
+        if (!reach.agrees()) {
             message.skip(MessageReason.STOPPED);
             return Optional.empty();
         }
-        String recipient = customer.getEmail();
-        Content content = customer.isArchived() || recipient == null
+        Content content = customer.isArchived()
                 ? null
                 : contentOf(message, visit, shop, now).orElse(null);
         if (content == null) {
             message.skip(MessageReason.CHANGED);
             return Optional.empty();
         }
-        if (messages.isRefused(recipient)) {
-            message.fail(MessageReason.ADDRESS_REFUSED);
+        String token = LinkToken.next();
+        String link = site.url() + PAGE + token;
+        Supplier<Sms> sms = () -> writer.asSms(content.sentence(), reach.mobile(), link, shop);
+        Way way = reach.choose(message.wasHandedOver(), () -> hasRoomFor(sms.get(), shop, run));
+        if (way.obstacle() == MessageReason.ADDRESS_REFUSED) {
+            message.refuse(way.channel(), reach.typed(way.channel()));
             return Optional.empty();
         }
-        MessageReason tooMany = findLimit(recipient, shop, now).orElse(null);
+        MessageReason tooMany = findLimit(reach.addresses(), shop, now).orElse(null);
         if (tooMany != null) {
             skipOrWaitForTomorrow(message, tooMany, shop, now);
             return Optional.empty();
         }
-        String token = LinkToken.next();
-        message.handOver(recipient, LinkToken.hash(token), content.aboutOn(), now);
-        return Optional.of(new OutgoingMessage(
+        if (!way.isOpen()) {
+            message.skip(way.obstacle());
+            return Optional.empty();
+        }
+        Instant answersAgain = run.pausedUntil().getOrDefault(way.channel(), now);
+        if (answersAgain.isAfter(now)) {
+            // Later, and not only left where it is: a hundred of them would stand in front of all that go the other
+            // way.
+            message.expect(way.channel());
+            message.waitUntil(answersAgain);
+            return Optional.empty();
+        }
+        boolean bySms = way.channel() == ContactChannel.SMS;
+        var outgoing = new OutgoingMessage(
                 shop.getId(),
                 message.getId(),
-                writer.asEmail(content.sentence(), recipient, site.url() + PAGE + token, shop),
-                announce(content.news(), visit)));
+                bySms ? null : writer.asEmail(content.sentence(), reach.email(), link, shop),
+                bySms ? sms.get() : null,
+                announce(content.news(), visit));
+        message.handOver(outgoing, LinkToken.hash(token), content.aboutOn(), now);
+        return Optional.of(outgoing);
+    }
+
+    /** All of its parts, or none. */
+    private boolean hasRoomFor(Sms sms, Shop shop, SendingRun run) {
+        SmsUsage usage = smsCount.usageOf(shop.getId());
+        return sms.parts() <= run.smsPartsLeft() && usage.used() + sms.parts() <= usage.limit();
     }
 
     /**
@@ -266,26 +300,21 @@ class MessageOutbox {
     }
 
     /** Keeps the sender that all shops share from looking like spam. Beyond it the shop should call. */
-    private Optional<MessageReason> findLimit(String recipient, Shop shop, Instant now) {
+    private Optional<MessageReason> findLimit(Collection<String> addresses, Shop shop, Instant now) {
         LocalDate today = LocalDate.ofInstant(now, shop.getTimeZone());
         Instant start = today.atStartOfDay(shop.getTimeZone()).toInstant();
-        Instant planned = today.minusDays(MOST_DAYS_WAITING)
-                .atStartOfDay(shop.getTimeZone())
-                .toInstant();
-        if (messages.countLeft(recipient, start, planned) >= limits.perCustomer()) {
+        Instant planned = start.minus(ReminderWindow.LONGEST_WAIT);
+        if (messages.countLeftTo(addresses, start, planned) >= limits.perCustomer()) {
             return Optional.of(MessageReason.CUSTOMER_LIMIT);
         }
         int most = shop.isYoungerThan(NEW_SHOP, now) ? limits.perNewShop() : limits.perShop();
-        return messages.countLeft(null, start, planned) >= most
-                ? Optional.of(MessageReason.SHOP_LIMIT)
-                : Optional.empty();
+        return messages.countLeft(start, planned) >= most ? Optional.of(MessageReason.SHOP_LIMIT) : Optional.empty();
     }
 
     /** Without an answer there is nothing to note: the row says already that nobody knows. */
     @Transactional
     void settle(OutgoingMessage sent, Delivery answer) {
-        boolean left = answer == Delivery.ACCEPTED || answer == Delivery.NO_ANSWER;
-        if (!left && sent.announced() != null) {
+        if (!answer.mayHaveLeft() && sent.announced() != null) {
             takeBack(sent.announced());
         }
         CustomerMessage message = messages.findAndLock(sent.id()).orElse(null);
@@ -323,6 +352,10 @@ class MessageOutbox {
             Instant now = clock.instant();
             Shop shop = shops.findById(message.getShopId()).orElseThrow();
             message.tryAgainAt(hours.firstFrom(message.nextTry(now), shop.getTimeZone(), message.getKind()), now);
+            if (message.getStatus() == MessageStatus.WAITING) {
+                Customer customer = customers.findById(message.getCustomerId()).orElseThrow();
+                message.expect(channels.reachOf(customer).expected(message.wasHandedOver()));
+            }
         }
     }
 

@@ -161,18 +161,21 @@ app:
     per-new-shop: 30
     # Noted by people, in 24 hours.
     calls-per-day: 1000
+    # Of SMS, which the operator pays: parts in a month of the shop, and in 24 hours for all shops together.
+    sms-per-shop: 100
+    sms-per-day: 1000
     plan-cron: "0 */15 * * * *"
     # "-" stops all messages at once. Those that wait are looked at again before they leave.
     send-cron: "*/10 * * * * *"
-  invitations:
-    per-day: 20
-  email-changes:
   sms:
     # APP_SMS_PROVIDER, _TOKEN and _SENDER come from the environment. Without a provider no SMS is sent, and the rest works.
     provider: ""
     url: https://api.smsapi.com
     connect-timeout: 5s
     timeout: 10s
+  invitations:
+    per-day: 20
+  email-changes:
     per-day: 10
   request-keys:
     # New ones of a shop. Each takes 300 bytes for 30 days. A phone that comes back from a weekend sends some hundred.

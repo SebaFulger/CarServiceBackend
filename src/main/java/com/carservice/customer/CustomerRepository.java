@@ -19,6 +19,8 @@ public interface CustomerRepository extends Repository<Customer, UUID> {
 
     Optional<Customer> findById(UUID id);
 
+    List<Customer> findByIdIn(Collection<UUID> ids);
+
     Page<Customer> findAll(Specification<Customer> filter, Pageable page);
 
     /** Keeps the customer as they are until this transaction is over. Lock the customer first, then the vehicle. */

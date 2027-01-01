@@ -29,12 +29,12 @@ class ShopSettingsIT {
             {"weekday":"WEDNESDAY","opens":"08:00","closes":"17:00"},\
             {"weekday":"THURSDAY","opens":"08:00","closes":"17:00"},\
             {"weekday":"FRIDAY","opens":"08:00","closes":"17:00"}],\
-            "notices":[],"sms":{"available":false,"used":0,"limit":0},"version":-1}""";
+            "notices":[],"sms":{"available":true,"used":0,"limit":100},"version":-1}""";
 
     private static final String SAVED = """
             {"openingHours":[{"weekday":"MONDAY","opens":"08:30","closes":"18:00"},\
             {"weekday":"SATURDAY","opens":"09:00","closes":"13:00"}],\
-            "notices":[],"sms":{"available":false,"used":0,"limit":0},"version":0}""";
+            "notices":[],"sms":{"available":true,"used":0,"limit":100},"version":0}""";
 
     @Autowired
     private ApiClient api;

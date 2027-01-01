@@ -83,6 +83,14 @@ public class Customer extends BusinessEntity {
         return emailConsentAt != null;
     }
 
+    public boolean agreesToSms() {
+        return smsConsentAt != null;
+    }
+
+    public boolean prefersSms() {
+        return preferredChannel == ContactChannel.SMS;
+    }
+
     /** The shop has to be able to say since when it may write, so saving again does not move the time. */
     private static @Nullable Instant consent(boolean given, @Nullable Instant since, Instant now) {
         if (!given) {
@@ -134,6 +142,10 @@ public class Customer extends BusinessEntity {
     @Nullable
     Instant getMessagesStoppedAt() {
         return messagesStoppedAt;
+    }
+
+    public @Nullable String getPhone() {
+        return phone;
     }
 
     public @Nullable String getEmail() {

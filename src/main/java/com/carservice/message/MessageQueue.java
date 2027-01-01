@@ -9,7 +9,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Component;
 
-/** Looks into the messages of all shops at once: what is due, and for how long. Only ids and times come from here. */
+/** Looks into the messages of all shops at once: what is due, and for how long. Only ids, times and numbers come from here. */
 @Component
 class MessageQueue {
 
@@ -18,16 +18,20 @@ class MessageQueue {
 
     private static final int OF_ONE_SHOP = 5;
 
+    private static final Duration A_DAY = Duration.ofDays(1);
+
     private final CustomerMessageRepository messages;
     private final SendingHours hours;
+    private final MessageProperties limits;
     private final Clock clock;
 
     /** With more shops than there is room for in one run, the next run goes on behind this one. */
     private UUID servedLast = new UUID(0, 0);
 
-    MessageQueue(CustomerMessageRepository messages, SendingHours hours, Clock clock) {
+    MessageQueue(CustomerMessageRepository messages, SendingHours hours, MessageProperties limits, Clock clock) {
         this.messages = messages;
         this.hours = hours;
+        this.limits = limits;
         this.clock = clock;
     }
 
@@ -39,6 +43,13 @@ class MessageQueue {
             servedLast = due.getLast().shopId();
         }
         return due;
+    }
+
+    /** How many parts of SMS all shops together may still send, so that a mistake of ours costs no more than that. */
+    int smsPartsLeft() {
+        Instant since = clock.instant().minus(A_DAY);
+        long used = TenantScope.inSystem(() -> messages.countParts(since, since.minus(ReminderWindow.LONGEST_WAIT)));
+        return Math.toIntExact(limits.smsPerDay() - used);
     }
 
     /**

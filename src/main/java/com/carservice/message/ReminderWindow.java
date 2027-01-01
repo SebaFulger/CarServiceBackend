@@ -1,5 +1,6 @@
 package com.carservice.message;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
@@ -21,6 +22,12 @@ record ReminderWindow(String occasion, LocalDate lastDay) {
 
     static final int WORK_DAYS_AHEAD = 14;
     static final int WORK_DAYS_OVERDUE = 30;
+
+    /**
+     * The longest that a message can wait from the day it is planned: the whole time for reminding of work, and a day more
+     * for the clocks. It bounds each search for what has left, because there is an index for when a message was planned.
+     */
+    static final Duration LONGEST_WAIT = Duration.ofDays(WORK_DAYS_AHEAD + WORK_DAYS_OVERDUE + 2);
 
     /** The first day on which something that is due matters to a reminder today. */
     static LocalDate from(MessageKind kind, LocalDate today) {

@@ -71,7 +71,7 @@ class SharedAddressIT {
     @Test
     void writesAtMostFiveTimesADayToOneAddressWhoeverHasIt() {
         for (int i = 0; i < 7; i++) {
-            addCar(addCustomer(email));
+            addCar(shops.addCustomerWithEmail(owner, email));
         }
         messenger.planAndSend(owner.shopId());
 
@@ -152,12 +152,12 @@ class SharedAddressIT {
 
     @Test
     void writesNoMoreToAnAddressThatWasRefusedForAnother() {
-        addCar(addCustomer(email));
+        addCar(shops.addCustomerWithEmail(owner, email));
         server.refuse(email, "550 5.1.1 unknown");
         messenger.planAndSend(owner.shopId());
         server.takeAgain(email);
 
-        addCar(addCustomer(email));
+        addCar(shops.addCustomerWithEmail(owner, email));
         messenger.planAndSend(owner.shopId());
 
         assertThat(mailbox.unopened(email)).isEmpty();

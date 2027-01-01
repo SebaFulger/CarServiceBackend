@@ -4,11 +4,16 @@ import com.carservice.common.Delivery;
 import com.carservice.customer.ContactChannel;
 import com.carservice.mail.Mailer;
 import com.carservice.shop.ShopRepository;
+import com.carservice.sms.SmsGateway;
 import com.carservice.tenancy.TenantScope;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -30,17 +35,20 @@ class MessageJob {
     private final MessageQueue queue;
     private final MessageOutbox outbox;
     private final Mailer mailer;
+    private final Optional<SmsGateway> sms;
     private final MessageNumbers numbers;
     private final ShopRepository shops;
     private final Clock clock;
 
-    private Instant pausedUntil = Instant.EPOCH;
+    /** Each on its own: a provider of SMS that hangs says nothing about the mail server. */
+    private final Map<ContactChannel, Instant> pausedUntil = new ConcurrentHashMap<>();
 
     MessageJob(
             MessagePlanner planner,
             MessageQueue queue,
             MessageOutbox outbox,
             Mailer mailer,
+            Optional<SmsGateway> sms,
             MessageNumbers numbers,
             ShopRepository shops,
             Clock clock) {
@@ -48,6 +56,7 @@ class MessageJob {
         this.queue = queue;
         this.outbox = outbox;
         this.mailer = mailer;
+        this.sms = sms;
         this.numbers = numbers;
         this.shops = shops;
         this.clock = clock;
@@ -68,34 +77,49 @@ class MessageJob {
     /** One at a time: whatever is taken when the API stops stays without an answer. */
     @Scheduled(cron = "${app.messages.send-cron}")
     void sendDue() {
-        for (DueMessage due : queue.findDue()) {
-            if (clock.instant().isBefore(pausedUntil)) {
-                return;
-            }
-            TenantScope.inShop(due.shopId(), () -> send(due));
+        List<DueMessage> all = queue.findDue();
+        if (all.isEmpty()) {
+            return;
+        }
+        int smsPartsLeft = queue.smsPartsLeft();
+        for (DueMessage due : all) {
+            var run = new SendingRun(pausedUntil, smsPartsLeft);
+            smsPartsLeft -= TenantScope.inShop(due.shopId(), () -> send(due, run));
         }
     }
 
-    private void send(DueMessage due) {
+    /** @return how many parts of SMS may be billed for it */
+    private int send(DueMessage due, SendingRun run) {
         OutgoingMessage message;
         try {
-            message = outbox.take(due.shopId(), due.id()).orElse(null);
+            message = outbox.take(due.shopId(), due.id(), run).orElse(null);
         } catch (RuntimeException e) {
             log.error("Could not take message {}", due.id(), e);
             outbox.postpone(due.id());
-            return;
+            return 0;
         }
         if (message == null) {
-            return;
+            return 0;
         }
-        Delivery answer = mailer.send(message.email());
-        numbers.count(ContactChannel.EMAIL, answer);
+        Delivery answer = handOver(message);
+        numbers.count(message.channel(), answer);
         if (answer != Delivery.ACCEPTED) {
             log.warn("Message {} did not arrive for certain: {}", due.id(), answer);
         }
         if (answer == Delivery.NO_ANSWER) {
-            pausedUntil = clock.instant().plus(PAUSE);
+            pausedUntil.put(message.channel(), clock.instant().plus(PAUSE));
         }
         outbox.settle(message, answer);
+        return answer.mayHaveLeft() ? message.parts() : 0;
+    }
+
+    private Delivery handOver(OutgoingMessage message) {
+        return message.sms() == null
+                ? mailer.send(message.email())
+                : sms.orElseThrow()
+                        .send(
+                                message.id(),
+                                message.sms().number(),
+                                message.sms().text());
     }
 }

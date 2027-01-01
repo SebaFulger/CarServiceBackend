@@ -19,5 +19,9 @@ enum MessageText {
     APPOINTMENT_CANCELLED,
     SENDER,
     PHONE,
-    WHY_EMAIL
+    WHY_EMAIL,
+    SMS,
+    /** Instead of a name of which an SMS can show no letter. */
+    SHOP_WITHOUT_LETTERS,
+    WORK_WITHOUT_LETTERS
 }

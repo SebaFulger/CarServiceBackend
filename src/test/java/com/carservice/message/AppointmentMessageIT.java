@@ -243,7 +243,7 @@ class AppointmentMessageIT {
         api.post("/customers/" + ana + "/archive").as(owner).send().expect(200);
         api.put("/customers/" + dan)
                 .as(owner)
-                .json(with(Bodies.customerChange(0), "emailConsent", false))
+                .json(with(with(Bodies.customerChange(0), "emailConsent", false), "smsConsent", false))
                 .send()
                 .expect(200);
         send(Duration.ofMinutes(6));
@@ -406,7 +406,7 @@ class AppointmentMessageIT {
                 .json(with(with(Bodies.newAppointment(), "status", "CONFIRMED"), "day", "2027-01-19"))
                 .send()
                 .expect(201);
-        var silent = with(Bodies.newCustomer(), "emailConsent", false);
+        var silent = with(with(Bodies.newCustomer(), "emailConsent", false), "smsConsent", false);
         car = addCar(
                 "CJ 14 STF",
                 api.post("/customers").as(owner).json(silent).send().expect(201).id());

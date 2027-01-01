@@ -5,12 +5,12 @@ import com.carservice.appointment.Announcements;
 import com.carservice.appointment.AppointmentSaved;
 import com.carservice.appointment.NoticeKind;
 import com.carservice.appointment.ShopSettingsRepository;
-import com.carservice.customer.ContactChannel;
 import com.carservice.customer.CustomerRepository;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Optional;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
@@ -24,6 +24,7 @@ class AppointmentNotices {
     private final Announcements announcements;
     private final CustomerMessageRepository messages;
     private final CustomerRepository customers;
+    private final Channels channels;
     private final ShopSettingsRepository settings;
     private final ShopRepository shops;
     private final WhatToTell whatToTell;
@@ -33,6 +34,7 @@ class AppointmentNotices {
             Announcements announcements,
             CustomerMessageRepository messages,
             CustomerRepository customers,
+            Channels channels,
             ShopSettingsRepository settings,
             ShopRepository shops,
             WhatToTell whatToTell,
@@ -40,6 +42,7 @@ class AppointmentNotices {
         this.announcements = announcements;
         this.messages = messages;
         this.customers = customers;
+        this.channels = channels;
         this.settings = settings;
         this.shops = shops;
         this.whatToTell = whatToTell;
@@ -77,22 +80,24 @@ class AppointmentNotices {
             // The database lets only one wait for an appointment, and Hibernate would write the new one first.
             messages.flush();
         }
-        whatToTell
+        PlannedMessage notice = whatToTell
                 .announce(visit, shop, whatToTell.noticeLeavesAt(shop, now), now)
-                .filter(planned -> isReachable(visit))
-                .ifPresent(planned -> messages.save(CustomerMessage.waiting(planned, ContactChannel.EMAIL, now)));
+                .orElse(null);
+        Reach reach = findReach(visit).orElse(null);
+        if (notice != null && reach != null) {
+            messages.save(CustomerMessage.waiting(notice, reach.expected(false), now));
+        }
     }
 
     /** Whoever cannot be written to is called. */
-    private boolean isReachable(AnnouncedVisit visit) {
-        return visit.customerId() != null
-                && visit.vehicleId() != null
-                && customers
-                        .findById(visit.customerId())
-                        .filter(customer -> customer.agreesToEmail()
-                                && !customer.isArchived()
-                                && customer.getEmail() != null
-                                && !messages.isRefused(customer.getEmail()))
-                        .isPresent();
+    private Optional<Reach> findReach(AnnouncedVisit visit) {
+        if (visit.customerId() == null || visit.vehicleId() == null) {
+            return Optional.empty();
+        }
+        return customers
+                .findById(visit.customerId())
+                .filter(customer -> !customer.isArchived())
+                .map(channels::reachOf)
+                .filter(Reach::isWorthTrying);
     }
 }

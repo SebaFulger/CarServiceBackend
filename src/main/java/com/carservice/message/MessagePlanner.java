@@ -13,7 +13,9 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
@@ -33,6 +35,7 @@ class MessagePlanner {
 
     private final DueItems items;
     private final DueRepository due;
+    private final Channels channels;
     private final CustomerMessageRepository messages;
     private final PastMessages pastMessages;
     private final Announcements announcements;
@@ -44,6 +47,7 @@ class MessagePlanner {
     MessagePlanner(
             DueItems items,
             DueRepository due,
+            Channels channels,
             CustomerMessageRepository messages,
             PastMessages pastMessages,
             Announcements announcements,
@@ -53,6 +57,7 @@ class MessagePlanner {
             Clock clock) {
         this.items = items;
         this.due = due;
+        this.channels = channels;
         this.messages = messages;
         this.pastMessages = pastMessages;
         this.announcements = announcements;
@@ -75,11 +80,15 @@ class MessagePlanner {
             // Before anything is saved, because a new message holds on to its customer, and an erasure needs both.
             believeRestoredNotices(now);
         }
-        for (PlannedMessage message : findUntold(chosen, shop, now)) {
+        List<PlannedMessage> untold = findUntold(chosen, shop, now);
+        Map<UUID, Reach> reaches =
+                channels.reachOf(untold.stream().map(PlannedMessage::customerId).collect(Collectors.toSet()));
+        for (PlannedMessage message : untold) {
+            ContactChannel channel = reaches.get(message.customerId()).expected(false);
             messages.save(
                     chosen.areMessagesHeld()
-                            ? CustomerMessage.heldBack(message, ContactChannel.EMAIL, now)
-                            : CustomerMessage.waiting(message, ContactChannel.EMAIL, now));
+                            ? CustomerMessage.heldBack(message, channel, now)
+                            : CustomerMessage.waiting(message, channel, now));
         }
         if (chosen.areMessagesHeld()) {
             settings.releaseMessages();
@@ -111,7 +120,8 @@ class MessagePlanner {
                 continue;
             }
             if (kind == NoticeKind.APPOINTMENT) {
-                visits.addAll(due.findVisits(now, startOf(today.plusDays(2), shop), onlyReachable, MOST_VISITS));
+                visits.addAll(due.findVisits(
+                        now, startOf(today.plusDays(2), shop), onlyReachable, channels.haveSms(), MOST_VISITS));
             } else {
                 MessageKind reminder = MessageKind.about(kind);
                 found.addAll(items.findToTell(

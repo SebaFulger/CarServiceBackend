@@ -133,6 +133,14 @@ have agreed:
 | `APP_MESSAGES_SENDCRON` | `-` stops all of them at once |
 | `APP_MESSAGES_CALLSPERDAY` | How many calls a shop can note in 24 hours: `1000`. Then 429 `RATE_LIMITED` |
 
+And these send them by SMS, which the operator pays for. Without a provider none is sent, and everything else works:
+
+| Variable | What it is |
+|---|---|
+| `APP_SMS_PROVIDER` | `smsapi`, or empty for no SMS. `mail` stands in for one: an SMS is an email to `<number>@sms.invalid`. The API refuses to start with it unless `app.mail.secure` is `false`. On in `local` |
+| `APP_SMS_TOKEN`, `APP_SMS_SENDER` | The token of the account at SMSAPI, and the name that is registered there. Both, if the provider is `smsapi` |
+| `APP_MESSAGES_SMSPERSHOP`, `APP_MESSAGES_SMSPERDAY` | What it may cost at most: `100` parts in a month for a shop, and `1000` in 24 hours for all of them. A message has one part or two |
+
 To replace the key, move the old one to `APP_JWT_KEYS_1_ID` and `APP_JWT_KEYS_1_SECRET`, and put the new one in its
 place, under a new name. If both have the same name, the API does not start. The first key signs and all of them verify,
 so nobody is signed out. After 15 minutes the old one can go.
@@ -158,6 +166,8 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.mail.cleanup-cron` | `0 10 * * * *` | When emails sent more than a day ago are deleted from the queue |
 | `app.messages.per-customer` | `5` | Messages that an address gets from one shop in a day, whichever customers have it. What is more is left out, and the vehicle stays on the list of whom to call |
 | `app.messages.per-shop`, `app.messages.per-new-shop` | `300`, `30` | The same for all that a shop sends, and for one in its first 14 days. A reminder of a paper or of work waits for the next day, if that is not too late |
+| `app.messages.sms-per-shop`, `app.messages.sms-per-day` | `100`, `1000` | Parts of SMS that a shop may use in a month, on its calendar, and all shops in 24 hours. Beyond it customers get an email if they agreed to that, and otherwise nothing |
+| `app.sms.connect-timeout`, `app.sms.timeout` | `5s`, `10s` | How long to wait for the provider of SMS, and for its whole answer. Without a connection the message is tried again, without an answer never |
 | `app.messages.plan-cron` | `0 */15 * * * *` | When every shop is asked what its customers have to hear |
 | `app.messages.send-cron` | `*/10 * * * * *` | When messages leave, up to a hundred at a time. One that the server has refused is tried again after 5 minutes, then after twice as long each time, for a day. One without an answer never is |
 | `app.invitations.per-day` | `20` | Per shop |
@@ -254,6 +264,16 @@ stopped, for whatever reason, gets the answer of one that never existed.
 A CSV file is read 500 rows at a time and sent at once, so it needs little memory whatever its size. Between two parts
 there is no transaction and no database connection. `X-Accel-Buffering: no` tells nginx not to collect it. If something
 fails in the middle, the connection is closed without the usual end, so that nobody takes half a file for all of it.
+
+## Messages to customers
+
+`MessagePlanner` writes down what is due, and `MessageOutbox` hands out one message at a time, noted as possibly sent before
+it leaves (ADR 0023). Which way it goes, by email or SMS, `Reach` decides at that moment, and nothing else does (ADR 0025).
+The sentences are in `src/main/resources/texts`. An SMS has them without the marks on letters, because with a single one a
+part has room for 70 characters instead of 160.
+
+`SmsApi` knows what each answer of the provider means. Whatever is not a clear yes or no counts as no answer, and such a
+message never leaves again, neither way.
 
 ## Messages to phones
 

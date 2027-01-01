@@ -7,13 +7,16 @@ import com.carservice.mail.CustomerEmail;
 import com.carservice.mail.PlainName;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopDetails;
+import com.carservice.sms.SmsText;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -27,6 +30,7 @@ import org.springframework.util.StringUtils;
 class MessageWriter {
 
     private static final int LONGEST_SHOP = 60;
+    private static final int LONGEST_SHOP_IN_SMS = 24;
     private static final int LONGEST_WORK = 30;
 
     /** A plate has room for a phone number, and no car has a seventh digit in a row. */
@@ -40,12 +44,11 @@ class MessageWriter {
     }
 
     /** @param mileageKm the last known one of the vehicle */
-    String remindOf(DueItem item, String licensePlate, @Nullable Integer mileageKm, LocalDate today, Shop shop) {
+    Sentence remindOf(DueItem item, String licensePlate, @Nullable Integer mileageKm, LocalDate today, Shop shop) {
         Language language = shop.getLanguage();
         if (item.jobTemplate() == null) {
             MessageText paper = MessageText.valueOf(item.topic().kind().name());
-            return fill(
-                    paper, language, Map.of("plate", plainPlate(licensePlate), "day", dayOf(item.dueOn(), language)));
+            return new Sentence(paper, Map.of("plate", plainPlate(licensePlate), "day", dayOf(item.dueOn(), language)));
         }
         boolean dayPassed = item.byMonths() != null && item.byMonths().isBefore(today);
         boolean kmPassed = item.dueKm() != null && mileageKm != null && mileageKm >= item.dueKm();
@@ -59,14 +62,13 @@ class MessageWriter {
         } else {
             text = item.dueKm() == null ? MessageText.MAINTENANCE_BY_DAY : MessageText.MAINTENANCE_BY_DAY_OR_KM;
         }
-        return fill(
+        return new Sentence(
                 text,
-                language,
                 Map.of(
                         "plate",
                         plainPlate(licensePlate),
-                        "work",
-                        PlainName.toStrangers(item.jobTemplate().name(), LONGEST_WORK),
+                        Sentence.WORK,
+                        item.jobTemplate().name(),
                         "day",
                         item.byMonths() == null ? "" : dayOf(item.byMonths(), language),
                         "km",
@@ -74,12 +76,11 @@ class MessageWriter {
     }
 
     /** @param text one of those about an appointment */
-    String tellOf(MessageText text, Instant startsAt, String licensePlate, Shop shop) {
+    Sentence tellOf(MessageText text, Instant startsAt, String licensePlate, Shop shop) {
         Language language = shop.getLanguage();
         ZonedDateTime start = startsAt.atZone(shop.getTimeZone());
-        return fill(
+        return new Sentence(
                 text,
-                language,
                 Map.of(
                         "plate",
                         plainPlate(licensePlate),
@@ -92,11 +93,12 @@ class MessageWriter {
     }
 
     /** The sentence is the subject too, so that it can be read without opening anything. */
-    CustomerEmail asEmail(String sentence, String recipient, String link, Shop shop) {
+    CustomerEmail asEmail(Sentence sentence, String recipient, String link, Shop shop) {
         Language language = shop.getLanguage();
         ShopDetails details = shop.details();
         String shopName = PlainName.toStrangers(details.name(), LONGEST_SHOP);
-        String subject = StringUtils.capitalize(sentence);
+        String subject =
+                StringUtils.capitalize(say(sentence, language, work -> PlainName.toStrangers(work, LONGEST_WORK)));
         String phone = details.phone() == null
                 ? null
                 : fill(MessageText.PHONE, language, Map.of("phone", plainPhone(details.phone())));
@@ -109,6 +111,40 @@ class MessageWriter {
                 details.email(),
                 subject,
                 String.join("\n\n", subject, aboutTheShop, why) + "\n");
+    }
+
+    /** Longer than two parts it never gets, whatever a shop is called (ADR 0025). */
+    Sms asSms(Sentence sentence, String number, String link, Shop shop) {
+        Language language = shop.getLanguage();
+        ShopDetails details = shop.details();
+        String shopName = shortNameOf(details.name(), LONGEST_SHOP_IN_SMS, MessageText.SHOP_WITHOUT_LETTERS, language);
+        String words = say(
+                sentence,
+                language,
+                work -> shortNameOf(work, LONGEST_WORK, MessageText.WORK_WITHOUT_LETTERS, language));
+        String phone = details.phone() == null ? "" : details.phone().replaceAll("[^0-9+]", "");
+        if (!phone.isEmpty()) {
+            words += " " + fill(MessageText.PHONE, language, Map.of("phone", phone)) + ".";
+        }
+        String text = SmsText.plain(
+                fill(MessageText.SMS, language, Map.of("shop", shopName, "sentence", words, "link", link)));
+        return new Sms(number, text, SmsText.partsOf(text));
+    }
+
+    /** A name in Cyrillic letters has none that is left. */
+    private String shortNameOf(String name, int longest, MessageText withoutLetters, Language language) {
+        // First the letters: the digits of a phone number may stand between some that an SMS cannot show.
+        String plain = PlainName.toStrangers(SmsText.plain(name), longest);
+        if (plain.chars().noneMatch(Character::isLetterOrDigit)) {
+            return texts.in(language, withoutLetters);
+        }
+        return plain;
+    }
+
+    private String say(Sentence sentence, Language language, UnaryOperator<String> cleaned) {
+        Map<String, String> values = new HashMap<>(sentence.values());
+        values.computeIfPresent(Sentence.WORK, (name, work) -> cleaned.apply(work));
+        return fill(sentence.text(), language, values);
     }
 
     private static String plainPlate(String licensePlate) {

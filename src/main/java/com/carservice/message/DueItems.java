@@ -19,9 +19,11 @@ class DueItems {
     private static final Limit MOST = Limit.of(5_000);
 
     private final DueRepository due;
+    private final Channels channels;
 
-    DueItems(DueRepository due) {
+    DueItems(DueRepository due, Channels channels) {
         this.due = due;
+        this.channels = channels;
     }
 
     /** For people who call. The earliest first. */
@@ -40,11 +42,12 @@ class DueItems {
 
     private List<DueItem> find(
             NoticeKind kind, LocalDate from, LocalDate to, @Nullable UUID vehicleId, boolean onlyReachable) {
+        boolean withSms = channels.haveSms();
         return switch (kind) {
-            case INSPECTION -> due.findInspections(from, to, vehicleId, onlyReachable, MOST);
-            case INSURANCE -> due.findInsurances(from, to, vehicleId, onlyReachable, MOST);
-            case ROAD_TAX -> due.findRoadTaxes(from, to, vehicleId, onlyReachable, MOST);
-            case MAINTENANCE -> due.findMaintenance(from, to, vehicleId, onlyReachable, MOST);
+            case INSPECTION -> due.findInspections(from, to, vehicleId, onlyReachable, withSms, MOST);
+            case INSURANCE -> due.findInsurances(from, to, vehicleId, onlyReachable, withSms, MOST);
+            case ROAD_TAX -> due.findRoadTaxes(from, to, vehicleId, onlyReachable, withSms, MOST);
+            case MAINTENANCE -> due.findMaintenance(from, to, vehicleId, onlyReachable, withSms, MOST);
             case APPOINTMENT -> List.of();
         };
     }

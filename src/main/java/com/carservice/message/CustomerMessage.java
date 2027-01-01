@@ -114,8 +114,10 @@ class CustomerMessage extends TenantOwnedEntity {
     }
 
     /** From here on nobody knows whether it has arrived, until the provider says so. */
-    void handOver(String recipient, String linkHash, LocalDate aboutOn, Instant now) {
-        this.recipient = recipient;
+    void handOver(OutgoingMessage outgoing, String linkHash, LocalDate aboutOn, Instant now) {
+        this.channel = outgoing.channel();
+        this.recipient = outgoing.recipient();
+        this.parts = (short) outgoing.parts();
         this.linkHash = linkHash;
         this.aboutOn = aboutOn;
         this.status = MessageStatus.UNKNOWN;
@@ -152,6 +154,11 @@ class CustomerMessage extends TenantOwnedEntity {
         this.attempts++;
     }
 
+    /** Which way it will go, as far as anybody can say. It is decided when it leaves. */
+    void expect(ContactChannel channel) {
+        this.channel = channel;
+    }
+
     void waitUntil(Instant allowed) {
         this.dueAt = allowed;
     }
@@ -160,6 +167,17 @@ class CustomerMessage extends TenantOwnedEntity {
         takeBack();
         this.status = MessageStatus.FAILED;
         this.reason = why;
+    }
+
+    /**
+     * Nobody was asked to send it, because this address cannot work.
+     *
+     * @param typed as it is on the customer, so that the shop finds it there
+     */
+    void refuse(ContactChannel channel, String typed) {
+        fail(MessageReason.ADDRESS_REFUSED);
+        this.channel = channel;
+        this.recipient = typed;
     }
 
     void skip(MessageReason why) {
@@ -171,6 +189,12 @@ class CustomerMessage extends TenantOwnedEntity {
     private void takeBack() {
         this.sentAt = null;
         this.linkHash = null;
+        this.parts = 0;
+    }
+
+    /** Of one that waits: a provider has refused it for now. */
+    boolean wasHandedOver() {
+        return recipient != null;
     }
 
     boolean wasTried() {

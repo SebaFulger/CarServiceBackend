@@ -24,6 +24,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
@@ -199,7 +200,7 @@ class MessageDeliveryIT {
         String corrected = Bodies.newEmail();
         api.put("/customers/" + ana)
                 .as(owner)
-                .json(with(Bodies.customerChange(0), "email", corrected))
+                .json(with(with(Bodies.customerChange(0), "email", corrected), "smsConsent", false))
                 .send()
                 .expect(200);
         messenger.planAndSend(owner.shopId());
@@ -493,7 +494,7 @@ class MessageDeliveryIT {
 
     /** Another instance, whose mail server is this one. */
     private MessageJob jobWith(int port) {
-        return new MessageJob(planner, queue, outbox, Mailers.to(port), numbers, shopRows, clock);
+        return new MessageJob(planner, queue, outbox, Mailers.to(port), Optional.empty(), numbers, shopRows, clock);
     }
 
     /** The one message of the shop that is due, as the job does it. */
@@ -502,7 +503,8 @@ class MessageDeliveryIT {
                 .filter(message -> message.shopId().equals(owner.shopId()))
                 .findFirst()
                 .orElseThrow();
-        return TenantScope.inShop(due.shopId(), () -> outbox.take(due.shopId(), due.id()))
+        return TenantScope.inShop(
+                        due.shopId(), () -> outbox.take(due.shopId(), due.id(), new SendingRun(Map.of(), 1000)))
                 .orElseThrow();
     }
 
