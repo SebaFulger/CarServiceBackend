@@ -36,7 +36,6 @@ class ManyMessagesIT {
                         "APP_MESSAGES_PLANCRON", "*/5 * * * * *",
                         "APP_MESSAGES_SENDCRON", "-"))) {
             Session owner = jar.shops().registerOwner();
-            jar.shops().tellCustomersAbout(owner, "INSPECTION", "INSURANCE", "ROAD_TAX");
             UUID ana = jar.shops().addCustomerWithEmail(owner, Bodies.newEmail());
             UUID car = jar.api()
                     .post("/vehicles")
@@ -68,6 +67,8 @@ class ManyMessagesIT {
                            CROSS JOIN (VALUES ('30'), ('7'), ('PHONE')) AS said (which)
                      WHERE v.shop_id = :shop AND v.id <> :car""", owner, ana, car);
             jar.jdbc().sql("ANALYZE").update();
+            // Not before, or the planning writes the same rows at the same moment, and the two wait for each other.
+            jar.shops().tellCustomersAbout(owner, "INSPECTION", "INSURANCE", "ROAD_TAX");
 
             for (String path : List.of("/today", "/reminders?told=false", "/reminders?told=true", "/reminders")) {
                 List<ApiResponse> answers =
