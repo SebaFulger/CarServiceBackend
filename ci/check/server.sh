@@ -34,6 +34,17 @@ done
 [[ ${holders-} == "/$PROJECT-server-api-1 " ]] || fail "the token of the SMS provider is known to: ${holders:-nobody, not even the API}"
 ok "only the API has the token of the SMS provider"
 
+# week.sh moves the clock of the API with a library. Neither that nor a place for it may be in what a server gets.
+clock='faketime|LD_PRELOAD|E2E_CLOCK|/clock'
+if grep -rnE "$clock" deploy compose.yaml Dockerfile "../car-service-frontend l/Dockerfile" "$server/config.yaml"; then fail "a server would get a clock that can be moved"; fi
+for image in "$PROJECT-api" "$PROJECT-web"; do
+  if docker image inspect --format '{{json .Config}}' "$image" | grep -E "$clock"; then fail "$image has a setting for a clock that can be moved"; fi
+  found=$(docker run --rm --network none --user 0 --entrypoint find "$image" / -xdev \( -iname '*faketime*' -o -name ld.so.preload -o -path /clock \)) \
+    || fail "nobody could look into $image"
+  [[ -z $found ]] || fail "$image has a clock that can be moved: $found"
+done
+ok "nothing that a server gets can move its clock"
+
 expect_restrictions() {
   local service=$1 user=$2 found
   found=$(compose ps --quiet "$service" | xargs docker inspect \

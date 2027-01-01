@@ -2,7 +2,16 @@
 # Starts the whole stack from nothing, checks what every release has to keep, and removes it again.
 # It has a project and ports of its own, so it can run next to a stack that is in use. Each file in ci/check/ looks at
 # one subject.
+#   check.sh         everything
+#   check.sh stack   without the months in two shops, which take about as long as all the rest
+#   check.sh week    only those
 set -euo pipefail
+
+part=${1:-everything}
+if [[ ! $part =~ ^(everything|stack|week)$ ]]; then
+  echo "Usage: check.sh [stack | week]" >&2
+  exit 2
+fi
 
 cd "$(dirname "$0")/.."
 export PROJECT=carservice-check SITE=http://127.0.0.1:29201
@@ -28,7 +37,7 @@ export ANSWERS
 source ci/check/tools.sh
 
 remove_stack() {
-  compose --profile attack --profile scanner down --volumes --remove-orphans --timeout 5 >/dev/null 2>&1
+  compose --file "../car-service-frontend l/e2e/week/compose.yaml" --profile attack --profile scanner down --volumes --remove-orphans --timeout 5 >/dev/null 2>&1
   server down --volumes --remove-orphans --timeout 5 >/dev/null 2>&1
 }
 
@@ -83,26 +92,29 @@ export PATH=$ANSWERS/bin:$PATH
 compose config --quiet || fail "the compose files do not load with the settings of deploy/.env.example"
 remove_stack
 compose build
-compose up --detach --wait --wait-timeout 300
-ok "the stack starts from nothing"
-# A certificate for the mail server of the second stack, and a list of authorities for Java that knows only this one.
-openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=mail -addext subjectAltName=DNS:mail \
-  -keyout "$server/mail.key" -out "$server/mail.pem" 2>/dev/null
-docker run --rm --network none --user "$(id -u)" --volume "$server:/server" --entrypoint keytool "$PROJECT-api" \
-  -importcert -noprompt -alias mail -file /server/mail.pem -storetype JKS -keystore /server/cacerts -storepass changeit 2>/dev/null
-server up --detach --wait --wait-timeout 300
-ok "the API starts with the settings of a server"
+if [[ $part != week ]]; then
+  compose up --detach --wait --wait-timeout 300
+  ok "the stack starts from nothing"
+  # A certificate for the mail server of the second stack, and a list of authorities for Java that knows only this one.
+  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=mail -addext subjectAltName=DNS:mail \
+    -keyout "$server/mail.key" -out "$server/mail.pem" 2>/dev/null
+  docker run --rm --network none --user "$(id -u)" --volume "$server:/server" --entrypoint keytool "$PROJECT-api" \
+    -importcert -noprompt -alias mail -file /server/mail.pem -storetype JKS -keystore /server/cacerts -storepass changeit 2>/dev/null
+  server up --detach --wait --wait-timeout 300
+  ok "the API starts with the settings of a server"
 
-ci/check/server.sh
-ci/check/backups.sh
-ci/check/alerts.sh
-ci/check/admins.sh
-ci/check/app.sh
-ci/check/mail.sh
-ci/check/uploads.sh
-ci/check/apps.sh
-ci/check/limits.sh
-ci/check/https.sh
-ci/check/logs.sh
-ci/check/scanner.sh
-ci/check/browser.sh
+  ci/check/server.sh
+  ci/check/backups.sh
+  ci/check/alerts.sh
+  ci/check/admins.sh
+  ci/check/app.sh
+  ci/check/mail.sh
+  ci/check/uploads.sh
+  ci/check/apps.sh
+  ci/check/limits.sh
+  ci/check/https.sh
+  ci/check/logs.sh
+  ci/check/scanner.sh
+  ci/check/browser.sh
+fi
+if [[ $part != stack ]]; then ci/check/week.sh; fi

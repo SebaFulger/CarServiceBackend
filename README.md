@@ -35,10 +35,12 @@ and the next start is a clean one.
 On macOS, Docker's app has to be allowed to read the folder when the system asks, otherwise the start hangs.
 
 `deploy/` is what a server gets with each release, and `ci/` is what the workflows run. `ci/check.sh` starts a second
-stack from nothing, tests it, also in real browsers, and removes it. It needs Python 3, `npm ci` in the web app and, once,
-`npx playwright install chromium`, on Linux also `webkit`. On a Mac, WebKit runs in a container, because it makes macOS lose
-memory. `ci/oldest-app.sh` says whether `openapi.yaml` still fits the oldest phone app in use. Servers are in
-`docs/runbook.md`.
+stack from nothing, tests it, also in real browsers, and removes it. Its last part lets three months pass in two shops, with a
+clock that the tests move: `ci/check.sh stack` leaves that out, and `ci/check.sh week` runs nothing else.
+
+It needs Python 3, `npm ci` in the web app and, once, `npx playwright install chromium`, on Linux also `webkit`. On a Mac,
+WebKit runs in a container, because it makes macOS lose memory. `ci/oldest-app.sh` says whether `openapi.yaml` still fits the
+oldest phone app in use. Servers are in `docs/runbook.md`.
 
 ## Run the API from source
 
