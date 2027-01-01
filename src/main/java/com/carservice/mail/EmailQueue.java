@@ -180,6 +180,19 @@ public class EmailQueue {
                 .list();
     }
 
+    /**
+     * For how long the oldest email waits that has not left, also if it was tried. Asked from outside and not noted by the job,
+     * so that it goes on rising if the job stops.
+     */
+    Duration oldestWaiting() {
+        Instant now = clock.instant();
+        return jdbc.sql("SELECT created_at FROM outgoing_emails WHERE sent_at IS NULL ORDER BY created_at LIMIT 1")
+                .query(OffsetDateTime.class)
+                .optional()
+                .map(asked -> Duration.between(asked.toInstant(), now))
+                .orElse(Duration.ZERO);
+    }
+
     void close(UUID id) {
         jdbc.sql("UPDATE outgoing_emails SET sent_at = :now WHERE id = :id")
                 .param("now", SqlTime.utc(clock.instant()))
