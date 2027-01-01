@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Measures the whole stack of a server under load, next to whatever else runs on this machine. README.md says what the
+# numbers mean.
+#   run.sh up      starts the stack and fills it with 500 shops and a million jobs, in some ten minutes
+#   run.sh day     the busiest hour, seven minutes of it. Ends with an error if a limit is passed
+#   run.sh ramp    more and more until it breaks, 15 minutes
+#   run.sh flood   somebody fills the memory of nginx from several addresses, 5 minutes
+#   run.sh down    removes all of it
+# SERVER=small is 2 processors, SERVER=large is 4. RATE is how many screens are opened in a second.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+case ${SERVER:-small} in
+  small) SERVER_CPUS=0-1 CLIENT_CPUS=2-9 ;;
+  large) SERVER_CPUS=0-3 CLIENT_CPUS=4-9 ;;
+  *) echo "SERVER is small or large" >&2; exit 2 ;;
+esac
+# Mounted into the containers, and the same for each command until down.
+WORK=${WORK:-${TMPDIR:-/tmp}/carservice-load}
+WORK=${WORK%/}
+API_IMAGE=${API_IMAGE:-carservice-load-api}
+WEB_IMAGE=${WEB_IMAGE:-carservice-load-web}
+DEPLOY_USER=$(id -u):$(id -g)
+export SERVER_CPUS CLIENT_CPUS WORK API_IMAGE WEB_IMAGE DEPLOY_USER
+
+compose() {
+  RELEASE=load docker compose --project-name carservice-load --env-file "$WORK/.env" \
+    --file "$WORK/releases/load/compose.yaml" --file load/compose.yaml "$@"
+}
+psql() { compose exec -T db psql --username carservice --dbname carservice --quiet --set ON_ERROR_STOP=1 "$@"; }
+
+# What a container mounts, so that an edited script counts at once.
+copy_scripts() {
+  mkdir -p "$WORK/load" "$WORK/results"
+  cp load/*.js load/*.sh load/*.sql ci/check/pebble.json ci/check/pebble-ca.pem "$WORK/load"
+}
+
+up() {
+  if [[ -z ${SKIP_BUILD-} ]]; then
+    docker build --tag "$API_IMAGE" .
+    docker build --tag "$WEB_IMAGE" "../car-service-frontend l"
+  fi
+  # The folders of a server, see docs/runbook.md. Every password is new and dies with the stack.
+  mkdir -p "$WORK/releases/load" "$WORK/db" "$WORK/backups"
+  cp -R deploy/. "$WORK/releases/load"
+  cp deploy/db/create-role.sh "$WORK/db"
+  sed -e 's/^SITE_DOMAIN=.*/SITE_DOMAIN=carservice.test/' -e 's/^SENTRY_ENVIRONMENT=.*/SENTRY_ENVIRONMENT=load/' \
+    -e "s/_PASSWORD=\$/&$(openssl rand -hex 24)/" deploy/.env.example >"$WORK/.env"
+  cat >"$WORK/api.env" <<SETTINGS
+APP_JWT_KEYS_0_ID=load
+APP_JWT_KEYS_0_SECRET=$(openssl rand -base64 32)
+SPRING_MAIL_HOST=mail
+SPRING_MAIL_PORT=1025
+APP_MAIL_SECURE=false
+APP_MAIL_FROM=no-reply@carservice.test
+APP_MAIL_SUPPORT=help@carservice.test
+APP_MESSAGES_FROMHOUR=0
+APP_MESSAGES_TOHOUR=24
+APP_MESSAGES_PLANCRON=0 */5 * * * *
+APP_BREACHEDPASSWORDS_ENABLED=false
+APP_STORAGE_ENDPOINT=http://storage:7070
+APP_STORAGE_REGION=us-east-1
+APP_STORAGE_BUCKET=carservice
+APP_STORAGE_ACCESS_KEY=carservice
+APP_STORAGE_SECRET_KEY=carservice-load
+APP_SCANNER=none
+SETTINGS
+  copy_scripts
+  compose up --detach --wait --wait-timeout 300
+  # Nobody plans messages or watches while the data comes in, and PostgreSQL may use the whole machine for it.
+  compose stop api backups prometheus grafana
+  docker update --cpuset-cpus '' --memory 4g --memory-swap 4g "$(compose ps --quiet db)" >/dev/null
+  time psql --file /load/volume.sql
+  compose up --detach --wait --wait-timeout 300 --force-recreate db api backups prometheus grafana web
+}
+
+# Every five seconds: what each container of the server uses, and how many requests wait for a connection to the database.
+watch_server() {
+  while true; do
+    docker stats --no-stream --format "$(date +%T) {{.Name}} {{.CPUPerc}} {{.MemUsage}}" \
+      $(compose ps --quiet web api db prometheus) | sed 's/carservice-load-//' || true
+    compose exec -T api wget -q -O - http://127.0.0.1:8081/actuator/prometheus 2>/dev/null \
+      | awk -v at="$(date +%T)" '/^hikaricp_connections_(active|pending)\{/ { sub(/\{.*/, "", $1); printf "%s %s %s\n", at, $1, $2 }' || true
+    sleep 3
+  done
+}
+
+press() {
+  copy_scripts
+  psql --file /load/people.sql >"$WORK/results/people.json"
+  watch_server >"$WORK/results/server.txt" &
+  local watcher=$! status=0
+  disown
+  PROFILE=$1 compose run --rm --no-TTY k6 || status=$?
+  kill "$watcher"
+  echo "The most that each container used at once, in percent of one processor, and of memory. Then connections."
+  sort -k2,2 -k3,3gr "$WORK/results/server.txt" | awk '!seen[$2]++ { $1 = ""; print " " $0 }'
+  return "$status"
+}
+
+command=${1-}
+case $command in
+  up) up ;;
+  day | ramp) press "$command" ;;
+  down)
+    if [[ -f $WORK/.env ]]; then compose --profile clients down --volumes --remove-orphans --timeout 5; fi
+    rm -rf "$WORK"
+    ;;
+  sql) shift; psql "$@" ;;
+  *) sed -n '2,10s/^# //p' "$0" >&2; exit 2 ;;
+esac
