@@ -33,7 +33,13 @@ part="X5O!P%@AP[4\\PZX54(P^)7CC)7}\$EICAR-STANDARD-"
 pdf "${part}ANTIVIRUS-TEST-FILE!\$H+H*" >"$ANSWERS/virus.pdf"
 pdf "An invoice" >"$ANSWERS/clean.pdf"
 
-compose --profile scanner up --detach --wait --wait-timeout 180 scanner >/dev/null 2>&1 || fail "ClamAV does not start"
+# Its image is the only one that is fetched in the middle of the checks, and a registry does not always answer.
+for _ in 1 2 3; do
+  if compose --profile scanner pull --quiet --policy missing scanner >"$ANSWERS/scanner" 2>&1; then break; fi
+  sleep 10
+done
+compose --profile scanner up --detach --wait --wait-timeout 180 scanner >>"$ANSWERS/scanner" 2>&1 \
+  || fail "ClamAV does not start: $(tail -n 5 "$ANSWERS/scanner")"
 api_with_scanner clamav
 before=$(files)
 expect_status 400 "a file with a virus" upload "$ANSWERS/virus.pdf"
