@@ -57,6 +57,8 @@ SELECT pg_temp.id_of(now() - interval '5 years'), s.id, 'p' || n || '@s' || s.nr
        CASE WHEN n = 1 OR s.nr = 1 AND n <= 3 THEN 'OWNER' WHEN s.nr = 1 AND n <= 8 THEN 'READ_ONLY' ELSE 'MECHANIC' END,
        true, 0, now() - interval '5 years', now()
   FROM s, generate_series(1, people) n;
+INSERT INTO platform_admins (id, email, password_hash, created_at)
+SELECT gen_random_uuid(), 'admin@load.test', password_hash, now() FROM users LIMIT 1;
 CREATE TEMP TABLE u AS
 SELECT users.id, shop_id, role, row_number() OVER (PARTITION BY shop_id ORDER BY users.id) AS n,
        count(*) OVER (PARTITION BY shop_id) AS people

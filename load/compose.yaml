@@ -75,7 +75,7 @@ services:
     user: root
     cap_add: [NET_ADMIN]
     entrypoint: [sh, /load/clients.sh]
-    environment: [PROFILE, RATE, MINUTES, DEBUG, K6_NO_USAGE_REPORT=true]
+    environment: [PROFILE, RATE, MINUTES, RUN, SITE, DEBUG, K6_NO_USAGE_REPORT=true]
     volumes: ["${WORK}/load:/load:ro", "${WORK}/results:/results"]
     mem_limit: 3g
   # Somebody who wants to do harm, from as many addresses as he likes.

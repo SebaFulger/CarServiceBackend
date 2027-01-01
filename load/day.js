@@ -6,22 +6,29 @@ import { check, sleep } from 'k6';
 import exec from 'k6/execution';
 import http from 'k6/http';
 import { SharedArray } from 'k6/data';
+import { Counter } from 'k6/metrics';
 
-const SITE = 'https://carservice.test:8443';
+const SITE = __ENV.SITE || 'https://carservice.test:8443';
 const API = `${SITE}/api/v1`;
 const PASSWORD = 'cheie-dinamometrica';
 const SMALL_SHOPS = 499;
 const ADDRESSES = 554;
-const RATE = Number(__ENV.RATE || 14);
+// Of screens, in a second. Each takes four requests, so this is 50 a second.
+const RATE = Number(__ENV.RATE || 12.5);
+// In what this run saves, so that it can be counted afterwards.
+const RUN = __ENV.RUN || 'by hand';
 const MINUTES = Number(__ENV.MINUTES || 5);
 
 // Everybody signs in first, and the caches fill up. Nothing of that is counted.
 const WARM_UP = 180;
 const STEP = 90;
-const phases =
-  __ENV.PROFILE === 'ramp'
-    ? [1, 2, 3, 4, 5, 6, 8, 10].map((times) => ({ name: `x${times}`, rate: RATE * times, seconds: STEP }))
-    : [{ name: 'day', rate: RATE, seconds: MINUTES * 60 }];
+const phases = {
+  day: [{ name: 'day', rate: RATE, seconds: MINUTES * 60 }],
+  // What the plan for Phase 6 asks for.
+  long: [{ name: 'day', rate: RATE, seconds: 900 }, { name: 'twice as much', rate: RATE * 2, seconds: 300 }],
+  ramp: [1, 2, 3, 4, 5, 6, 8, 10].map((times) => ({ name: `x${times}`, rate: RATE * times, seconds: STEP })),
+}[__ENV.PROFILE || 'day'];
+const breaks = __ENV.PROFILE === 'ramp';
 
 const shops = new SharedArray('shops', () => JSON.parse(open('/results/people.json')));
 
@@ -31,36 +38,35 @@ const NORMAL = [
   'vehicle', 'vehicle: timeline', 'vehicle: maintenance', 'vehicle: appointments', 'vehicle: outlook', 'vehicle: files',
   'vehicle: links', 'job', 'job: files', 'job: links', 'job: types', 'job: team', 'job: save', 'job: change',
   'calendar: week', 'calendar: month', 'calendar: settings', 'appointment: save', 'appointment', 'customer: save', 'vehicle: save',
-  'due vehicles', 'messages', 'report: 12 months', 'report: month', 'web app',
+  'due vehicles', 'messages', 'report: 12 months', 'report: month', 'web app', 'phone copy',
 ];
-// Drawn, written row by row or sent on a slow way. ADR 0013 expects up to a second of a processor for a PDF, and everybody
-// waits for a file longer than for a page.
-const LIMITS = { 'phone copy': 1000, 'PDF of a job': 2000, 'PDF of a vehicle': 2000, CSV: 5000, 'photo: save': 2000 };
+// These are no normal requests: drawn, written row by row, or sent over a slow line. ADR 0013 expects up to a second of a
+// processor for a PDF, and people wait longer for a file than for a page. The list of all shops is opened once a week.
+const LIMITS = { 'PDF of a job': 2000, 'PDF of a vehicle': 2000, CSV: 5000, 'photo: save': 2000, 'admin: shops': 1000 };
 
-const thresholds = { dropped_iterations: ['count<1'] };
+const thresholds = { dropped_iterations: ['count<1'], checks: ['rate>0.999'], jobs_saved: ['count>=0'] };
+const limit = (metric, threshold) => (thresholds[metric] = [threshold]);
 for (const { name: phase } of phases) {
-  thresholds[`http_req_failed{phase:${phase}}`] = ['rate<0.01'];
-  thresholds[`http_req_duration{phase:${phase},kind:normal}`] = ['p(95)<300'];
-  thresholds[`http_reqs{phase:${phase}}`] = ['count>0'];
-}
-if (phases.length === 1) {
+  const counts = phase === 'day';
+  limit(`http_reqs{phase:${phase}}`, 'count>0');
+  limit(`http_req_failed{phase:${phase}}`, 'rate<0.001');
+  limit(`http_req_duration{phase:${phase},kind:normal}`, counts ? 'p(95)<300' : 'max>=0');
   // Separately, or the fast answers of the small shops would hide it.
-  thresholds['http_req_duration{phase:day,kind:normal,shop:large}'] = ['p(95)<300'];
-  // One slow page among forty would not show either.
-  for (const name of NORMAL) {
-    thresholds[`http_req_duration{phase:day,name:${name}}`] = ['p(95)<300'];
-    thresholds[`http_req_duration{phase:day,name:${name},shop:large}`] = ['p(95)<300'];
-  }
-  for (const name of Object.keys(LIMITS)) {
-    thresholds[`http_req_duration{phase:day,name:${name}}`] = [`p(95)<${LIMITS[name]}`];
-    thresholds[`http_req_duration{phase:day,name:${name},shop:large}`] = [`p(95)<${LIMITS[name]}`];
-  }
-} else {
-  // A ramp goes on until it breaks. That is its result and not a failure.
-  for (const name of Object.keys(thresholds)) {
-    thresholds[name] = [name.startsWith('http_req_duration') ? 'max>=0' : name.startsWith('http_req_failed') ? 'rate>=0' : 'count>=0'];
+  limit(`http_req_duration{phase:${phase},kind:normal,shop:large}`, counts ? 'p(95)<300' : 'max>=0');
+  for (const name of [...NORMAL, ...Object.keys(LIMITS)]) {
+    limit(`http_req_duration{phase:${phase},name:${name}}`, counts ? `p(95)<${LIMITS[name] ?? 300}` : 'max>=0');
+    // In a few minutes the large shop opens some pages only ten times, and then the 95th of a hundred is the slowest one.
+    const enough = __ENV.PROFILE === 'long' && counts;
+    limit(`http_req_duration{phase:${phase},name:${name},shop:large}`, enough ? `p(95)<${LIMITS[name] ?? 300}` : 'max>=0');
   }
 }
+if (breaks) {
+  // A ramp goes on until the server breaks. That is its result and not a failure.
+  for (const name of Object.keys(thresholds)) {
+    thresholds[name] = [name.startsWith('http_req_duration') ? 'max>=0' : /failed|checks/.test(name) ? 'rate>=0' : 'count>=0'];
+  }
+}
+const jobsSaved = new Counter('jobs_saved');
 
 export const options = {
   insecureSkipTLSVerify: true,
@@ -71,15 +77,16 @@ export const options = {
     people: {
       executor: 'ramping-arrival-rate',
       exec: 'openScreen',
-      startRate: Math.max(1, Math.round(RATE / 4)),
-      timeUnit: '1s',
+      startRate: Math.max(1, Math.round(RATE * 15)),
+      // k6 takes only whole numbers.
+      timeUnit: '1m',
       // Two or more people of each address. Idle ones take turns, so every shop opens the same number of screens.
       preAllocatedVUs: ADDRESSES * 2,
       stages: [
-        { duration: `${WARM_UP}s`, target: phases[0].rate },
+        { duration: `${WARM_UP}s`, target: phases[0].rate * 60 },
         ...phases.flatMap(({ rate, seconds }) => [
-          { duration: '0s', target: rate },
-          { duration: `${seconds}s`, target: rate },
+          { duration: '0s', target: rate * 60 },
+          { duration: `${seconds}s`, target: rate * 60 },
         ]),
       ],
     },
@@ -168,8 +175,10 @@ function openJob(id) {
   return job.json();
 }
 
+// Of a hundred screens: 20 for searching, 20 about vehicles, 20 about jobs, 15 for today and the calendar, 10 about customers
+// and what is due, 10 on which something is saved, 5 copies of a phone. And a few files.
 const screens = {
-  today: [20, () =>
+  today: [10, () =>
     load(
       ['today: appointments', `/appointments?from=${today}&to=${today}`],
       ['today: open jobs', `/service-records?status=IN_PROGRESS&sort=SERVICE_DATE&direction=ASC&size=5${ownWork()}`],
@@ -177,10 +186,10 @@ const screens = {
       ['today: numbers', '/today'],
       ...(me.role === 'MECHANIC' ? [] : [['today: to call', '/reminders?told=false&size=5']]),
     )],
-  findVehicle: [15, () => type('vehicles: search', '/vehicles?size=20&q=', wordsToFind())],
+  findVehicle: [12, () => type('vehicles: search', '/vehicles?size=20&q=', wordsToFind())],
   findAnything: [5, () => type('search everything', '/search?q=', wordsToFind())],
   findJob: [3, () => type('jobs: search', '/service-records?size=20&q=', pick([wordsToFind(), 'distribuție', 'baterie', 'ulei']))],
-  vehicle: [18, () => {
+  vehicle: [15, () => {
     const [id] = pick(shop.cars);
     load(
       ['vehicle', `/vehicles/${id}`],
@@ -193,9 +202,9 @@ const screens = {
     );
   }],
   vehicles: [5, () => load(['vehicles: list', `/vehicles?size=20&page=${pick([0, 0, 0, 1, 2])}`])],
-  jobs: [5, () => load(['jobs: list', `/service-records?size=20&page=${pick([0, 0, 0, 1, 2])}${pick(['', '&status=DONE', `&from=${day(-30)}&to=${today}`])}`])],
-  customers: [3, () => load(['customers: list', `/customers?size=20&page=${pick([0, 0, 1])}`])],
-  job: [8, () => openJob(pick(shop.jobs))],
+  jobs: [8, () => load(['jobs: list', `/service-records?size=20&page=${pick([0, 0, 0, 1, 2])}${pick(['', '&status=DONE', `&from=${day(-30)}&to=${today}`])}`])],
+  customers: [5, () => load(['customers: list', `/customers?size=20&page=${pick([0, 0, 1])}`])],
+  job: [12, () => openJob(pick(shop.jobs))],
   saveJob: [5, () => {
     const [id] = pick(shop.cars);
     const [vehicle] = load(
@@ -205,12 +214,13 @@ const screens = {
       ...(me.role === 'OWNER' ? [['job: team', '/users?size=100']] : []),
     );
     if (vehicle.status !== 200) return;
-    const saved = send('POST', 'job: save', '/service-records', {
+    const key = uuid();
+    const save = () => send('POST', 'job: save', '/service-records', {
       vehicleId: id,
       mechanicId: me.id,
       serviceDate: today,
       mileageKm: vehicle.json('mileageKm') + 10,
-      description: 'Schimb ulei și filtre, verificat frânele',
+      description: `Schimb ulei și filtre, verificat frânele (load ${RUN} ${key})`,
       status: pick(['IN_PROGRESS', 'DONE']),
       jobTemplateIds: [pick(shop.types)],
       lines: [
@@ -218,8 +228,13 @@ const screens = {
         { kind: 'PART', description: 'Ulei 5W30', quantity: 4, unitPrice: 48.5 },
         { kind: 'PART', description: 'Filtru de ulei', quantity: 1, unitPrice: 39.99 },
       ],
-    }, { headers: { 'Idempotency-Key': uuid() } });
-    if (saved) openJob(saved.id);
+    }, { headers: { 'Idempotency-Key': key } });
+    const saved = save();
+    if (!saved) return;
+    jobsSaved.add(1);
+    // A phone that has lost the answer sends it again. run.sh counts afterwards whether any job is missing or there twice.
+    if (Math.random() < 0.1) check(save(), { 'job: the same one again': (again) => again?.id === saved.id });
+    openJob(saved.id);
   }],
   changeJob: [2, () => {
     const job = openJob(pick(shop.jobs));
@@ -240,7 +255,7 @@ const screens = {
       pick([0, 1]) ? ['calendar: week', `/appointments?from=${day(-3)}&to=${day(3)}`] : ['calendar: month', `/appointments?from=${day(-20)}&to=${day(21)}`],
       ['calendar: settings', '/shop/settings'],
     )],
-  saveAppointment: [3, () => {
+  saveAppointment: [2, () => {
     const on = day(70 + Math.floor(Math.random() * 280));
     load(['calendar: week', `/appointments?from=${on}&to=${on}`], ['calendar: settings', '/shop/settings']);
     const minutes = 8 * 60 + 15 * Math.floor(Math.random() * 32);
@@ -261,11 +276,11 @@ const screens = {
     const plate = `B${100 + Math.floor(Math.random() * 900)}${Array.from({ length: 3 }, () => pick('ABCDEFGHJKLMNPRSTUVWXYZ'.split(''))).join('')}`;
     if (customer) send('POST', 'vehicle: save', '/vehicles', { licensePlate: plate, brand: 'Dacia', model: 'Spring', customerId: customer.id }, { headers: { 'Idempotency-Key': uuid() } });
   }],
-  due: [1.5, () => load(['due vehicles', '/reminders?size=20'])],
-  messages: [0.5, () => load(['messages', '/messages?size=20'])],
-  report: [1.5, () =>
+  due: [3, () => load(['due vehicles', '/reminders?size=20'])],
+  messages: [1, () => load(['messages', '/messages?size=20'])],
+  report: [1, () =>
     load(pick([['report: month', `/reports/work?from=${today.slice(0, 8)}01&to=${today}`], ['report: 12 months', `/reports/work?from=${day(-360)}&to=${today}`]]))],
-  phoneCopy: [3, () => {
+  phoneCopy: [5, () => {
     const answer = http.get(`${API}/offline-copy`, paramsOf('phone copy', { headers: copyTag ? { 'If-None-Match': copyTag } : {}, responseType: 'none' }));
     check(answer, { 'phone copy: 200 or 304': ({ status }) => status === 200 || status === 304 });
     copyTag = answer.headers.Etag ?? copyTag;
@@ -277,14 +292,14 @@ const screens = {
     const answers = http.batch(paths.map((path) => ['GET', `${SITE}/${path}`, null, { ...files, responseType: 'none' }]));
     check(answers, { 'web app: all files': (all) => all.length > 5 && all.every(({ status }) => status === 200) });
   }],
-  pdf: [0.7, () => {
+  pdf: [0.5, () => {
     const [name, path] = pick([['PDF of a job', `/service-records/${pick(shop.jobs)}/report.pdf`], ['PDF of a vehicle', `/vehicles/${pick(shop.cars)[0]}/report.pdf`]]);
     check(http.get(API + path, paramsOf(name, { responseType: 'none' })), { 'PDF: 200': ({ status }) => status === 200 });
   }],
   csv: [0.1, () =>
     check(http.get(`${API}/exports/${pick(['customers', 'vehicles'])}.csv`, paramsOf('CSV', { responseType: 'none' })), { 'CSV: 200': ({ status }) => status === 200 })],
   // As large as the web app makes them, 2048 pixels wide.
-  photo: [1.5, () => {
+  photo: [1, () => {
     const photo = new Uint8Array(700_000);
     photo.set([0xff, 0xd8, 0xff, 0xe0]);
     const answer = http.post(`${API}/uploads/attachments?vehicleId=${pick(shop.cars)[0]}&fileName=poza.jpg`, photo.buffer,
@@ -292,6 +307,11 @@ const screens = {
     check(answer, { 'photo: saved': ({ status }) => status === 201 });
   }],
   signInAgain: [0.5, signIn],
+  // The platform has one person who looks at it.
+  admin: [0.1, (admin) => {
+    const answer = http.get(`${API}/admin/shops?size=20`, { headers: { Authorization: `Bearer ${admin}` }, tags: { name: 'admin: shops', kind: 'slow' } });
+    check(answer, { 'admin: shops: 200': ({ status }) => status === 200 });
+  }],
 };
 
 const FOR_OWNERS = ['report', 'csv'];
@@ -312,7 +332,15 @@ function nextScreen() {
 
 http.setResponseCallback(http.expectedStatuses({ min: 200, max: 304 }));
 
-export function openScreen() {
+export function setup() {
+  const answer = http.post(`${API}/admin/sessions`, JSON.stringify({ email: 'admin@load.test', password: PASSWORD }), {
+    headers: { 'Content-Type': 'application/json' },
+    tags: { name: 'admin: sign in', kind: 'slow' },
+  });
+  return answer.json('token');
+}
+
+export function openScreen(admin) {
   exec.vu.metrics.tags.phase = phaseNow();
   if (!session) {
     signIn();
@@ -322,45 +350,40 @@ export function openScreen() {
     refresh();
     if (!session) return;
   }
-  screens[nextScreen()][1]();
+  screens[nextScreen()][1](admin);
 }
 
 export function handleSummary({ metrics }) {
-  const lines = [];
-  const cell = (text, width) => String(text).padStart(width);
-  const row = (name, trend) => {
-    const { count, med, max, 'p(95)': p95, 'p(99)': p99 } = trend.values;
-    return `${name.padEnd(34)}${cell(count, 8)}${[med, p95, p99, max].map((ms) => cell(Math.round(ms), 8)).join('')}`;
+  const cell = (text) => String(text).padStart(8);
+  const row = (name, metric) => {
+    const { count, med, max, 'p(95)': p95, 'p(99)': p99 } = metrics[metric]?.values ?? {};
+    return count ? [`${name.padEnd(28)}${cell(count)}${[med, p95, p99, max].map((ms) => cell(Math.round(ms))).join('')}`] : [];
   };
-  const head = `${''.padEnd(34)}${['count', 'p50', 'p95', 'p99', 'max ms'].map((text) => cell(text, 8)).join('')}`;
-  const failed = [];
+  const head = `${''.padEnd(28)}${['count', 'p50', 'p95', 'p99', 'max ms'].map(cell).join('')}`;
+  const lines = [];
   for (const { name: phase, rate, seconds } of phases) {
-    const all = metrics[`http_req_duration{phase:${phase},kind:normal}`];
-    const reqs = metrics[`http_reqs{phase:${phase}}`];
-    const errors = metrics[`http_req_failed{phase:${phase}}`];
-    if (!all?.values.count) continue;
-    lines.push(`${phase}: ${rate} screens and ${(reqs.values.count / seconds).toFixed(0)} requests a second, ${(errors.values.rate * 100).toFixed(2)} % errors`);
-    lines.push(head, row('all normal requests', all));
-    const large = metrics[`http_req_duration{phase:${phase},kind:normal,shop:large}`];
-    if (large?.values.count) lines.push(row('  in the large shop', large));
+    const requests = metrics[`http_reqs{phase:${phase}}`]?.values.count;
+    if (!requests) continue;
+    const errors = metrics[`http_req_failed{phase:${phase}}`].values.rate;
+    lines.push(
+      `${phase}: ${rate} screens and ${(requests / seconds).toFixed(0)} requests a second, ${(errors * 100).toFixed(2)} % errors`,
+      head,
+      ...row('all normal requests', `http_req_duration{phase:${phase},kind:normal}`),
+      ...row('  in the large shop', `http_req_duration{phase:${phase},kind:normal,shop:large}`),
+    );
+    for (const name of breaks ? [] : [...NORMAL, ...Object.keys(LIMITS)]) {
+      const metric = `http_req_duration{phase:${phase},name:${name}`;
+      lines.push(...row(name, `${metric}}`), ...row('  in the large shop', `${metric},shop:large}`));
+    }
     lines.push('');
   }
-  if (phases.length === 1) {
-    lines.push(head);
-    for (const name of [...NORMAL, ...Object.keys(LIMITS)]) {
-      for (const where of ['', ',shop:large']) {
-        const trend = metrics[`http_req_duration{phase:day,name:${name}${where}}`];
-        if (trend?.values.count) lines.push(row(where ? '  in the large shop' : name, trend));
-      }
-    }
-  }
+  const dropped = metrics.dropped_iterations?.values.count;
+  if (dropped) lines.push(`${dropped} screens were not opened at all, because everybody was still waiting for an answer`);
   for (const [name, { thresholds: limits = {}, values }] of Object.entries(metrics)) {
-    for (const [limit, { ok }] of Object.entries(limits)) {
-      if (!ok && (values.count ?? 1) > 0) failed.push(`OVER THE LIMIT  ${name}  ${limit}`);
+    for (const [limitOf, { ok }] of Object.entries(limits)) {
+      if (!ok && values.count !== 0) lines.push(`OVER THE LIMIT  ${name}  ${limitOf}`);
     }
   }
-  const dropped = metrics.dropped_iterations?.values.count ?? 0;
-  const broken = dropped > 0 ? `${dropped} screens were not opened at all, because everybody was still waiting for an answer` : '';
-  const text = [...lines, broken, ...failed, ''].join('\n');
-  return { stdout: `\n${text}`, '/results/summary.txt': text, '/results/summary.json': JSON.stringify(metrics) };
+  const text = `\n${lines.join('\n')}\n`;
+  return { stdout: text, '/results/summary.txt': text, '/results/jobs': String(metrics.jobs_saved?.values.count ?? 0) };
 }

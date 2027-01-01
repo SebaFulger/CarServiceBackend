@@ -2,7 +2,8 @@
 # Measures the whole stack of a server under load, next to whatever else runs on this machine. README.md says what the
 # numbers mean.
 #   run.sh up      starts the stack and fills it with 500 shops and a million jobs, in some ten minutes
-#   run.sh day     the busiest hour, seven minutes of it. Ends with an error if a limit is passed
+#   run.sh day     the busiest hour, eight minutes of it. Ends with an error if a limit is passed
+#   run.sh long    the same for 15 minutes, and then twice as much for 5
 #   run.sh ramp    more and more until it breaks, 15 minutes
 #   run.sh flood   somebody fills the memory of nginx from several addresses, 5 minutes
 #   run.sh down    removes all of it
@@ -78,7 +79,7 @@ SETTINGS
 watch_server() {
   while true; do
     docker stats --no-stream --format "$(date +%T) {{.Name}} {{.CPUPerc}} {{.MemUsage}}" \
-      $(compose ps --quiet web api db prometheus) | sed 's/carservice-load-//' || true
+      carservice-load-{web,api,db,prometheus,grafana}-1 | sed 's/carservice-load-//' || true
     compose exec -T api wget -q -O - http://127.0.0.1:8081/actuator/prometheus 2>/dev/null \
       | awk -v at="$(date +%T)" '/^hikaricp_connections_(active|pending)\{/ { sub(/\{.*/, "", $1); printf "%s %s %s\n", at, $1, $2 }' || true
     sleep 3
@@ -89,23 +90,33 @@ press() {
   copy_scripts
   psql --file /load/people.sql >"$WORK/results/people.json"
   watch_server >"$WORK/results/server.txt" &
-  local watcher=$! status=0
+  local watcher=$! status=0 run saved stored
   disown
-  PROFILE=$1 compose run --rm --no-TTY k6 || status=$?
+  run=$(date +%s)
+  PROFILE=$1 RUN=$run compose run --rm --no-TTY k6 || status=$?
   kill "$watcher"
-  echo "The most that each container used at once, in percent of one processor, and of memory. Then connections."
+  echo "The most that each container used at once, in percent of one processor, and of memory. Then connections to the database."
   sort -k2,2 -k3,3gr "$WORK/results/server.txt" | awk '!seen[$2]++ { $1 = ""; print " " $0 }'
+  saved=$(cat "$WORK/results/jobs")
+  stored=$(psql --tuples-only --no-align --command \
+    "SELECT count(*) || ' ' || count(DISTINCT description) FROM service_records WHERE description LIKE '%(load $run %' AND created_at > now() - interval '1 day'")
+  echo "Jobs that people saved: $saved. In the database: ${stored% *}, and ${stored#* } different ones."
+  # While it breaks, an answer may be lost after the job was saved.
+  if [[ $1 != ramp && $stored != "$saved $saved" ]]; then
+    echo "A job is missing or there twice." >&2
+    status=1
+  fi
   return "$status"
 }
 
 command=${1-}
 case $command in
   up) up ;;
-  day | ramp) press "$command" ;;
+  day | long | ramp) press "$command" ;;
   down)
     if [[ -f $WORK/.env ]]; then compose --profile clients down --volumes --remove-orphans --timeout 5; fi
     rm -rf "$WORK"
     ;;
   sql) shift; psql "$@" ;;
-  *) sed -n '2,10s/^# //p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,11s/^# //p' "$0" >&2; exit 2 ;;
 esac
