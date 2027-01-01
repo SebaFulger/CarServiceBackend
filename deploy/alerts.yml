@@ -15,3 +15,8 @@ groups:
           sum(increase(carservice_messages_total{job="api",outcome="unknown"}[1d]))
             / sum(increase(carservice_messages_total{job="api"}[1d])) > 0.01
         for: 5m
+      # Of all shops together, in 24 hours. At the limit only emails leave. Either the platform has grown, or somebody sends
+      # too much at our cost.
+      - alert: SmsNearlyUsedUp
+        expr: max(carservice_messages_sms_day_ratio{job="api"}) >= 0.8
+        for: 5m

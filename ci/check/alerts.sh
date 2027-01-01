@@ -12,11 +12,11 @@ fi
 # Under another name, a rule would never fire and nobody would notice.
 query() { server exec -T prometheus promtool query instant http://127.0.0.1:9090 "$1"; }
 for _ in $(seq 40); do
-  series=$(query 'count({__name__=~"carservice_messages_waiting_seconds|carservice_messages_total",job="api"})' || true)
+  series=$(query 'count({__name__=~"carservice_messages_waiting_seconds|carservice_messages_total|carservice_messages_sms_day_ratio",job="api"})' || true)
   if [[ -n $series ]]; then break; fi
   sleep 1
 done
-[[ $series == *'=> 7 '* ]] || fail "Prometheus does not see the numbers about messages that the alerts need: ${series:-nothing}"
+[[ $series == *'=> 8 '* ]] || fail "Prometheus does not see the numbers about messages that the alerts need: ${series:-nothing}"
 ok "the alerts fire when they should, and the API has their numbers"
 
 # What the workflow does every morning.

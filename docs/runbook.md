@@ -574,6 +574,7 @@ the DNS, and put it in `APP_MESSAGES_FROM`. Then a complaint about a message doe
    | `APP_SMS_TOKEN` | The token. No other container gets it, and no log has it |
    | `APP_SMS_SENDER` | The registered name |
    | `APP_MESSAGES_SMSPERSHOP` | If not 100: how many parts a shop may send in a month |
+   | `APP_MESSAGES_SMSPERNEWSHOP` | If not 10: the same for its first 14 days together. Registering is free, so a few new shops could use up the SMS of all others |
    | `APP_MESSAGES_SMSPERDAY` | If not 1000: how many all shops together may send in 24 hours |
 
    Deploy the running release once more. Without token or name the API does not start, and it names the variable. `mail`, which
@@ -591,8 +592,9 @@ the DNS, and put it in `APP_MESSAGES_FROM`. Then a complaint about a message doe
 | All shops, in 24 hours | 1,000 | 44 |
 | So all shops, in a month of 31 days | 31,000 | 1,364 |
 
-Beyond a limit customers get an email if they agreed to that. The others are on the list of whom to call. To change a limit,
-change the variable and deploy again. 0 sends none.
+Beyond a limit customers get an email if they agreed to that. The others are on the list of whom to call. If it is the limit of
+all shops, reminders of papers and work wait until there is room. To change a limit, change the variable and deploy again. 0
+sends none.
 
 **To see what happened** in the last seven days. This shows no name, number or address:
 
@@ -619,8 +621,8 @@ about accounts go on:
 APP_MESSAGES_SENDCRON=-
 ```
 
-To stop only SMS, empty `APP_SMS_PROVIDER` instead. Then customers who agreed to email get that. The others are on the list of
-whom to call about papers and work, but **a shop is not told that a notice about an appointment did not leave.**
+To stop only SMS, empty `APP_SMS_PROVIDER` instead. Then customers who agreed to email get that. For the others the shop
+reads that it has to call.
 
 What waits stays there. Without the line it leaves after the next deploy, unless it is too late for it by then. If it must
 not leave, drop it **before** you take the line out:
@@ -1193,6 +1195,7 @@ docker exec carservice-prometheus-1 promtool query instant http://127.0.0.1:9090
 |---|---|---|
 | `MessagesWait` | A message to a customer could have left more than an hour ago, and is still here | Were they stopped on purpose, with `APP_MESSAGES_SENDCRON`? Otherwise the mail server or SMSAPI refuses, or the job stands still: `docker logs --since 2h carservice-api-1`, then the account of the provider. For SMS the most likely cause is that no money is left, see [SMS do not arrive](#sms-do-not-arrive). Nothing is lost for a day |
 | `MessagesWithoutAnswer` | In a day more than one message in a hundred got no clear answer, and at least three | The provider hangs, or the connection to it breaks. Look at `UNKNOWN` in [Messages to customers](#messages-to-customers), by channel, and for SMS at [SMS do not arrive](#sms-do-not-arrive). Nothing is sent again, so the shops have to call. If it goes on, stop the messages until the provider answers |
+| `SmsNearlyUsedUp` | All shops together have used 80 of 100 SMS that they may send in 24 hours | See who sends them, with the first list in [A shop sends nonsense](#a-shop-sends-nonsense). If one shop sends most of it, look at it there. If it is many and the owner of the platform agrees to the cost, raise `APP_MESSAGES_SMSPERDAY`: each 1,000 are 44 EUR more a day at most |
 
 The rules are in `deploy/alerts.yml`. A message whose sending was cut off when the API was stopped is `UNKNOWN` in the database
 and not in the second alert.
