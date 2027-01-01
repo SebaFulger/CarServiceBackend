@@ -137,11 +137,12 @@ class MessageOutbox {
 
     private static MessageReason reasonOf(MessageBarrier barrier) {
         return switch (barrier) {
-            case BLOCKED_BY_PLATFORM, PREMIUM_NUMBER -> MessageReason.NOT_ALLOWED;
+            // Nothing is wrong with the customer, who does not know, so somebody has to call.
+            case BLOCKED_BY_PLATFORM, PREMIUM_NUMBER, SMS_OFF -> MessageReason.NOT_ALLOWED;
             case STOPPED, NO_CONSENT -> MessageReason.STOPPED;
             case ADDRESS_REFUSED, NO_MOBILE_NUMBER -> MessageReason.ADDRESS_REFUSED;
             case LIMIT -> MessageReason.SHOP_LIMIT;
-            case NO_CUSTOMER, ARCHIVED, SWITCHED_OFF, SMS_OFF, NO_ADDRESS, TOO_LATE, NOT_TOLD, NO_ANSWER ->
+            case NO_CUSTOMER, ARCHIVED, SWITCHED_OFF, NO_ADDRESS, TOO_LATE, NOT_TOLD, NO_ANSWER ->
                 MessageReason.CHANGED;
         };
     }

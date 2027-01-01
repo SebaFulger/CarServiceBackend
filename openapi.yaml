@@ -3690,8 +3690,9 @@ components:
         status: { $ref: "#/components/schemas/MessageStatus" }
         reason:
           description: |
-            `NOT_ALLOWED` is `SKIPPED`: a platform admin has stopped the messages of the shop or suspended it, or its phone begins
-            with `090`. The customer does not know, so somebody has to call.
+            `NOT_ALLOWED` is `SKIPPED`: a platform admin has stopped the messages of the shop or suspended it, its phone begins
+            with `090`, or the server sends no SMS any more and the customer cannot be written to in another way. The customer does
+            not know, so somebody has to call.
           $ref: "#/components/schemas/MessageReason"
         vehicle:
           description: Left out if it was deleted.

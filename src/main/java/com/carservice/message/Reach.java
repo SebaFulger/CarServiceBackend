@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
  *
  * @param refusal why they get nothing if they agree to neither SMS nor email, or null if they agree
  * @param email that they have agreed to be written to, also if it was refused before. Null if there is none
- * @param onlyBySms that they agree to, and this server sends none
+ * @param onlyBySms could be written to, and this server sends none
  * @param phone the same for SMS, as somebody has typed it. Null as well if this server sends none
  * @param phoneRefused before
  * @param addresses all of theirs, as a message would have them as its recipient. Whoever has one of them has had these

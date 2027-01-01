@@ -101,7 +101,7 @@ class SmsWithoutProviderIT {
                 .text();
     }
 
-    /** The operator has taken it away while something waited. */
+    /** The operator has taken it away while something waited. Nothing about the customer has changed, so somebody has to call. */
     @Test
     void dropsWhatCouldOnlyGoBySms() {
         addCar(addCustomer(true));
@@ -119,7 +119,7 @@ class SmsWithoutProviderIT {
                         .param(owner.shopId())
                         .query(String.class)
                         .single())
-                .isEqualTo("SKIPPED CHANGED");
+                .isEqualTo("SKIPPED NOT_ALLOWED");
     }
 
     @Test

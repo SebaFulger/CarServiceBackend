@@ -68,7 +68,7 @@ class Channels {
                 customer.prefersSms(),
                 email,
                 email != null && refused.contains(email),
-                !smsAvailable && !customer.agreesToEmail(),
+                !smsAvailable && email == null && customer.agreesToSms() && customer.getPhone() != null,
                 phone,
                 phoneRefused,
                 phoneRefused ? null : mobile,
