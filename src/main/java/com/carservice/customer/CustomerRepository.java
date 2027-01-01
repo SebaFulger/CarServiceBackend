@@ -41,7 +41,7 @@ public interface CustomerRepository extends Repository<Customer, UUID> {
     @Query("""
             select c from Customer c
             where c.id = :id and c.messagesStoppedAt is null
-               or (c.id = :id or c.email in :emails or function('phone_key', c.phone) in :phones
+               or (c.id = :id or function('mailbox_key', c.email) in :emails or function('phone_key', c.phone) in :phones
                    or function('regexp_substr', function('phone_key', c.phone), :numbers) is not null)
                   and (c.smsConsentAt is not null or c.emailConsentAt is not null or c.marketingConsentAt is not null)
             order by c.id""")
@@ -50,7 +50,7 @@ public interface CustomerRepository extends Repository<Customer, UUID> {
 
     @Query("""
             select count(c) > 0 from Customer c
-            where (c.id = :id or c.email in :emails or function('phone_key', c.phone) in :phones
+            where (c.id = :id or function('mailbox_key', c.email) in :emails or function('phone_key', c.phone) in :phones
                    or function('regexp_substr', function('phone_key', c.phone), :numbers) is not null)
               and (c.smsConsentAt is not null or c.emailConsentAt is not null or c.marketingConsentAt is not null)""")
     boolean isAnybodyReachedAt(UUID id, Collection<String> emails, Collection<String> phones, String numbers);
@@ -58,7 +58,7 @@ public interface CustomerRepository extends Repository<Customer, UUID> {
     /** When somebody else at one of these addresses said no last, and has not agreed again. */
     @Query("""
             select max(c.messagesStoppedAt) from Customer c
-            where c.id <> :id and (c.email in :emails or function('phone_key', c.phone) in :phones
+            where c.id <> :id and (function('mailbox_key', c.email) in :emails or function('phone_key', c.phone) in :phones
                    or function('regexp_substr', function('phone_key', c.phone), :numbers) is not null)""")
     Optional<Instant> findLastStopOfOthers(
             UUID id, Collection<String> emails, Collection<String> phones, String numbers);

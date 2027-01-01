@@ -1,6 +1,7 @@
 package com.carservice.customer;
 
 import com.carservice.audit.AuditLog;
+import com.carservice.common.MailboxKey;
 import com.carservice.common.PhoneKey;
 import com.carservice.common.PhoneNumbers;
 import java.time.Clock;
@@ -31,7 +32,7 @@ public class CustomerConsents {
     /**
      * Who shares an address.
      *
-     * @param emails as they are stored, in small letters
+     * @param emails as {@link MailboxKey} has them
      * @param phones whole fields, as {@link PhoneKey} has them
      * @param numbers a pattern for each number in them, because another customer may have it next to a second one
      */
@@ -48,6 +49,7 @@ public class CustomerConsents {
             return new Addresses(
                     Stream.of(customer.getEmail(), email ? used : null)
                             .filter(Objects::nonNull)
+                            .map(MailboxKey::of)
                             .toList(),
                     phones.stream()
                             .map(PhoneKey::of)

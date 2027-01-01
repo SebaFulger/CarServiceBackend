@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
  * @param onlyBySms could be written to, and this server sends none
  * @param phone the same for SMS, as somebody has typed it. Null as well if this server sends none
  * @param phoneRefused before
- * @param addresses all of theirs, as a message would have them as its recipient. Whoever has one of them has had these
+ * @param addresses all of theirs, as they are compared. Whoever has one of them has had these
  * @param mobile the number of that phone, or null if it cannot get an SMS or was refused before
  */
 record Reach(

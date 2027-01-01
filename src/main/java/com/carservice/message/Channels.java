@@ -4,6 +4,7 @@ import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
 
 import com.carservice.appointment.MessageBarrier;
+import com.carservice.common.MailboxKey;
 import com.carservice.customer.Customer;
 import com.carservice.customer.CustomerRepository;
 import com.carservice.feature.Feature;
@@ -77,7 +78,7 @@ class Channels {
                 refusalOf(customer),
                 customer.prefersSms(),
                 email,
-                email != null && refused.contains(email),
+                email != null && refused.contains(MailboxKey.of(email)),
                 !smsAvailable && email == null && customer.agreesToSms() && customer.getPhone() != null,
                 phone,
                 phoneRefused,
@@ -92,9 +93,10 @@ class Channels {
         return customer.getMessagesStoppedAt() == null ? MessageBarrier.NO_CONSENT : MessageBarrier.STOPPED;
     }
 
-    /** As a message has them: an email as it is stored, in small letters, and a phone as {@link MobileNumber} writes it. */
+    /** To compare with those of messages: an email as {@link MailboxKey} has it, and a phone as {@link MobileNumber} writes it. */
     private static Stream<String> addressesOf(Customer customer) {
-        return Stream.concat(Stream.ofNullable(customer.getEmail()), mobileOf(customer.getPhone()).stream());
+        return Stream.concat(
+                Stream.ofNullable(customer.getEmail()).map(MailboxKey::of), mobileOf(customer.getPhone()).stream());
     }
 
     private static Optional<String> mobileOf(@Nullable String phone) {
