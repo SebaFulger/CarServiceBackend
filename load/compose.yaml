@@ -1,18 +1,13 @@
 # What the load tests change in deploy/compose.yaml, the stack of a server. run.sh puts the two together.
 #
-# Everything that a server runs shares the processors of SERVER_CPUS, and nothing has any swap. The limits for memory are
-# those of deploy/compose.yaml. The clients, the mail server, the storage and the authority for certificates are somewhere
-# else in real life, so they have processors of their own.
-x-of-the-server: &server
-  cpuset: ${SERVER_CPUS:?}
+# run.sh also gives everything that a server runs the same few processors, and no swap. The clients, the mail server, the
+# storage and the authority for certificates are somewhere else in real life, so they have processors of their own.
 x-elsewhere: &elsewhere
   cpuset: ${CLIENT_CPUS:?}
 
 services:
   web:
-    <<: *server
     image: ${WEB_IMAGE:?}
-    memswap_limit: 512m
     networks:
       front:
       internet: { aliases: [carservice.test] }
@@ -22,23 +17,11 @@ services:
       WEB_FILES_ORIGIN: http://storage:7070
     volumes: ["${WORK:?}/load/pebble-ca.pem:/etc/ssl/certs/ca-certificates.crt:ro"]
   api:
-    <<: *server
     image: ${API_IMAGE:?}
-    memswap_limit: 1g
     networks: [front, data, monitoring, services]
   db:
-    <<: *server
-    memswap_limit: 512m
     volumes: ["${WORK}/load:/load:ro"]
-  backups:
-    <<: *server
-    memswap_limit: 128m
-  prometheus:
-    <<: *server
-    memswap_limit: 512m
   grafana:
-    <<: *server
-    memswap_limit: 512m
     ports: !reset []
 
   mail:

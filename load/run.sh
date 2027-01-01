@@ -7,7 +7,9 @@
 #   run.sh ramp    more and more until it breaks, 15 minutes
 #   run.sh flood   somebody fills the memory of nginx from 5 addresses, and then from 20, nine minutes
 #   run.sh down    removes all of it
-# SERVER=small is 2 processors, SERVER=large is 4. RATE is how many screens are opened in a second.
+# SERVER=small is 2 processors, SERVER=large is 4. RATE is how many screens are opened in a second. With these two, up asks
+# for another server, and keeps the data that is there: DB_MEMORY=1536m, and DISK_READS=5000 for a disk that reads only so many
+# blocks in a second. The one of a laptop is so fast that it hides how often PostgreSQL has to read.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -26,7 +28,7 @@ export SERVER_CPUS CLIENT_CPUS WORK API_IMAGE WEB_IMAGE DEPLOY_USER
 
 compose() {
   RELEASE=load docker compose --project-name carservice-load --env-file "$WORK/.env" \
-    --file "$WORK/releases/load/compose.yaml" --file load/compose.yaml "$@"
+    --file "$WORK/releases/load/compose.yaml" --file "$WORK/server.yaml" --file load/compose.yaml "$@"
 }
 psql() { compose exec -T db psql --username carservice --dbname carservice --quiet --set ON_ERROR_STOP=1 "$@"; }
 
@@ -37,10 +39,29 @@ copy_scripts() {
   cp load/*.js load/*.mjs load/*.sh load/*.sql ci/check/pebble.json ci/check/pebble-ca.pem "$WORK/load"
 }
 
+# The limits for memory are those of deploy/compose.yaml. By default Docker allows as much swap again.
+describe_server() {
+  awk -v cpus="$SERVER_CPUS" -v db="${DB_MEMORY-}" -v reads="${DISK_READS-}" -v disk="${DISK:-/dev/vdb}" '
+    BEGIN { print "services:" }
+    /^[a-z]/ { services = /^services:/ }
+    services && /^  [a-z-]+:$/ { name = $1 }
+    services && /^    mem_limit:/ {
+      memory = name == "db:" && db != "" ? db : $2
+      printf "  %s\n    cpuset: \"%s\"\n    mem_limit: %s\n    memswap_limit: %s\n", name, cpus, memory, memory
+      if (name == "db:" && reads != "") printf "    blkio_config: { device_read_iops: [{ path: %s, rate: %s }] }\n", disk, reads
+    }' deploy/compose.yaml >"$WORK/server.yaml"
+}
+
 up() {
   if [[ -z ${SKIP_BUILD-} ]]; then
     docker build --tag "$API_IMAGE" .
     docker build --tag "$WEB_IMAGE" "../car-service-frontend l"
+  fi
+  if [[ -f $WORK/server.yaml ]]; then
+    describe_server
+    copy_scripts
+    compose up --detach --wait --wait-timeout 300
+    return
   fi
   # The folders of a server, see docs/runbook.md. Every password is new and dies with the stack.
   mkdir -p "$WORK/releases/load" "$WORK/db" "$WORK/backups"
@@ -67,6 +88,7 @@ APP_STORAGE_ACCESS_KEY=carservice
 APP_STORAGE_SECRET_KEY=carservice-load
 APP_SCANNER=none
 SETTINGS
+  describe_server
   copy_scripts
   compose up --detach --wait --wait-timeout 300
   # Nobody plans messages or watches while the data comes in, and PostgreSQL may use the whole machine for it.
@@ -148,5 +170,5 @@ case $command in
     rm -rf "$WORK"
     ;;
   sql) shift; psql "$@" ;;
-  *) sed -n '2,11s/^# //p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,14s/^# //p' "$0" >&2; exit 2 ;;
 esac
