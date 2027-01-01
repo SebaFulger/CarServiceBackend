@@ -314,6 +314,28 @@ sql --dbname carservice <<'SQL'
 SELECT 'DELETE FROM platform_admin_sessions' WHERE to_regclass('platform_admin_sessions') IS NOT NULL \gexec
 SQL
 
+# A platform admin has stopped the messages of a shop, or let them go again. Like its state: the row that was changed last
+# counts. The state can have moved updated_at to that of this row already, so the same time counts too.
+has_switch() {
+  sql --dbname carservice --command "SELECT count(*) > 0 FROM information_schema.columns
+    WHERE table_name = 'shops' AND column_name = 'messages_blocked_at'"
+}
+keep_switch() {
+  local rows changed
+  rows=$(in_replaced shops id messages_blocked_at updated_at)
+  changed=$(with_carried 'id uuid, messages_blocked_at timestamptz, updated_at timestamptz' "$rows" <<'SQL'
+WITH changed AS (
+  UPDATE shops SET messages_blocked_at = newest.messages_blocked_at, updated_at = newest.updated_at, version = version + 1
+    FROM (SELECT DISTINCT ON (id) * FROM carried ORDER BY id, updated_at DESC) AS newest
+   WHERE shops.id = newest.id AND newest.updated_at >= shops.updated_at
+     AND shops.messages_blocked_at IS DISTINCT FROM newest.messages_blocked_at
+  RETURNING 1)
+SELECT count(*) FROM changed;
+SQL
+  )
+  echo "Shops whose messages we have stopped or allowed since the backup, and that stay so: $changed."
+}
+
 # Before the API starts, because a shop that was opened again after the backup must not be erased as a closed one. Its owners
 # know the day on which a closed shop goes, so that stays too. For each shop the row that was changed last counts.
 states=$(in_replaced shops id status closed_at updated_at)
@@ -334,6 +356,9 @@ SQL
   echo "Shops that were closed, suspended or opened after the backup, and are so again: $carried."
 fi
 
+had_switch=$(has_switch)
+if [[ $had_switch == t ]]; then keep_switch; fi
+
 # This also adds what the schema of an older backup does not have, such as the table for the next step.
 echo "Starting the API"
 # Not with "start --wait", which an older version of Compose does not have.
@@ -342,6 +367,12 @@ compose up --detach --no-deps --no-recreate --wait --wait-timeout 180 api
 if [[ $had_messages == f ]]; then
   has_messages=$(has_messages)
   if [[ $has_messages == t ]]; then quieten_messages; fi
+fi
+# The same for a backup from before the switch. Until their first planning, which comes up to 15 minutes later, all shops are
+# held.
+if [[ $had_switch == f ]]; then
+  has_switch=$(has_switch)
+  if [[ $has_switch == t ]]; then keep_switch; fi
 fi
 
 erased=$(in_replaced erasures subject kind shop_id erased_at)

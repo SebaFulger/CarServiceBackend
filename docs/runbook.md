@@ -265,7 +265,8 @@ or `ck_erasures_kind` is violated, deploy a newer release and run it again. In t
 [a shop has no owner any more](#a-shop-has-no-owner-after-a-restore).
 
 **Shops keep the state they had last.** One that was closed or suspended after the backup is so again, with the same day on
-which everything is deleted, and one that was opened again stays open. The script says how many it has changed. If it says
+which everything is deleted, and one that was opened again stays open. The same goes for
+messages that we have stopped or allowed again. The script says how many it has changed. If it says
 that the backup is from before shops could be closed, look at them yourself in `/admin`.
 
 **Photos and documents stay as they are.** Files that the backup does not know, because they were sent after it, are deleted
@@ -413,7 +414,7 @@ and the bucket.
    owner who has said no since then, and have them take the consents back on the pages of these customers. The same goes for
    kinds of messages that they had switched off, and for customers with a new phone or email.
 
-   A shop that was closed or suspended since then is open again: ask, and
+   A shop that was closed or suspended since then is open again, and one whose messages we have stopped writes again: ask, and
    look at your emails.
 
    **A shop that was opened again since then is closed, and the job erases it for good as soon as its 30 days are over.** This
@@ -603,7 +604,7 @@ docker exec carservice-db-1 psql -U postgres carservice \
 | `SENT` | The provider has taken it. Whether it arrived only the account of the provider knows |
 | `UNKNOWN` | **It was handed over and there was no clear answer.** It may have arrived or not, and nobody can know from here. It is marked so before it is sent, so for some seconds this is normal, and it also stays if the API was stopped in that moment. It is **never sent again, and nobody should make it wait again by hand:** the customer could get it twice. The shop sees "Nu știm dacă a ajuns" and calls |
 | `FAILED` | The address was refused, or the provider did for a whole day |
-| `SKIPPED` | It was not sent, and `reason` says why. `RESTORED`: the database was restored. `NOT_ALLOWED`: the shop is suspended. None: one of us dropped it, as below |
+| `SKIPPED` | It was not sent, and `reason` says why. `RESTORED`: the database was restored. `NOT_ALLOWED`: the shop is suspended, or we have stopped its messages. None: one of us dropped it, as below |
 
 ### Stop all messages at once
 
@@ -674,30 +675,19 @@ docker exec -it carservice-db-1 psql -U postgres carservice
 SELECT s.id AS shop_id, s.name, m.kind, m.channel, count(*), count(*) FILTER (WHERE m.status = 'FAILED') AS refused
   FROM customer_messages m JOIN shops s ON s.id = m.shop_id
  WHERE m.created_at > now() - interval '7 days' AND m.channel <> 'PHONE' GROUP BY 1, 2, 3, 4 ORDER BY 5 DESC LIMIT 20;
-SELECT s.name, count(*) AS stopped_them FROM customers c JOIN shops s ON s.id = c.shop_id
- WHERE c.messages_stopped_at > now() - interval '30 days' GROUP BY s.id, s.name ORDER BY 2 DESC LIMIT 20;
 ```
 
-1. Switch off the messages of this shop and drop what waits. Everything else goes on working for it. Type the whole block. The
-   first line has to say `UPDATE 1`, otherwise `ROLLBACK`. Without the second one the API drops them itself, but the shop
-   reads that something has changed, and not that it has to call:
+`/admin` shows for each shop, of the last 30 days, how many messages and SMS were sent, how many addresses were refused, and how
+many customers have stopped the messages.
 
-   ```sql
-   BEGIN;
-   UPDATE shop_settings SET notify_appointments = false, notify_inspection = false, notify_insurance = false,
-          notify_road_tax = false, notify_maintenance = false, version = version + 1, updated_at = now()
-    WHERE shop_id = '<shop_id>';
-   UPDATE customer_messages SET status = 'SKIPPED', reason = NULL WHERE shop_id = '<shop_id>' AND status = 'WAITING';
-   COMMIT;
-   ```
-
-2. Write to its owners what is wrong, such as a type of work with an odd name, a wrong year in many papers, or consents that
-   were ticked for everybody. Without a yes of the customer the shop breaks the law, and so may we. **An owner can switch
-   the messages on again.** If they do it without repairing anything, or on purpose, suspend the shop in `/admin`. That
-   stops everything, also their work.
-3. Did a complaint reach the provider? Answer it there, and say what you have done.
-
-Write down which shop it was, when and why. Its log does not have what you did in the database.
+1. In `/admin` search for the shop and stop its messages (`blockShopMessages` in the contract), with a reason. Everything else
+   goes on working for it. What waits is not sent, and the shop reads that it has to call these customers. The owners see in
+   their settings that we have stopped the messages, and the reason in their log. **They cannot undo it.** A restore keeps it.
+2. Write to them what is wrong, such as a type of work with an odd name, a wrong year in many papers, or consents that were
+   ticked for everybody. Without a yes of the customer the shop breaks the law, and so may we.
+3. Once it is repaired, allow the messages again in `/admin` (`allowShopMessages`). What is due then and was not written down
+   before is sent at once, so look first whether it is really repaired.
+4. Did a complaint reach the provider? Answer it there, and say what you have done.
 
 ## The phone apps
 

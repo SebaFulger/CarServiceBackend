@@ -70,6 +70,7 @@ letters_to() { server exec -T mail wget -q -O - "http://127.0.0.1:8025/api/v1/se
 got_one() { [[ $(letters_to "$1") == 1 ]]; }
 told() { sql "SELECT status || coalesce(' ' || reason, '') FROM customer_messages JOIN customers ON customers.id = customer_id WHERE name = '$1'"; }
 is_sent() { [[ $(told waiting) == SENT && $(told unplanned) == SENT ]]; }
+blocked() { sql "SELECT string_agg(name, ', ' ORDER BY name) FROM shops WHERE messages_blocked_at IS NOT NULL"; }
 # The kinds of messages that the shop $1 has switched on, and the consents of "moves" and "stays" that are left.
 notices() {
   sql "SELECT concat_ws(' ', CASE WHEN notify_appointments THEN 'appointments' END, CASE WHEN notify_insurance THEN 'insurance' END,
@@ -197,6 +198,7 @@ for n in 1 2; do invite "$n" "$shop"; done
 invite 3 00000000-0000-7000-c000-000000000013
 for n in 11 12 14 16; do ask_for_password "00000000-0000-7000-c000-0000000000$n"; done
 sql "INSERT INTO push_devices (session_id, user_id, platform, token, updated_at) VALUES ('$shop', '$shop', 'IOS', 'x', now())"
+sql "UPDATE shops SET messages_blocked_at = now() WHERE id = '$closed'"
 night_falls
 wait_for is_saved || fail "nobody made a backup in the night"
 sql "DELETE FROM customer_messages;
@@ -218,10 +220,11 @@ head -c $(($(wc -c <"$good") * 9 / 10)) "$good" >"$backups/half.dump"
 # of a third one was refused. The shop has switched off messages about insurance and switched on those about road tax, and
 # another one has saved its settings for the first time. One customer was archived and one brought back. In the team everybody
 # from 11 to 18 has changed, as said above. The second shop has swapped its owner and mechanic, and the owner of the third has
-# deleted the account after 32 had joined as another one.
+# deleted the account after 32 had joined as another one. A platform admin has
+# stopped the messages of the second shop, and let those of the closed one go again.
 sql "UPDATE shops SET name = 'After', logo_key = '$new_logo' WHERE id = '$shop';
-     UPDATE shops SET status = 'SUSPENDED', closed_at = '$day 12:00Z', updated_at = now() WHERE id = '$closed';
-     UPDATE shops SET status = 'ACTIVE', closed_at = NULL, updated_at = now() WHERE id = '$opened';
+     UPDATE shops SET status = 'SUSPENDED', closed_at = '$day 12:00Z', messages_blocked_at = NULL, updated_at = now() WHERE id = '$closed';
+     UPDATE shops SET status = 'ACTIVE', closed_at = NULL, messages_blocked_at = now(), updated_at = now() WHERE id = '$opened';
      UPDATE shops SET status = 'SUSPENDED', updated_at = now() WHERE id = '$suspended';
      DELETE FROM attachments;
      INSERT INTO stored_object_deletions (object_key, due_at, shop_id, size_bytes)
@@ -277,6 +280,7 @@ restore "$good" || { cat "$ANSWERS/restore" >&2; fail "restore.sh did not work";
 [[ $(sql "SELECT count(*) FROM platform_admin_sessions") == 0 ]] || fail "sessions of platform admins from the backup are open again"
 since_then="closed SUSPENDED $day, opened ACTIVE open, suspended SUSPENDED open"
 [[ $(states) == "$since_then" ]] || fail "after a restore the shops are: $(states)"
+[[ $(blocked) == opened ]] || fail "after the backup a platform admin has stopped the messages of one shop, and after a restore they are stopped for: $(blocked)"
 grep -q 'are so again: 3' "$ANSWERS/restore" || fail "restore.sh does not say how many shops it has changed: $(cat "$ANSWERS/restore")"
 [[ $(sql "SELECT version FROM shops WHERE id = '$shop'") == 0 ]] || fail "restore.sh changes a shop that nobody has closed"
 replaced=$(find "$backups" -name '*Z-restore.dump')
@@ -317,6 +321,7 @@ restore "$replaced" || { cat "$ANSWERS/restore" >&2; fail "a restore cannot be u
 [[ $(waiting '0 hours' '1 hour') == "$half_sent" ]] || fail "undoing a restore changes when a broken upload is deleted"
 [[ $(notices "$shop") == 'appointments road tax' && $(notices "$opened") == 'road tax' ]] \
   || fail "after undoing a restore, the two shops write about: $(notices "$shop") and $(notices "$opened")"
+[[ $(blocked) == opened ]] || fail "after undoing a restore, the messages are stopped for: $(blocked)"
 [[ $(consents) == 'moves email sms, stays email sms' ]] || fail "after undoing a restore, the consents are: $(consents)"
 ok "a file that the database in use knows stays, all others go after 30 days, also when a restore is undone"
 
