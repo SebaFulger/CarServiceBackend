@@ -329,7 +329,7 @@ should reach it. On port 8080 they are refused.
 |---|---|
 | `/actuator/health/liveness` | 200 while the application works, whatever happens to the database |
 | `/actuator/health/readiness` | 200 if the database answers too, otherwise 503. That can take 5 seconds, because the check waits for a connection like any request |
-| `/actuator/prometheus` | Requests by route, status and time, database connections, memory, logged errors. Never an id, a name or a plate |
+| `/actuator/prometheus` | Requests by route, status and time, database connections, memory, logged errors, how long emails and messages wait. Never an id, a name or a plate |
 
 ## Tests
 
@@ -338,6 +338,8 @@ should reach it. On port 8080 they are refused.
 ./mvnw verify           # adds integration tests on PostgreSQL in Docker, coverage and the format check
 ./mvnw spotless:apply   # formats the code
 ```
+
+With `-Dit.forks=2` two integration tests run at once, each with a PostgreSQL of its own. It takes twice the memory.
 
 One of the integration tests compares the running code with `openapi.yaml`. To run it alone and see every difference,
 with what the contract says and what the code does:

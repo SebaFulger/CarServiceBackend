@@ -17,6 +17,7 @@ import com.carservice.support.Mailbox;
 import com.carservice.support.Session;
 import com.carservice.support.TestClock;
 import com.carservice.support.TestShops;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -63,6 +64,9 @@ class EmailQueueIT {
     @Autowired
     private JdbcClient jdbc;
 
+    @Autowired
+    private MeterRegistry metrics;
+
     @AfterEach
     void resetClock() {
         clock.reset();
@@ -91,6 +95,29 @@ class EmailQueueIT {
         api.post("/auth/register/confirm").json(newShop(token)).send().expect(204);
         assertThat(mailbox.unopened(email)).isEmpty();
         assertThat(log).contains(id + " could not be sent: ").doesNotContain(email, token);
+    }
+
+    /** What the alert looks at. Trying again does not start it anew, and what was dropped does not count. */
+    @Test
+    void saysHowLongTheOldestEmailWaits() {
+        // Other tests may have left some that are tried again later.
+        jdbc.sql("DELETE FROM outgoing_emails WHERE sent_at IS NULL").update();
+        assertThat(waiting()).isZero();
+        String email = newEmail();
+        server.close();
+        try {
+            api.post("/auth/register").json(registration(email)).send().expect(202);
+            clock.advance(Duration.ofMinutes(20));
+            postman.deliver();
+            assertThat(waiting()).isEqualTo(1_200);
+        } finally {
+            server.comeBack();
+        }
+
+        clock.advance(Duration.ofMinutes(5));
+        postman.deliver();
+
+        assertThat(waiting()).isZero();
     }
 
     @Test
@@ -273,6 +300,10 @@ class EmailQueueIT {
                     .list();
             assertThat(rows).isNotEmpty().allSatisfy(row -> assertThat(row).doesNotContain(tokens));
         }
+    }
+
+    private double waiting() {
+        return metrics.get("carservice.emails.waiting").gauge().value();
     }
 
     private void askForShop(String email) {
