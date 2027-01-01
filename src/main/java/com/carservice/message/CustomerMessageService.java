@@ -66,11 +66,16 @@ public class CustomerMessageService {
      * Newest first. With one view of the database, or a message could go between the search and its row.
      *
      * @param customerId and the other filters null to leave nothing out
+     * @param vehicleId also finds what a former owner of it was told
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     PageResponse<CustomerMessageResponse> list(
-            @Nullable UUID customerId, @Nullable UUID appointmentId, @Nullable MessageStatus status, Pageable page) {
-        Page<UUID> found = messages.findIds(customerId, appointmentId, status, page);
+            @Nullable UUID customerId,
+            @Nullable UUID appointmentId,
+            @Nullable UUID vehicleId,
+            @Nullable MessageStatus status,
+            Pageable page) {
+        Page<UUID> found = messages.findIds(customerId, appointmentId, vehicleId, status, page);
         return PageResponse.from(new PageImpl<>(read(found.getContent()), page, found.getTotalElements()));
     }
 

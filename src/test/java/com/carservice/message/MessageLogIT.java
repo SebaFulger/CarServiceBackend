@@ -111,6 +111,9 @@ class MessageLogIT {
         assertThat(messages("?status=SENT")).hasSize(3);
         assertThat(messages("?customerId=" + UUID.randomUUID())).isEmpty();
         assertThat(messages("?appointmentId=" + car)).isEmpty();
+        assertThat(messages("?vehicleId=" + car)).hasSize(2);
+        assertThat(messages("?vehicleId=" + car + "&customerId=" + dan)).isEmpty();
+        assertThat(messages("?vehicleId=" + UUID.randomUUID())).isEmpty();
         assertThat(messages("?size=2&page=1")).hasSize(1);
         assertThat(messages("?customerId=" + ana).stream().filter(each -> each.has("jobTemplate")))
                 .singleElement()
@@ -123,6 +126,22 @@ class MessageLogIT {
                 .hasSize(2)
                 .noneMatch(each -> each.has("jobTemplate") || each.has("vehicle"));
         api.get("/messages?status=ANA").as(owner).send().expectError(400, "VALIDATION_FAILED", "status INVALID_VALUE");
+    }
+
+    @Test
+    void findsWhatAFormerOwnerOfTheVehicleWasTold() {
+        messenger.planAndSend(owner.shopId());
+        String buyer = Bodies.newEmail();
+        api.put("/vehicles/" + car + "/customer")
+                .as(owner)
+                .json(Bodies.ownerChange(shops.addCustomerWithEmail(owner, buyer), "TRANSFER", 0))
+                .send()
+                .expect(200);
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(messages("?vehicleId=" + car))
+                .extracting(each -> each.get("recipient").stringValue())
+                .containsExactly(buyer, email);
     }
 
     /** What nobody can be sure of is for the phone. */

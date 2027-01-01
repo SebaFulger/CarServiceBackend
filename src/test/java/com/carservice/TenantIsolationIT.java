@@ -481,6 +481,11 @@ class TenantIsolationIT {
                         "appointmentId",
                         "empty page",
                         their -> api.get("/messages?appointmentId=" + their.appointment())),
+                new Borrowing(
+                        "GET /messages",
+                        "vehicleId",
+                        "empty page",
+                        their -> api.get("/messages?vehicleId=" + their.vehicle())),
                 // The token names no shop. With one letter of another it is nobody's.
                 new Borrowing(
                         "POST /messages/link/lookup",

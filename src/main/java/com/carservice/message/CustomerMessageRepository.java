@@ -204,7 +204,11 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
             value = "select m.id " + LISTED + " order by m.createdAt desc, m.id desc",
             countQuery = "select count(m) " + LISTED)
     Page<UUID> findIds(
-            @Nullable UUID customerId, @Nullable UUID appointmentId, @Nullable MessageStatus status, Pageable page);
+            @Nullable UUID customerId,
+            @Nullable UUID appointmentId,
+            @Nullable UUID vehicleId,
+            @Nullable MessageStatus status,
+            Pageable page);
 
     /** Newest first. */
     @Query("select m.id from CustomerMessage m where m.customerId = :customerId order by m.createdAt desc, m.id desc")
@@ -248,3 +252,4 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
               and m.status = coalesce(:status, m.status)
             """;
 }
+              and m.vehicleId = coalesce(:vehicleId, m.vehicleId)

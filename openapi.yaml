@@ -1406,6 +1406,10 @@ paths:
         - name: appointmentId
           in: query
           schema: { type: string, format: uuid }
+        - name: vehicleId
+          in: query
+          description: Also those that a former owner of the vehicle got.
+          schema: { type: string, format: uuid }
         - name: status
           in: query
           schema: { $ref: "#/components/schemas/MessageStatus" }

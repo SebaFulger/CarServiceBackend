@@ -28,9 +28,10 @@ class MessageController {
     PageResponse<CustomerMessageResponse> listMessages(
             @RequestParam(required = false) UUID customerId,
             @RequestParam(required = false) UUID appointmentId,
+            @RequestParam(required = false) UUID vehicleId,
             @RequestParam(required = false) MessageStatus status,
             @RequestParam(defaultValue = "0") @Min(0) @Max(Paging.LAST_PAGE) Integer page,
             @RequestParam(defaultValue = Paging.DEFAULT_SIZE) @Min(1) @Max(Paging.MAX_SIZE) Integer size) {
-        return messages.list(customerId, appointmentId, status, PageRequest.of(page, size));
+        return messages.list(customerId, appointmentId, vehicleId, status, PageRequest.of(page, size));
     }
 }
