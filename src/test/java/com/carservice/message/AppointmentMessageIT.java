@@ -397,6 +397,130 @@ class AppointmentMessageIT {
         assertThat(log()).isEmpty();
     }
 
+    /** Of the same customer, before anything has left. */
+    @Test
+    void namesTheCarThatWasCorrectedWithinFiveMinutes() {
+        UUID visit = book("2027-01-19", "10:00", "CONFIRMED");
+        clock.advance(Duration.ofMinutes(1));
+        car = addCar("CJ 13 STF", ana);
+        move(visit, "2027-01-19", "10:00", "CONFIRMED");
+        send(Duration.ofMinutes(10));
+
+        assertThat(subjects()).containsExactly("Te așteptăm marți 19.01.2027 la 10:00 cu CJ13STF.");
+        assertThat(log()).containsExactly("APPOINTMENT SENT", "APPOINTMENT SKIPPED CHANGED");
+    }
+
+    /** They know of the old time, and the same change brings another car. */
+    @Test
+    void tellsOfAMoveAlsoIfTheCarIsCorrectedAfterIt() {
+        UUID visit = book("2027-01-19", "10:00", "CONFIRMED");
+        send(Duration.ofMinutes(6));
+        mailbox.next(email);
+        move(visit, "2027-01-20", "11:00", "CONFIRMED");
+        clock.advance(Duration.ofMinutes(1));
+        car = addCar("CJ 13 STF", ana);
+        move(visit, "2027-01-20", "11:00", "CONFIRMED");
+        send(Duration.ofMinutes(10));
+
+        assertThat(subjects()).containsExactly("Programarea pentru CJ13STF s-a mutat pe miercuri 20.01.2027 la 11:00.");
+    }
+
+    @Test
+    void tellsTheCustomerWhoWasCorrectedWithinFiveMinutesAndNotTheOther() {
+        UUID visit = book("2027-01-19", "10:00", "CONFIRMED");
+        clock.advance(Duration.ofMinutes(1));
+        String right = Bodies.newEmail();
+        car = addCar("CJ 13 STF", shops.addCustomerWithEmail(owner, right));
+        move(visit, "2027-01-19", "10:00", "CONFIRMED");
+        send(Duration.ofMinutes(10));
+
+        assertThat(mailbox.unopened(right)).hasSize(1);
+        assertThat(subjects()).isEmpty();
+    }
+
+    /** The car was noted for the wrong person. Its appointments follow, and so does what they bring. */
+    @Test
+    void tellsTheCustomerToWhomTheCarWasCorrected() {
+        book("2027-01-19", "10:00", "CONFIRMED");
+        clock.advance(Duration.ofMinutes(1));
+        String right = Bodies.newEmail();
+        api.put("/vehicles/" + car + "/customer")
+                .as(owner)
+                .json(Bodies.ownerChange(shops.addCustomerWithEmail(owner, right), "CORRECTION", 0))
+                .send()
+                .expect(200);
+        send(Duration.ofMinutes(10));
+
+        assertThat(mailbox.unopened(right)).hasSize(1);
+        assertThat(subjects()).isEmpty();
+        assertThat(log()).containsExactly("APPOINTMENT SENT", "APPOINTMENT SKIPPED CHANGED");
+    }
+
+    /** At 21:00. The notice would leave at 9:00, and the customer stands at the door at 8:30, so somebody has to call. */
+    @Test
+    void promisesNoNoticeThatWouldComeTooLate() {
+        UUID known = book("2027-01-13", "08:30", "CONFIRMED");
+        send(Duration.ofMinutes(6));
+        mailbox.next(email);
+        clock.moveTo(Instant.parse("2027-01-12T19:00:00Z"));
+
+        move(known, "2027-01-13", "08:30", "CANCELLED");
+        book("2027-01-13", "09:00", "CONFIRMED");
+        assertThat(log()).containsExactly("APPOINTMENT SENT");
+
+        // One minute more, and it still helps.
+        book("2027-01-13", "09:01", "CONFIRMED");
+        assertThat(log()).containsExactly("APPOINTMENT WAITING", "APPOINTMENT SENT");
+    }
+
+    /** The new time is worth saying, although somebody has to call about the old one. */
+    @Test
+    void announcesAMoveAwayFromATimeThatWillHavePassed() {
+        UUID visit = book("2027-01-13", "08:30", "CONFIRMED");
+        send(Duration.ofMinutes(6));
+        mailbox.next(email);
+        clock.moveTo(Instant.parse("2027-01-12T19:00:00Z"));
+        move(visit, "2027-01-13", "15:00", "CONFIRMED");
+        move(visit, "2027-01-14", "15:00", "CONFIRMED");
+        assertThat(api.get("/messages?status=WAITING")
+                        .as(owner)
+                        .send()
+                        .expect(200)
+                        .json()
+                        .get("items")
+                        .get(0)
+                        .get("aboutOn")
+                        .stringValue())
+                .isEqualTo("2027-01-14");
+
+        clock.moveTo(Instant.parse("2027-01-13T07:00:00Z"));
+        messenger.send();
+        assertThat(subjects()).containsExactly("Programarea pentru CJ12STF s-a mutat pe joi 14.01.2027 la 15:00.");
+    }
+
+    /** It waited for the new time, and there is nothing left that would come in time. */
+    @Test
+    void dropsAWaitingNoticeAsSoonAsItWouldComeTooLate() {
+        UUID visit = book("2027-01-13", "08:30", "CONFIRMED");
+        send(Duration.ofMinutes(6));
+        mailbox.next(email);
+        clock.moveTo(Instant.parse("2027-01-12T19:00:00Z"));
+        move(visit, "2027-01-13", "15:00", "CONFIRMED");
+        move(visit, "2027-01-13", "15:00", "CANCELLED");
+
+        assertThat(log()).containsExactly("APPOINTMENT SKIPPED CHANGED", "APPOINTMENT SENT");
+    }
+
+    /** Nobody has sent anything for three days. The customer still knows nothing, so it is no change. */
+    @Test
+    void givesUpANoticeThatNobodyHasSentInTime() {
+        book("2027-01-19", "10:00", "CONFIRMED");
+        send(Duration.ofDays(3));
+
+        assertThat(subjects()).isEmpty();
+        assertThat(log()).containsExactly("APPOINTMENT FAILED GAVE_UP");
+    }
+
     /** A message is no change by a colleague, so nobody's open form is refused because of it. */
     @Test
     void leavesTheVersionOfTheAppointmentAlone() {

@@ -75,9 +75,12 @@ class UserServiceTest {
 
     @Test
     void keepsTheSessionsOfAColleagueWhoOnlyGetsANewRole() {
+        service.update(ME, COLLEAGUE, new UpdateUserRequest("Vlad Câmpean", Role.MECHANIC, true, 3));
+        assertThat(events).isEmpty();
+
         service.update(ME, COLLEAGUE, new UpdateUserRequest("Vlad Câmpean", Role.READ_ONLY, true, 3));
 
-        assertThat(events).isEmpty();
+        assertThat(events).containsExactly(new UserCannotBeBooked(COLLEAGUE));
         assertThat(colleague.getRole()).isEqualTo(Role.READ_ONLY);
     }
 

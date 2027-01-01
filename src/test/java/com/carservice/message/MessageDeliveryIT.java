@@ -154,6 +154,22 @@ class MessageDeliveryIT {
         assertThat(state()).startsWith("FAILED GAVE_UP ");
     }
 
+    /** It begins at 10:08. The next try would be at 10:10. */
+    @Test
+    void doesNotTryAgainOnceTheAppointmentHasBegun() {
+        api.post("/appointments")
+                .as(owner)
+                .json(with(with(confirmed("2027-01-12"), "startTime", "10:08"), "endTime", "11:00"))
+                .send()
+                .expect(201);
+        server.refuse(email, "450 4.2.0 greylisted");
+        clock.moveTo(Instant.parse("2027-01-12T08:05:30Z"));
+        messenger.send();
+
+        assertThat(state()).isEqualTo("FAILED GAVE_UP 1");
+        server.takeAgain(email);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"450 4.2.0 greylisted", "550 5.7.1 your network is on a blocklist"})
     void triesAgainWhenTheServerSaysNoToUs(String answer) {

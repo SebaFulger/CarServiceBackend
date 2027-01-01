@@ -319,7 +319,7 @@ class ReminderIT {
         "vehicle sold, CHANGED",
         "vehicle deleted, CHANGED",
         "day changed, CHANGED",
-        "shop suspended, CHANGED",
+        "shop suspended, ",
         "customer called, CHANGED",
         "customer called while it was being planned, CHANGED"
     })
@@ -361,9 +361,9 @@ class ReminderIT {
 
         assertThat(mailbox.unopened(email)).isEmpty();
         assertThat(jdbc.sql("""
-                                SELECT status || ' ' || reason FROM customer_messages
+                                SELECT concat_ws(' ', status, reason) FROM customer_messages
                                  WHERE shop_id = ? AND channel <> 'PHONE'""").param(owner.shopId()).query(String.class).list())
-                .containsExactly("SKIPPED " + reason);
+                .containsExactly(reason == null ? "SKIPPED" : "SKIPPED " + reason);
     }
 
     @Test

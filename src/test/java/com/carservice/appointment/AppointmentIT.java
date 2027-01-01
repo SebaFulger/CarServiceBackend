@@ -1,5 +1,6 @@
 package com.carservice.appointment;
 
+import static com.carservice.support.Bodies.colleagueChange;
 import static com.carservice.support.Bodies.ownerChange;
 import static com.carservice.support.Bodies.with;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -402,7 +403,7 @@ class AppointmentIT {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"removed", "deactivated", "left"})
+    @ValueSource(strings = {"removed", "deactivated", "left", "read-only"})
     void leavesTheFutureOfSomebodyWhoLosesAccessToTheOthers(String how) {
         Map<String, Object> monday = visit("2027-01-11", "10:00", "11:00", vlad, car);
         UUID yesterday = book(monday).expect(201).id();
@@ -419,6 +420,21 @@ class AppointmentIT {
             case "removed" ->
                 api.delete("/users/" + vlad.userId()).as(owner).send().expect(204);
             case "deactivated" -> deactivate(vlad).expect(200);
+            case "read-only" -> {
+                int version = api.get("/users/" + vlad.userId())
+                        .as(owner)
+                        .send()
+                        .json()
+                        .get("version")
+                        .intValue();
+                api.put("/users/" + vlad.userId())
+                        .as(owner)
+                        .json(with(colleagueChange(version), "role", "READ_ONLY"))
+                        .send()
+                        .expect(200);
+                // They are still signed in, and can look.
+                api.get("/appointments/" + tomorrow).as(vlad).send().expect(200);
+            }
             default ->
                 api.post("/users/me/deletion")
                         .as(vlad)

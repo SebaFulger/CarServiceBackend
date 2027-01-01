@@ -7,6 +7,7 @@ import org.jspecify.annotations.Nullable;
 
 /** What the log knows of one message about something that is due, or of a call. The second constructor is for the query. */
 record PastMessage(
+        UUID id,
         Topic topic,
         String occasion,
         ContactChannel channel,
@@ -15,6 +16,7 @@ record PastMessage(
         Instant dueAt) {
 
     PastMessage(
+            UUID id,
             UUID customerId,
             UUID vehicleId,
             MessageKind kind,
@@ -25,6 +27,7 @@ record PastMessage(
             @Nullable MessageReason reason,
             Instant dueAt) {
         this(
+                id,
                 new Topic(customerId, vehicleId, kind, subjectId, Topic.sinceOf(occasion)),
                 occasion,
                 channel,

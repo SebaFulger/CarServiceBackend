@@ -97,6 +97,18 @@ class CustomerMessage extends TenantOwnedEntity {
         return message;
     }
 
+    boolean goesTo(PlannedMessage planned) {
+        return customerId.equals(planned.customerId()) && vehicleId.equals(planned.vehicleId());
+    }
+
+    /** What it is about has changed, and it waits already. When it leaves stays, and so does the end of what was tried. */
+    void follow(PlannedMessage planned) {
+        this.aboutOn = planned.aboutOn();
+        if (!wasTried() || planned.expiresAt().isBefore(expiresAt)) {
+            this.expiresAt = planned.expiresAt();
+        }
+    }
+
     boolean isExpired(Instant now) {
         return !now.isBefore(expiresAt);
     }
@@ -157,9 +169,14 @@ class CustomerMessage extends TenantOwnedEntity {
     }
 
     void skip(MessageReason why) {
+        drop();
+        this.reason = why;
+    }
+
+    /** Without a reason: it is still true, and only the shop could not send. So once it can, it has to call. */
+    void drop() {
         takeBack();
         this.status = MessageStatus.SKIPPED;
-        this.reason = why;
     }
 
     private void takeBack() {

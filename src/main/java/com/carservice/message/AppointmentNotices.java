@@ -10,9 +10,7 @@ import com.carservice.customer.CustomerRepository;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDate;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
@@ -23,15 +21,12 @@ import org.springframework.stereotype.Component;
 @Component
 class AppointmentNotices {
 
-    private static final Duration TIME_TO_CORRECT = Duration.ofMinutes(5);
-    private static final Duration LONGEST_WAIT = Duration.ofDays(2);
-
     private final Announcements announcements;
     private final CustomerMessageRepository messages;
     private final CustomerRepository customers;
     private final ShopSettingsRepository settings;
     private final ShopRepository shops;
-    private final SendingHours hours;
+    private final WhatToTell whatToTell;
     private final Clock clock;
 
     AppointmentNotices(
@@ -40,18 +35,21 @@ class AppointmentNotices {
             CustomerRepository customers,
             ShopSettingsRepository settings,
             ShopRepository shops,
-            SendingHours hours,
+            WhatToTell whatToTell,
             Clock clock) {
         this.announcements = announcements;
         this.messages = messages;
         this.customers = customers;
         this.settings = settings;
         this.shops = shops;
-        this.hours = hours;
+        this.whatToTell = whatToTell;
         this.clock = clock;
     }
 
-    /** One that waits already says it too. */
+    /**
+     * One that waits already says it too, as long as it goes to the same customer about the same car and leaves in time.
+     * Otherwise it is dropped now, so that nobody counts on it.
+     */
     @EventListener
     void note(AppointmentSaved event) {
         if (settings.find()
@@ -60,21 +58,26 @@ class AppointmentNotices {
             return;
         }
         Instant now = clock.instant();
+        Shop shop = shops.findById(event.shopId()).orElseThrow();
         AnnouncedVisit visit = announcements.find(event.appointmentId()).orElseThrow();
-        AppointmentNews news = AppointmentNews.of(visit, now).orElse(null);
-        if (news != null && isReachable(visit) && !messages.hasWaitingNotice(visit.id())) {
-            Shop shop = shops.findById(event.shopId()).orElseThrow();
-            var planned = new PlannedMessage(
-                    visit.customerId(),
-                    visit.vehicleId(),
-                    MessageKind.APPOINTMENT,
-                    visit.id(),
-                    now.toString(),
-                    LocalDate.ofInstant(news.startsAt(), shop.getTimeZone()),
-                    hours.firstFrom(now.plus(TIME_TO_CORRECT), shop.getTimeZone(), MessageKind.APPOINTMENT),
-                    now.plus(LONGEST_WAIT));
-            messages.save(CustomerMessage.waiting(planned, ContactChannel.EMAIL, now));
+        CustomerMessage waiting = messages.findAndLockWaitingNotice(visit.id()).orElse(null);
+        if (waiting != null) {
+            PlannedMessage same = whatToTell
+                    .announce(visit, shop, waiting.getDueAt(), now)
+                    .filter(waiting::goesTo)
+                    .orElse(null);
+            if (same != null) {
+                waiting.follow(same);
+                return;
+            }
+            waiting.skip(MessageReason.CHANGED);
+            // The database lets only one wait for an appointment, and Hibernate would write the new one first.
+            messages.flush();
         }
+        whatToTell
+                .announce(visit, shop, whatToTell.noticeLeavesAt(shop, now), now)
+                .filter(planned -> isReachable(visit))
+                .ifPresent(planned -> messages.save(CustomerMessage.waiting(planned, ContactChannel.EMAIL, now)));
     }
 
     /** Whoever cannot be written to is called. */

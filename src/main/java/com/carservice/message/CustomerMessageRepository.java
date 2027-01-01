@@ -21,6 +21,8 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
 
     CustomerMessage save(CustomerMessage message);
 
+    void flush();
+
     /**
      * Of all shops, if the caller has opened the system scope. Of those that are due at the same moment, such as at ten, the
      * one that was planned first: what had no room yesterday comes before what is new.
@@ -65,6 +67,13 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
             where m.customerId = :customerId and m.vehicleId = :vehicleId and m.kind = :kind
               and m.subjectId = :subjectId and m.occasion = :occasion""")
     boolean exists(UUID customerId, UUID vehicleId, MessageKind kind, UUID subjectId, String occasion);
+
+    /** The appointment has to be locked before. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select m from CustomerMessage m
+            where m.kind = APPOINTMENT and m.status = WAITING and m.subjectId = :appointmentId""")
+    Optional<CustomerMessage> findAndLockWaitingNotice(UUID appointmentId);
 
     @Query("""
             select count(m) > 0 from CustomerMessage m
@@ -155,7 +164,7 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
 
     String PAST = """
             select new com.carservice.message.PastMessage(
-                m.customerId, m.vehicleId, m.kind, m.subjectId, m.occasion, m.channel, m.status, m.reason, m.dueAt)
+                m.id, m.customerId, m.vehicleId, m.kind, m.subjectId, m.occasion, m.channel, m.status, m.reason, m.dueAt)
             from CustomerMessage m
             where m.createdAt >= :since and m.customerId is not null
               and m.kind in (INSPECTION, INSURANCE, ROAD_TAX, MAINTENANCE)""";

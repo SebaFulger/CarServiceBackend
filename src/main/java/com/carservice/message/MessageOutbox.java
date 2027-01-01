@@ -57,6 +57,7 @@ class MessageOutbox {
     private final CustomerRepository customers;
     private final VehicleRepository vehicles;
     private final MessageWriter writer;
+    private final WhatToTell whatToTell;
     private final SendingHours hours;
     private final MessageProperties limits;
     private final SiteProperties site;
@@ -71,6 +72,7 @@ class MessageOutbox {
             CustomerRepository customers,
             VehicleRepository vehicles,
             MessageWriter writer,
+            WhatToTell whatToTell,
             SendingHours hours,
             MessageProperties limits,
             SiteProperties site,
@@ -83,6 +85,7 @@ class MessageOutbox {
         this.customers = customers;
         this.vehicles = vehicles;
         this.writer = writer;
+        this.whatToTell = whatToTell;
         this.hours = hours;
         this.limits = limits;
         this.site = site;
@@ -116,9 +119,11 @@ class MessageOutbox {
             message.waitUntil(allowed);
             return Optional.empty();
         }
-        if (!shop.isActive()
-                || chosen == null
-                || !chosen.tellsAbout(message.getKind().setting())) {
+        if (!shop.isActive()) {
+            message.drop();
+            return Optional.empty();
+        }
+        if (chosen == null || !chosen.tellsAbout(message.getKind().setting())) {
             message.skip(MessageReason.CHANGED);
             return Optional.empty();
         }
@@ -195,7 +200,7 @@ class MessageOutbox {
         String licensePlate = VehicleSummary.from(vehicle).licensePlate();
         if (!message.getKind().isAboutAppointment()) {
             LocalDate today = LocalDate.ofInstant(now, shop.getTimeZone());
-            return findDue(message, today, now)
+            return findDue(message, shop, today, now)
                     .map(item -> new Content(
                             writer.remindOf(item, licensePlate, vehicle.getMileageKm(), today, shop),
                             item.dueOn(),
@@ -214,10 +219,12 @@ class MessageOutbox {
     }
 
     /** Asks what the planner has asked. So a vehicle that was sold, and a day that was changed, are not found any more. */
-    private Optional<DueItem> findDue(CustomerMessage message, LocalDate today, Instant now) {
+    private Optional<DueItem> findDue(CustomerMessage message, Shop shop, LocalDate today, Instant now) {
         MessageKind kind = message.getKind();
         var history = new TellingHistory(
-                messages.findPastOf(List.of(message.getVehicleId()), now.minus(DueVehicles.HISTORY)));
+                messages.findPastOf(List.of(message.getVehicleId()), now.minus(DueVehicles.HISTORY)).stream()
+                        .filter(other -> !other.id().equals(message.getId()))
+                        .toList());
         return items
                 .findOf(
                         message.getVehicleId(),
@@ -227,21 +234,23 @@ class MessageOutbox {
                 .stream()
                 .filter(item -> item.topic().customerId().equals(message.getCustomerId())
                         && item.topic().subjectId().equals(message.getSubjectId())
-                        && ReminderWindow.of(item, today)
-                                .filter(window -> window.occasion().equals(message.getOccasion()))
-                                .isPresent()
-                        && !history.wasCalledAbout(item.topic()))
+                        && whatToTell
+                                .remindOf(item, history, shop, now)
+                                .filter(planned -> planned.occasion().equals(message.getOccasion()))
+                                .isPresent())
                 .findFirst();
     }
 
     private Optional<AppointmentNews> remindOf(AnnouncedVisit visit, CustomerMessage message, Shop shop, Instant now) {
-        boolean told =
-                messages.findAboutVisits(List.of(visit.id()), MessagePlanner.dayBefore(visit.startsAt(), shop)).stream()
-                        .anyMatch(other -> !other.id().equals(message.getId()));
-        if (told
-                || visit.status() != AppointmentStatus.CONFIRMED
-                || !visit.startsAt().isAfter(now)
-                || !visit.startsAt().toString().equals(message.getOccasion())) {
+        List<VisitMessage> others = messages.findAboutVisits(List.of(visit.id()), Instant.EPOCH).stream()
+                .filter(other -> !other.id().equals(message.getId()))
+                .toList();
+        var coming = new ComingVisit(visit.id(), visit.vehicleId(), visit.customerId(), visit.startsAt());
+        if (visit.status() != AppointmentStatus.CONFIRMED
+                || whatToTell
+                        .remindOf(coming, others, shop, now)
+                        .filter(planned -> planned.occasion().equals(message.getOccasion()))
+                        .isEmpty()) {
             return Optional.empty();
         }
         LocalDate today = LocalDate.ofInstant(now, shop.getTimeZone());
@@ -322,8 +331,9 @@ class MessageOutbox {
                 .ifPresent(visit -> announcements.note(visit.id(), announced.before()));
     }
 
+    /** A notice that nobody has sent in time is still news to the customer, so somebody has to call. */
     private static void giveUp(CustomerMessage message) {
-        if (message.wasTried()) {
+        if (message.wasTried() || message.getKind() == MessageKind.APPOINTMENT) {
             message.fail(MessageReason.GAVE_UP);
         } else {
             message.skip(MessageReason.CHANGED);

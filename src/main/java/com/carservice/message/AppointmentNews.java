@@ -16,13 +16,14 @@ import org.jspecify.annotations.Nullable;
 record AppointmentNews(
         MessageText text, Instant startsAt, @Nullable Instant countsOn) {
 
-    static Optional<AppointmentNews> of(AnnouncedVisit visit, Instant now) {
+    /** @param leaves when the customer would hear of it. A time that has come by then is no news any more */
+    static Optional<AppointmentNews> of(AnnouncedVisit visit, Instant leaves) {
         Instant announced = visit.announcedStartsAt();
-        if (visit.status() == AppointmentStatus.CANCELLED && announced != null && announced.isAfter(now)) {
+        if (visit.status() == AppointmentStatus.CANCELLED && announced != null && announced.isAfter(leaves)) {
             return Optional.of(new AppointmentNews(MessageText.APPOINTMENT_CANCELLED, announced, null));
         }
         if (visit.status() != AppointmentStatus.CONFIRMED
-                || !visit.startsAt().isAfter(now)
+                || !visit.startsAt().isAfter(leaves)
                 || visit.startsAt().equals(announced)) {
             return Optional.empty();
         }

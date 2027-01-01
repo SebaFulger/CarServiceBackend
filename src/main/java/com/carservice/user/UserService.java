@@ -87,6 +87,8 @@ class UserService {
         if (!user.isActive()) {
             emails.forgetSentTo(user.getEmail());
             events.publishEvent(new UserLostAccess(id));
+        } else if (!user.canBeBooked()) {
+            events.publishEvent(new UserCannotBeBooked(id));
         }
         return UserResponse.from(user);
     }

@@ -72,7 +72,7 @@ class GrowingDataIT {
             PUT /vehicles/{id}                   | 200 rules and its 500 newest mileages
             DELETE /vehicles/{id}                | files, links, jobs and appointments go in one statement each. Locks the few colleagues who are busy with it
             POST /vehicles/vin-check             | a fixed few rows
-            PUT /vehicles/{id}/customer          | links, past work and appointments change in one statement each. Locks the few colleagues who are busy with it
+            PUT /vehicles/{id}/customer          | links, past work and appointments change in one statement each, and the next 100 appointments are announced. Locks the few colleagues who are busy with it
             GET /vehicles/{id}/maintenance       | the 200 that are due first
             PUT /vehicles/{id}/maintenance/{jobTemplateId} | 200 rules and the 500 newest mileages of the vehicle
             DELETE /vehicles/{id}/maintenance/{jobTemplateId} | a fixed few rows

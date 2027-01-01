@@ -86,6 +86,13 @@ interface AppointmentRepository extends Repository<Appointment, UUID> {
             where a.mechanicId = :mechanicId and a.startsAt > :now""")
     void takeFutureOnesFrom(UUID mechanicId, Instant now);
 
+    /** The next ones first. */
+    @Query("""
+            select a.id from Appointment a
+            where a.vehicleId = :vehicleId and a.customerId is not distinct from :customerId and a.startsAt > :now
+            order by a.startsAt, a.id""")
+    List<UUID> findComing(UUID vehicleId, @Nullable UUID customerId, Instant now, Limit limit);
+
     @Modifying
     @Query("""
             update versioned Appointment a set a.customerId = :to, a.announcedStartsAt = null, a.updatedAt = :now

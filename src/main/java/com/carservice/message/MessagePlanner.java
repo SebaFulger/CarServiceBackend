@@ -9,7 +9,6 @@ import com.carservice.customer.ContactChannel;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -27,7 +26,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class MessagePlanner {
 
-    private static final Duration BETWEEN_TWO_ABOUT_ONE_WORK = Duration.ofDays(60);
     private static final Limit MOST_VISITS = Limit.of(2_000);
 
     private final DueItems items;
@@ -36,7 +34,7 @@ class MessagePlanner {
     private final Announcements announcements;
     private final ShopSettingsRepository settings;
     private final ShopRepository shops;
-    private final SendingHours hours;
+    private final WhatToTell whatToTell;
     private final Clock clock;
 
     MessagePlanner(
@@ -46,7 +44,7 @@ class MessagePlanner {
             Announcements announcements,
             ShopSettingsRepository settings,
             ShopRepository shops,
-            SendingHours hours,
+            WhatToTell whatToTell,
             Clock clock) {
         this.items = items;
         this.due = due;
@@ -54,7 +52,7 @@ class MessagePlanner {
         this.announcements = announcements;
         this.settings = settings;
         this.shops = shops;
-        this.hours = hours;
+        this.whatToTell = whatToTell;
         this.clock = clock;
     }
 
@@ -129,28 +127,10 @@ class MessagePlanner {
         if (found.isEmpty()) {
             return Stream.empty();
         }
-        LocalDate today = LocalDate.ofInstant(now, shop.getTimeZone());
         var history = new TellingHistory(messages.findPast(now.minus(DueVehicles.HISTORY)));
-        List<PlannedMessage> planned = new ArrayList<>();
-        for (DueItem item : found) {
-            ReminderWindow window = ReminderWindow.of(item, today).orElse(null);
-            if (window == null
-                    || history.has(item.topic(), window.occasion())
-                    || history.wasCalledAbout(item.topic())
-                    || history.heardOfWorkSince(item.topic(), now.minus(BETWEEN_TWO_ABOUT_ONE_WORK))) {
-                continue;
-            }
-            Instant leaves =
-                    hours.firstFrom(now, shop.getTimeZone(), item.topic().kind());
-            Instant tooLate = startOf(window.lastDay().plusDays(1), shop);
-            if (leaves.isBefore(tooLate)) {
-                planned.add(PlannedMessage.about(item.topic(), window.occasion(), item.dueOn(), leaves, tooLate));
-            }
-        }
-        return planned.stream();
+        return found.stream().flatMap(item -> whatToTell.remindOf(item, history, shop, now).stream());
     }
 
-    /** Unless their customers have heard of them on the day before, or on the day itself. */
     private Stream<PlannedMessage> planVisits(List<ComingVisit> visits, Shop shop, Instant now) {
         if (visits.isEmpty()) {
             return Stream.empty();
@@ -158,26 +138,7 @@ class MessagePlanner {
         LocalDate yesterday = LocalDate.ofInstant(now, shop.getTimeZone()).minusDays(1);
         List<VisitMessage> told = messages.findAboutVisits(
                 visits.stream().map(ComingVisit::appointmentId).toList(), startOf(yesterday, shop));
-        Instant leaves = hours.firstFrom(now, shop.getTimeZone(), MessageKind.APPOINTMENT_REMINDER);
-        return visits.stream()
-                .filter(visit -> leaves.isBefore(visit.startsAt()))
-                .filter(visit -> told.stream()
-                        .noneMatch(message -> message.appointmentId().equals(visit.appointmentId())
-                                && !message.at().isBefore(dayBefore(visit.startsAt(), shop))))
-                .map(visit -> new PlannedMessage(
-                        visit.customerId(),
-                        visit.vehicleId(),
-                        MessageKind.APPOINTMENT_REMINDER,
-                        visit.appointmentId(),
-                        visit.startsAt().toString(),
-                        LocalDate.ofInstant(visit.startsAt(), shop.getTimeZone()),
-                        leaves,
-                        visit.startsAt()));
-    }
-
-    /** When it begins, on the clock of the shop. A customer who has heard of an appointment since needs no reminder. */
-    static Instant dayBefore(Instant startsAt, Shop shop) {
-        return startOf(LocalDate.ofInstant(startsAt, shop.getTimeZone()).minusDays(1), shop);
+        return visits.stream().flatMap(visit -> whatToTell.remindOf(visit, told, shop, now).stream());
     }
 
     private static Instant startOf(LocalDate day, Shop shop) {
