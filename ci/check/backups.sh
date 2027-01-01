@@ -70,6 +70,24 @@ letters_to() { server exec -T mail wget -q -O - "http://127.0.0.1:8025/api/v1/se
 got_one() { [[ $(letters_to "$1") == 1 ]]; }
 told() { sql "SELECT status || coalesce(' ' || reason, '') FROM customer_messages JOIN customers ON customers.id = customer_id WHERE name = '$1'"; }
 is_sent() { [[ $(told waiting) == SENT && $(told unplanned) == SENT ]]; }
+# The kinds of messages that the shop $1 has switched on, and the consents of "moves" and "stays" that are left.
+notices() {
+  sql "SELECT concat_ws(' ', CASE WHEN notify_appointments THEN 'appointments' END, CASE WHEN notify_insurance THEN 'insurance' END,
+                        CASE WHEN notify_road_tax THEN 'road tax' END) FROM shop_settings WHERE shop_id = '$1'"
+}
+consents() {
+  sql "SELECT string_agg(concat_ws(' ', name, CASE WHEN email_consent_at IS NOT NULL THEN 'email' END,
+                                   CASE WHEN sms_consent_at IS NOT NULL THEN 'sms' END), ', ' ORDER BY name)
+       FROM customers WHERE name IN ('moves', 'stays')"
+}
+# message <digit> <status> <reason>: one to "refused", under the same id before and after the backup.
+message() {
+  sql "INSERT INTO customer_messages (id, shop_id, customer_id, vehicle_id, kind, subject_id, occasion, about_on, channel, recipient,
+                                      status, reason, due_at, expires_at, attempts, parts, created_at)
+       SELECT '00000000-0000-7000-b000-00000000000$1', shop_id, id, id, 'INSPECTION', id, '$1', current_date, 'EMAIL', email,
+              '$2', $3, now(), now() + interval '1 day', 1, 0, now() FROM customers WHERE name = 'refused'"
+}
+refusals() { sql "SELECT count(*) FROM customer_messages WHERE recipient = 'refused@customer.test' AND reason = 'ADDRESS_REFUSED'"; }
 said_no() { sql "SELECT email_consent_at IS NULL AND messages_stopped_at IS NOT NULL FROM customers WHERE name = 'refuses'"; }
 is_restored() { [[ $(told waiting) == 'SKIPPED RESTORED' && $(told unplanned) == 'SKIPPED RESTORED' ]]; }
 discard() { on_server "$ANSWERS/server/releases/r1-1/discard-unknown-files.sh" "$ANSWERS/bucket" >"$ANSWERS/discard" 2>&1; }
@@ -102,17 +120,23 @@ sql "INSERT INTO shops (id, name, currency, time_zone, status, closed_at, versio
                   ('$suspended', 'suspended', 'ACTIVE', NULL)) AS s (id, name, status, closed_at)"
 # Two customers hear of their appointment. Then the clock goes back to before that, for the backup: one message waits, and the
 # other is not planned yet.
-sql "INSERT INTO shop_settings (id, shop_id, notify_appointments, version, created_at, updated_at) VALUES ('$shop', '$shop', true, 0, now(), now())"
+sql "INSERT INTO shop_settings (id, shop_id, notify_appointments, notify_insurance, version, created_at, updated_at)
+     VALUES ('$shop', '$shop', true, true, 0, now(), now())"
 comes_tomorrow 1 waiting
 comes_tomorrow 2 unplanned
 sql "INSERT INTO customers (id, shop_id, name, email, email_consent_at, version, created_at, updated_at)
-     VALUES ('00000000-0000-7000-a000-000000000009', '$shop', 'refuses', 'refuses@customer.test', now(), 0, now(), now())"
+     VALUES ('00000000-0000-7000-a000-000000000009', '$shop', 'refuses', 'refuses@customer.test', now(), 0, now(), now()),
+            ('00000000-0000-7000-a000-000000000008', '$shop', 'refused', 'refused@customer.test', now(), 0, now(), now());
+     INSERT INTO customers (id, shop_id, name, email, phone, email_consent_at, sms_consent_at, version, created_at, updated_at)
+     SELECT id::uuid, '$shop', name, name || '@customer.test', '0744 111 222', now(), now(), 0, now(), now()
+     FROM (VALUES ('00000000-0000-7000-a000-000000000006', 'stays'), ('00000000-0000-7000-a000-000000000007', 'moves')) AS c (id, name)"
 { wait_for got_one waiting && wait_for got_one unplanned; } || fail "nobody is told of an appointment tomorrow: $(told waiting), $(told unplanned)"
 wait_for is_sent || fail "messages that arrived are $(told waiting), $(told unplanned)"
 server stop api >/dev/null 2>&1
 sent=$(sql "SELECT jsonb_agg(m) FROM customer_messages m")
 sql "DELETE FROM customer_messages WHERE customer_id <> '00000000-0000-7000-a000-000000000001';
      UPDATE customer_messages SET status = 'WAITING', sent_at = NULL, link_hash = NULL, attempts = 0, due_at = now()"
+message 1 WAITING NULL
 night_falls
 wait_for is_saved || fail "nobody made a backup in the night"
 sql "DELETE FROM customer_messages;
@@ -130,7 +154,9 @@ ok "every night has one backup, made by a role that can only read"
 
 head -c $(($(wc -c <"$good") * 9 / 10)) "$good" >"$backups/half.dump"
 # Since then the photo was deleted, there is a new one and a new logo, an upload broke off, a customer was erased, and one
-# has used the link that stops messages.
+# has used the link that stops messages. Another one has a new address and a new phone and has agreed again, and the address
+# of a third one was refused. The shop has switched off messages about insurance and switched on those about road tax, and
+# another one has saved its settings for the first time.
 sql "UPDATE shops SET name = 'After', logo_key = '$new_logo' WHERE id = '$shop';
      UPDATE shops SET status = 'SUSPENDED', closed_at = '$day 12:00Z', updated_at = now() WHERE id = '$closed';
      UPDATE shops SET status = 'ACTIVE', closed_at = NULL, updated_at = now() WHERE id = '$opened';
@@ -140,8 +166,15 @@ sql "UPDATE shops SET name = 'After', logo_key = '$new_logo' WHERE id = '$shop';
      VALUES ('$photo', now() + interval '20 days', '$shop', 1), ('$logo', now() + interval '20 days', '$shop', 1),
             ('$half_sent', now() + interval '1 hour', '$shop', 1);
      UPDATE customers SET email_consent_at = NULL, messages_stopped_at = now(), updated_at = now() WHERE name = 'refuses';
+     UPDATE customers SET email = 'moved@customer.test', phone = '0744 333 444', email_consent_at = now(), sms_consent_at = now(),
+                          updated_at = now() WHERE name = 'moves';
+     UPDATE customers SET phone = '+40744111222', updated_at = now() WHERE name = 'stays';
+     UPDATE shop_settings SET notify_insurance = false, notify_road_tax = true, version = version + 1, updated_at = now() WHERE shop_id = '$shop';
+     INSERT INTO shop_settings (id, shop_id, notify_road_tax, version, created_at, updated_at) VALUES ('$opened', '$opened', true, 0, now(), now());
      INSERT INTO erasures (subject, kind, shop_id, erased_at) VALUES (gen_random_uuid(), 'CUSTOMER', '$shop', now())"
 attach "$new_photo"
+message 1 FAILED "'ADDRESS_REFUSED'"
+message 2 FAILED "'ADDRESS_REFUSED'"
 
 if restore "$backups/half.dump"; then fail "restore.sh accepts half a file"; fi
 [[ $(sql "SELECT name FROM shops WHERE id = '$shop'") == After ]] || fail "restore.sh changed the database before it had read the whole file"
@@ -169,9 +202,12 @@ ok "a backup can be restored, half a one is refused, and nobody who was erased i
 
 wait_for is_restored || fail "after a restore, what may have been sent is $(told waiting) and $(told unplanned)"
 [[ $(said_no) == t ]] || fail "somebody who stopped the messages after the backup gets them again"
+[[ $(notices "$shop") == appointments ]] || fail "insurance was switched off after the backup and road tax on, and after a restore the shop writes about: $(notices "$shop")"
+[[ $(consents) == 'moves, stays email sms' ]] || fail "one customer has another address since the backup, and after a restore the consents are: $(consents)"
+[[ $(refusals) == 2 ]] || fail "of 2 messages whose address was refused after the backup, a restore knows $(refusals)"
 [[ $(sql "SELECT count(*) FROM shops LEFT JOIN shop_settings ON shop_id = shops.id WHERE shop_id IS NULL") == 0 ]] \
   || fail "a shop that may have switched its messages on after the backup was not held"
-grep -q 'are not sent: 1\.' "$ANSWERS/restore" || fail "restore.sh does not say how many messages it has dropped: $(cat "$ANSWERS/restore")"
+grep -q 'are not sent: 2\.' "$ANSWERS/restore" || fail "restore.sh does not say how many messages it has dropped: $(cat "$ANSWERS/restore")"
 # Only a new message shows that they leave again, and that the ones above had their chance.
 comes_tomorrow 3 later
 wait_for got_one later || fail "after a restore, no message leaves any more: $(told later)"
@@ -190,6 +226,9 @@ restore "$replaced" || { cat "$ANSWERS/restore" >&2; fail "a restore cannot be u
 [[ $(sql "SELECT name || count(attachments.id) FROM shops JOIN attachments ON shop_id = shops.id GROUP BY name") == After1 ]] || fail "after undoing a restore, something is missing"
 [[ $(goes_in_30_days) == "$nobodys" ]] || fail "undoing a restore deletes these files: $(goes_in_30_days)"
 [[ $(waiting '0 hours' '1 hour') == "$half_sent" ]] || fail "undoing a restore changes when a broken upload is deleted"
+[[ $(notices "$shop") == 'appointments road tax' && $(notices "$opened") == 'road tax' ]] \
+  || fail "after undoing a restore, the two shops write about: $(notices "$shop") and $(notices "$opened")"
+[[ $(consents) == 'moves email sms, stays email sms' ]] || fail "after undoing a restore, the consents are: $(consents)"
 ok "a file that the database in use knows stays, all others go after 30 days, also when a restore is undone"
 
 # The files of both restores still say that this shop is closed. Only the newest state counts.

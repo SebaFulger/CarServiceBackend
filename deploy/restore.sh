@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Puts a backup in the place of the database: restore.sh <file>. It saves what is there now, ends all sessions, and
-# keeps what has to outlive it: who was erased, which shops are closed or suspended, and which files there are. No customer
-# gets a message twice. After a failure run it again, also with another file. See docs/runbook.md.
+# keeps what has to outlive it: who was erased, which shops are closed or suspended, every no to messages, and which files
+# there are. No customer gets a message twice. After a failure run it again, also with another file. See docs/runbook.md.
 set -euo pipefail
 
 if [[ $# -ne 1 || ! -f $1 ]]; then
@@ -42,7 +42,10 @@ compose stop api backups
 # After a failed try there may be no database.
 if [[ $(sql --command "SELECT count(*) FROM pg_database WHERE datname = 'carservice'") == 1 ]]; then
   echo "Saving what is there now"
-  in_database pg_dump --username postgres --format custom carservice >"$home/backups/unfinished"
+  if ! in_database pg_dump --username postgres --format custom carservice >"$home/backups/unfinished"; then
+    echo "The database that is there cannot be read. docs/runbook.md says what to do, under 'If the old database cannot be read'." >&2
+    exit 1
+  fi
   mv "$home/backups/unfinished" "$home/backups/$(date -u +%Y%m%dT%H%M%SZ)-restore.dump"
 fi
 
@@ -75,12 +78,26 @@ in_replaced() {
   done | sort -u
 }
 
+# with_carried <columns> <rows>: runs the statement it reads next to a table "carried" that has these rows. The statement
+# prints a number, and without any rows it is 0. An error must not show the row, which can have an address.
+with_carried() {
+  if [[ -z $2 ]]; then
+    cat >/dev/null
+    echo 0
+    return
+  fi
+  {
+    printf '%s\n' '\set VERBOSITY terse' "CREATE TEMPORARY TABLE carried ($1);" 'COPY carried FROM STDIN;' "$2" '\.'
+    cat
+  } | sql --dbname carservice --single-transaction
+}
+
 # After a restore nobody may be told a second time what they were told after the backup, or again after they said no (ADR
 # 0023). So what waits is dropped, and the mark has the API note what is due without sending it. A shop without settings
 # gets the usual ones for that, because it may have made them after the backup. RestoredMessagesIT runs the same statements.
 has_messages() { sql --dbname carservice --command "SELECT to_regclass('customer_messages') IS NOT NULL"; }
 quieten_messages() {
-  local dropped consents refused
+  local dropped rows silenced said_no moved refused
   dropped=$(sql --dbname carservice --single-transaction <<'SQL'
 INSERT INTO opening_hours (id, shop_id, weekday, opens, closes)
 SELECT gen_random_uuid(), shops.id, weekday, '08:00', '17:00' FROM shops, generate_series(1, 5) AS weekday
@@ -95,14 +112,32 @@ SQL
   )
   echo "Messages to customers that waited and are not sent: $dropped. The shops find whom to call on their list."
 
-  consents=$(in_replaced customers id sms_consent_at email_consent_at marketing_consent_at messages_stopped_at updated_at)
-  if [[ -z $consents ]]; then return; fi
-  refused=$(sql --dbname carservice --single-transaction <<SQL
-CREATE TEMPORARY TABLE carried (id uuid, sms_consent_at timestamptz, email_consent_at timestamptz,
-                                marketing_consent_at timestamptz, messages_stopped_at timestamptz, updated_at timestamptz);
-COPY carried FROM STDIN;
-$consents
-\.
+  # A restore must not let anything leave that was stopped after the backup. What was allowed after it has to be allowed
+  # again: of two states the stricter one counts here. A row with version 0 was saved once and has switched nothing off. It can
+  # be from the statement above, and would silence a shop when a restore is undone.
+  rows=$(in_replaced shop_settings shop_id notify_appointments notify_inspection notify_insurance notify_road_tax \
+    notify_maintenance updated_at version)
+  silenced=$(with_carried 'shop_id uuid, appointments boolean, inspection boolean, insurance boolean, road_tax boolean,
+                           maintenance boolean, updated_at timestamptz, version integer' "$rows" <<'SQL'
+WITH changed AS (
+  UPDATE shop_settings AS kept
+     SET notify_appointments = notify_appointments AND appointments, notify_inspection = notify_inspection AND inspection,
+         notify_insurance = notify_insurance AND insurance, notify_road_tax = notify_road_tax AND road_tax,
+         notify_maintenance = notify_maintenance AND maintenance, updated_at = newest.updated_at, version = kept.version + 1
+    FROM (SELECT DISTINCT ON (shop_id) * FROM carried WHERE version > 0 ORDER BY shop_id, updated_at DESC) AS newest
+   WHERE kept.shop_id = newest.shop_id AND newest.updated_at > kept.updated_at
+     AND (notify_appointments AND NOT appointments OR notify_inspection AND NOT inspection
+          OR notify_insurance AND NOT insurance OR notify_road_tax AND NOT road_tax
+          OR notify_maintenance AND NOT maintenance)
+  RETURNING 1)
+SELECT count(*) FROM changed;
+SQL
+  )
+  echo "Shops that switched off some of their messages after the backup, and have them off again: $silenced."
+
+  rows=$(in_replaced customers id sms_consent_at email_consent_at marketing_consent_at messages_stopped_at updated_at)
+  said_no=$(with_carried 'id uuid, sms_consent_at timestamptz, email_consent_at timestamptz,
+                          marketing_consent_at timestamptz, messages_stopped_at timestamptz, updated_at timestamptz' "$rows" <<'SQL'
 WITH changed AS (
   UPDATE customers
      SET sms_consent_at = CASE WHEN newest.sms_consent_at IS NOT NULL THEN customers.sms_consent_at END,
@@ -121,7 +156,44 @@ WITH changed AS (
 SELECT count(*) FROM changed;
 SQL
   )
-  echo "Customers who said no to messages after the backup, and still do: $refused."
+  echo "Customers who said no to messages after the backup, and still do: $said_no."
+
+  # A consent is for one address, and the backup brings the old one back. Whose it is by now nobody knows. The statement
+  # above can have moved updated_at to that of the newest row, so here the same time counts too.
+  rows=$(in_replaced customers id email phone updated_at)
+  moved=$(with_carried 'id uuid, email text, phone text, updated_at timestamptz' "$rows" <<'SQL'
+WITH changed AS (
+  UPDATE customers
+     SET email_consent_at = CASE WHEN customers.email IS NOT DISTINCT FROM newest.email THEN email_consent_at END,
+         sms_consent_at = CASE WHEN phone_key(customers.phone) IS NOT DISTINCT FROM phone_key(newest.phone) THEN sms_consent_at END,
+         updated_at = newest.updated_at, version = version + 1
+    FROM (SELECT DISTINCT ON (id) * FROM carried ORDER BY id, updated_at DESC) AS newest
+   WHERE customers.id = newest.id AND newest.updated_at >= customers.updated_at
+     AND (email_consent_at IS NOT NULL AND customers.email IS DISTINCT FROM newest.email
+          OR sms_consent_at IS NOT NULL AND phone_key(customers.phone) IS DISTINCT FROM phone_key(newest.phone))
+  RETURNING 1)
+SELECT count(*) FROM changed;
+SQL
+  )
+  echo "Customers with another email or phone since the backup, whose consent for the old one has ended: $moved."
+
+  # That an address was refused is known only from the message. It can be one that waited in the backup.
+  rows=$(in_replaced customer_messages reason id shop_id customer_id vehicle_id kind subject_id occasion about_on channel \
+    recipient status due_at expires_at attempts parts created_at | awk -F '\t' '$1 == "ADDRESS_REFUSED" && $4 != "\\N"')
+  refused=$(with_carried 'reason text, id uuid, shop_id uuid, customer_id uuid, vehicle_id uuid, kind text, subject_id uuid,
+                          occasion text, about_on date, channel text, recipient text, status text, due_at timestamptz,
+                          expires_at timestamptz, attempts integer, parts smallint, created_at timestamptz' "$rows" <<'SQL'
+DELETE FROM carried WHERE NOT EXISTS (SELECT FROM customers WHERE shop_id = carried.shop_id AND id = carried.customer_id);
+DELETE FROM customer_messages AS kept USING carried WHERE kept.id = carried.id AND kept.reason IS DISTINCT FROM 'ADDRESS_REFUSED';
+WITH added AS (
+  INSERT INTO customer_messages (reason, id, shop_id, customer_id, vehicle_id, kind, subject_id, occasion, about_on, channel,
+                                 recipient, status, due_at, expires_at, attempts, parts, created_at)
+  SELECT * FROM carried ON CONFLICT DO NOTHING
+  RETURNING 1)
+SELECT count(*) FROM added;
+SQL
+  )
+  echo "Messages whose address was refused after the backup, so that nobody writes there again: $refused."
 }
 
 echo "Restoring $file"
@@ -141,11 +213,7 @@ if [[ $(sql --dbname carservice --command "SELECT count(*) FROM information_sche
          WHERE table_name = 'shops' AND column_name = 'closed_at'") == 0 ]]; then
   echo "This backup is from before shops could be closed. Look yourself which of them should be closed or suspended."
 elif [[ -n $states ]]; then
-  carried=$(sql --dbname carservice --single-transaction <<SQL
-CREATE TEMPORARY TABLE carried (id uuid, status text, closed_at timestamptz, updated_at timestamptz);
-COPY carried FROM STDIN;
-$states
-\.
+  carried=$(with_carried 'id uuid, status text, closed_at timestamptz, updated_at timestamptz' "$states" <<'SQL'
 WITH changed AS (
   UPDATE shops SET status = newest.status, closed_at = newest.closed_at, updated_at = newest.updated_at, version = version + 1
     FROM (SELECT DISTINCT ON (id) * FROM carried ORDER BY id, updated_at DESC) AS newest
