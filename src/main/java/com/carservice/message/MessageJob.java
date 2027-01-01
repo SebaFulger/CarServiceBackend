@@ -74,7 +74,7 @@ class MessageJob {
         }
     }
 
-    /** One at a time: whatever is taken when the API stops stays without an answer. */
+    /** One at a time: whatever is taken when the API stops stays without an answer. One that fails does not hold up the rest. */
     @Scheduled(cron = "${app.messages.send-cron}")
     void sendDue() {
         List<DueMessage> all = queue.findDue();
@@ -84,7 +84,14 @@ class MessageJob {
         SmsRoom room = queue.smsRoom();
         for (DueMessage due : all) {
             var run = new SendingRun(pausedUntil, room);
-            if (TenantScope.inShop(due.shopId(), () -> send(due, run))) {
+            boolean smsMayHaveLeft;
+            try {
+                smsMayHaveLeft = TenantScope.inShop(due.shopId(), () -> send(due, run));
+            } catch (RuntimeException e) {
+                log.error("Could not note what became of message {}", due.id(), e);
+                smsMayHaveLeft = true;
+            }
+            if (smsMayHaveLeft) {
                 room = queue.smsRoom();
             }
         }
