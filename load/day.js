@@ -6,7 +6,7 @@ import { check, sleep } from 'k6';
 import exec from 'k6/execution';
 import http from 'k6/http';
 import { SharedArray } from 'k6/data';
-import { Counter } from 'k6/metrics';
+import { Counter, Trend } from 'k6/metrics';
 
 const SITE = __ENV.SITE || 'https://carservice.test:8443';
 const API = `${SITE}/api/v1`;
@@ -20,15 +20,27 @@ const RUN = __ENV.RUN || 'by hand';
 const MINUTES = Number(__ENV.MINUTES || 5);
 
 // Everybody signs in first, and the caches fill up. Nothing of that is counted.
-const WARM_UP = 180;
+const WARM_UP = __ENV.PROFILE === 'flood' ? 60 : 180;
 const STEP = 90;
 const phases = {
-  day: [{ name: 'day', rate: RATE, seconds: MINUTES * 60 }],
-  // What the plan for Phase 6 asks for.
-  long: [{ name: 'day', rate: RATE, seconds: 900 }, { name: 'twice as much', rate: RATE * 2, seconds: 300 }],
+  day: [{ name: 'day', rate: RATE, seconds: MINUTES * 60, counts: true }],
+  // What the plan for Phase 6 asks for. run.sh makes a backup at the beginning of the second part (ADR 0028).
+  long: [
+    { name: 'day', rate: RATE, seconds: 600, counts: true },
+    { name: 'day with a backup', rate: RATE, seconds: 300, counts: true },
+    { name: 'twice as much', rate: RATE * 2, seconds: 300 },
+  ],
   ramp: [1, 2, 3, 4, 5, 6, 8, 10].map((times) => ({ name: `x${times}`, rate: RATE * times, seconds: STEP })),
+  // 50 people at work. run.sh starts the attacker when the phase with so many addresses begins.
+  flood: [
+    { name: 'before', rate: 3, seconds: 60 },
+    { name: '5 addresses', rate: 3, seconds: 90 },
+    { name: 'after 5', rate: 3, seconds: 60 },
+    { name: '20 addresses', rate: 3, seconds: 120 },
+    { name: 'after 20', rate: 3, seconds: 120 },
+  ],
 }[__ENV.PROFILE || 'day'];
-const breaks = __ENV.PROFILE === 'ramp';
+const breaks = ['ramp', 'flood'].includes(__ENV.PROFILE);
 
 const shops = new SharedArray('shops', () => JSON.parse(open('/results/people.json')));
 
@@ -36,7 +48,7 @@ const NORMAL = [
   'sign in', 'refresh', 'today: numbers', 'today: appointments', 'today: open jobs', 'today: to call',
   'vehicles: list', 'vehicles: search', 'search everything', 'customers: list', 'jobs: list', 'jobs: search',
   'vehicle', 'vehicle: timeline', 'vehicle: maintenance', 'vehicle: appointments', 'vehicle: outlook', 'vehicle: files',
-  'vehicle: links', 'job', 'job: files', 'job: links', 'job: types', 'job: team', 'job: save', 'job: change',
+  'vehicle: links', 'job', 'job: files', 'job: types', 'job: team', 'job: save', 'job: change',
   'calendar: week', 'calendar: month', 'calendar: settings', 'appointment: save', 'appointment', 'customer: save', 'vehicle: save',
   'due vehicles', 'messages', 'report: 12 months', 'report: month', 'web app', 'phone copy',
 ];
@@ -46,8 +58,7 @@ const LIMITS = { 'PDF of a job': 2000, 'PDF of a vehicle': 2000, CSV: 5000, 'pho
 
 const thresholds = { dropped_iterations: ['count<1'], checks: ['rate>0.999'], jobs_saved: ['count>=0'] };
 const limit = (metric, threshold) => (thresholds[metric] = [threshold]);
-for (const { name: phase } of phases) {
-  const counts = phase === 'day';
+for (const { name: phase, counts } of phases) {
   limit(`http_reqs{phase:${phase}}`, 'count>0');
   limit(`http_req_failed{phase:${phase}}`, 'rate<0.001');
   limit(`http_req_duration{phase:${phase},kind:normal}`, counts ? 'p(95)<300' : 'max>=0');
@@ -61,12 +72,15 @@ for (const { name: phase } of phases) {
   }
 }
 if (breaks) {
-  // A ramp goes on until the server breaks. That is its result and not a failure.
+  for (const { name } of phases) limit(`trouble{phase:${name}}`, 'max>=0');
+  // These go on until the server breaks. That is their result and not a failure.
   for (const name of Object.keys(thresholds)) {
-    thresholds[name] = [name.startsWith('http_req_duration') ? 'max>=0' : /failed|checks/.test(name) ? 'rate>=0' : 'count>=0'];
+    thresholds[name] = [/duration|trouble/.test(name) ? 'max>=0' : /failed|checks/.test(name) ? 'rate>=0' : 'count>=0'];
   }
 }
 const jobsSaved = new Counter('jobs_saved');
+// How many seconds after the beginning of its phase a request failed or took longer than a second.
+const trouble = new Trend('trouble');
 
 export const options = {
   insecureSkipTLSVerify: true,
@@ -81,7 +95,7 @@ export const options = {
       // k6 takes only whole numbers.
       timeUnit: '1m',
       // Two or more people of each address. Idle ones take turns, so every shop opens the same number of screens.
-      preAllocatedVUs: ADDRESSES * 2,
+      preAllocatedVUs: __ENV.PROFILE === 'flood' ? 50 : ADDRESSES * 2,
       stages: [
         { duration: `${WARM_UP}s`, target: phases[0].rate * 60 },
         ...phases.flatMap(({ rate, seconds }) => [
@@ -107,18 +121,20 @@ function uuid() {
   return 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
 }
 
+/** Its name, and for how many seconds it has lasted. */
 function phaseNow() {
   let seconds = (Date.now() - exec.scenario.startTime) / 1000 - WARM_UP;
   for (const { name, seconds: length } of phases) {
-    if (seconds < 0) return 'warm-up';
-    if (seconds < length) return name;
+    if (seconds < 0) return ['warm-up', 0];
+    if (seconds < length) return [name, seconds];
     seconds -= length;
   }
-  return 'end';
+  return ['end', 0];
 }
 
 const paramsOf = (name, more = {}) => ({
   ...more,
+  timeout: '30s',
   headers: { Authorization: `Bearer ${session?.accessToken}`, 'Content-Type': 'application/json', ...more.headers },
   tags: { name, kind: name in LIMITS ? 'slow' : 'normal' },
 });
@@ -127,6 +143,8 @@ const paramsOf = (name, more = {}) => ({
 function load(...pages) {
   return http.batch(pages.map(([name, path]) => ['GET', API + path, null, paramsOf(name)])).map((answer, n) => {
     check(answer, { [`${pages[n][0]}: 200`]: ({ status }) => status === 200 });
+    if (answer.status !== 200 && !breaks) console.error(pages[n][0], answer.status, answer.body);
+    if (answer.status !== 200 || answer.timings.duration > 1000) trouble.add(phaseNow()[1]);
     return answer;
   });
 }
@@ -134,7 +152,7 @@ function load(...pages) {
 function send(method, name, path, body, more) {
   const answer = http.request(method, API + path, JSON.stringify(body), paramsOf(name, more));
   const fine = check(answer, { [`${name}: saved`]: ({ status }) => status >= 200 && status < 300 });
-  if (!fine && __ENV.DEBUG) console.error(name, answer.status, answer.body);
+  if (!fine && !breaks) console.error(name, answer.status, answer.body);
   return fine ? answer.json() : undefined;
 }
 
@@ -165,13 +183,14 @@ function wordsToFind() {
   return pick([plate, plate, customer, customer.split(' ')[1]]);
 }
 
+const linksOf = (id) => (me.role === 'READ_ONLY' ? [] : [['vehicle: links', `/share-links?vehicleId=${id}&size=100`]]);
 const ownWork = () => (me.role === 'MECHANIC' ? `&mechanicId=${me.id}` : '');
 
 function openJob(id) {
   const [job] = load(['job', `/service-records/${id}`]);
   if (job.status !== 200) return undefined;
   const { vehicle } = job.json();
-  load(['job: files', `/attachments?vehicleId=${vehicle.id}&serviceRecordId=${id}&size=24`], ['job: links', `/share-links?vehicleId=${vehicle.id}&size=100`]);
+  load(['job: files', `/attachments?vehicleId=${vehicle.id}&serviceRecordId=${id}&size=24`], ...linksOf(vehicle.id));
   return job.json();
 }
 
@@ -198,7 +217,7 @@ const screens = {
       ['vehicle: appointments', `/appointments?vehicleId=${id}&from=${today}&to=${day(365)}`],
       ['vehicle: outlook', `/vehicles/${id}/outlook`],
       ['vehicle: files', `/attachments?vehicleId=${id}&size=24`],
-      ['vehicle: links', `/share-links?vehicleId=${id}&size=100`],
+      ...linksOf(id),
     );
   }],
   vehicles: [5, () => load(['vehicles: list', `/vehicles?size=20&page=${pick([0, 0, 0, 1, 2])}`])],
@@ -333,6 +352,8 @@ function nextScreen() {
 http.setResponseCallback(http.expectedStatuses({ min: 200, max: 304 }));
 
 export function setup() {
+  // run.sh waits for this.
+  console.log('people begin');
   const answer = http.post(`${API}/admin/sessions`, JSON.stringify({ email: 'admin@load.test', password: PASSWORD }), {
     headers: { 'Content-Type': 'application/json' },
     tags: { name: 'admin: sign in', kind: 'slow' },
@@ -341,7 +362,7 @@ export function setup() {
 }
 
 export function openScreen(admin) {
-  exec.vu.metrics.tags.phase = phaseNow();
+  [exec.vu.metrics.tags.phase] = phaseNow();
   if (!session) {
     signIn();
     if (!session) return;
@@ -375,6 +396,8 @@ export function handleSummary({ metrics }) {
       const metric = `http_req_duration{phase:${phase},name:${name}`;
       lines.push(...row(name, `${metric}}`), ...row('  in the large shop', `${metric},shop:large}`));
     }
+    const last = metrics[`trouble{phase:${phase}}`]?.values;
+    if (breaks && last?.count) lines.push(`${last.count} answers were missing or took over a second, the last one ${Math.round(last.max)} s after this began`);
     lines.push('');
   }
   const dropped = metrics.dropped_iterations?.values.count;

@@ -3,9 +3,9 @@
 # numbers mean.
 #   run.sh up      starts the stack and fills it with 500 shops and a million jobs, in some ten minutes
 #   run.sh day     the busiest hour, eight minutes of it. Ends with an error if a limit is passed
-#   run.sh long    the same for 15 minutes, and then twice as much for 5
+#   run.sh long    the same for 15 minutes with a backup in them, and then twice as much for 5
 #   run.sh ramp    more and more until it breaks, 15 minutes
-#   run.sh flood   somebody fills the memory of nginx from several addresses, 5 minutes
+#   run.sh flood   somebody fills the memory of nginx from 5 addresses, and then from 20, nine minutes
 #   run.sh down    removes all of it
 # SERVER=small is 2 processors, SERVER=large is 4. RATE is how many screens are opened in a second.
 set -euo pipefail
@@ -33,7 +33,8 @@ psql() { compose exec -T db psql --username carservice --dbname carservice --qui
 # What a container mounts, so that an edited script counts at once.
 copy_scripts() {
   mkdir -p "$WORK/load" "$WORK/results"
-  cp load/*.js load/*.sh load/*.sql ci/check/pebble.json ci/check/pebble-ca.pem "$WORK/load"
+  rm -f "$WORK/results/messages"
+  cp load/*.js load/*.mjs load/*.sh load/*.sql ci/check/pebble.json ci/check/pebble-ca.pem "$WORK/load"
 }
 
 up() {
@@ -93,7 +94,10 @@ press() {
   local watcher=$! status=0 run saved stored
   disown
   run=$(date +%s)
-  PROFILE=$1 RUN=$run compose run --rm --no-TTY k6 || status=$?
+  PROFILE=$1 RUN=$run compose run --rm --no-TTY k6 2> >(tee "$WORK/results/messages" >&2) &
+  local people=$!
+  "during_$1"
+  wait "$people" || status=$?
   kill "$watcher"
   echo "The most that each container used at once, in percent of one processor, and of memory. Then connections to the database."
   sort -k2,2 -k3,3gr "$WORK/results/server.txt" | awk '!seen[$2]++ { $1 = ""; print " " $0 }'
@@ -102,17 +106,43 @@ press() {
     "SELECT count(*) || ' ' || count(DISTINCT description) FROM service_records WHERE description LIKE '%(load $run %' AND created_at > now() - interval '1 day'")
   echo "Jobs that people saved: $saved. In the database: ${stored% *}, and ${stored#* } different ones."
   # While it breaks, an answer may be lost after the job was saved.
-  if [[ $1 != ramp && $stored != "$saved $saved" ]]; then
+  if [[ $1 != ramp && $1 != flood && $stored != "$saved $saved" ]]; then
     echo "A job is missing or there twice." >&2
     status=1
   fi
   return "$status"
 }
 
+begun() { until grep -q 'people begin' "$WORK/results/messages" 2>/dev/null; do sleep 0.2; done; }
+during_day() { :; }
+during_ramp() { :; }
+# What deploy/backups.sh does for one, ten minutes after everybody has signed in.
+during_long() {
+  begun
+  sleep 780
+  echo "A backup begins at $(date +%T)"
+  compose exec -T backups sh -c 'pg_dump --format custom --file /backups/load.dump carservice && pg_restore --file /dev/null /backups/load.dump && ls -l /backups/load.dump && rm /backups/load.dump'
+  echo "and is done at $(date +%T)"
+}
+during_flood() {
+  begun
+  sleep 120
+  attack 5 88
+  sleep 62
+  attack 20 118
+}
+attack() {
+  echo "$1 addresses begin at $(date +%T)"
+  compose run --rm --no-TTY attacker "$1" "$2"
+  echo "and end at $(date +%T). Of nginx since it started:"
+  compose exec -T web cat /sys/fs/cgroup/memory.events | paste -s -d ' ' -
+  docker inspect --format '{{.Name}}: started {{.State.StartedAt}}, restarted {{.RestartCount}} times' carservice-load-{web,api,db}-1
+}
+
 command=${1-}
 case $command in
   up) up ;;
-  day | long | ramp) press "$command" ;;
+  day | long | ramp | flood) press "$command" ;;
   down)
     if [[ -f $WORK/.env ]]; then compose --profile clients down --volumes --remove-orphans --timeout 5; fi
     rm -rf "$WORK"
