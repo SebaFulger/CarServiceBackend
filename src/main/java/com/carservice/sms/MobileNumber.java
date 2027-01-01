@@ -5,10 +5,10 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** A number that can get an SMS: a Romanian mobile one, however people have written it. */
+/** A number that can get an SMS: a Romanian mobile one, however people have written it, also as +40 (0)744 123 456. */
 public final class MobileNumber {
 
-    private static final Pattern MOBILE = Pattern.compile("(?:\\+4|004|4)?(07[0-9]{8})");
+    private static final Pattern MOBILE = Pattern.compile("(?:(?:\\+|00)?40|\\+4|004|4)?(07[0-9]{8})");
 
     private MobileNumber() {}
 
