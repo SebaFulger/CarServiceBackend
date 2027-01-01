@@ -1,0 +1,14 @@
+Confirmă adresa pentru CarService
+
+Bună,
+
+Cineva a cerut un cont de service în CarService cu această adresă de email.
+Dacă ai fost tu, deschide linkul și alege numele service-ului și parola:
+
+{site}/confirm-registration#{token}
+
+Linkul merge 48 de ore, o singură dată. Dacă ai primit mai multe, merge oricare, nu doar cel mai nou.
+
+Dacă nu ai fost tu, nu face nimic. Fără confirmare nu se creează niciun cont.
+
+CarService

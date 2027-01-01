@@ -1,0 +1,15 @@
+Service-ul tău din CarService a fost închis
+
+Bună,
+
+Service-ul „{shop}” a fost închis în CarService. Nimeni nu mai poate intra în el, iar linkurile trimise clienților nu mai merg.
+
+Până pe {day} totul rămâne la noi. După aceea ștergem definitiv clienții, mașinile, lucrările, fișierele și conturile.
+
+Dacă voi l-ați închis, nu ai nimic de făcut.
+
+V-ați răzgândit? Scrie-ne la {support} înainte de această zi, chiar de pe această adresă de email. Îl putem deschide la loc, cu tot ce era în el.
+
+Nu l-ați închis voi? Atunci cineva știe parola unui proprietar. Alege-ți imediat altă parolă la {site}, cu „Ai uitat parola?”, spune-le și celorlalți proprietari să facă la fel, apoi scrie-ne la {support}.
+
+CarService

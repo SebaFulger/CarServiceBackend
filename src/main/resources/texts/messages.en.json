@@ -1,0 +1,21 @@
+{
+  "inspection": "the ITP inspection of {plate} expires on {day}.",
+  "insurance": "the RCA insurance of {plate} expires on {day}.",
+  "roadTax": "the road tax of {plate} expires on {day}.",
+  "maintenanceByDay": "{plate} is coming up to {work} ({day}).",
+  "maintenanceByKm": "{plate} is coming up to {work} ({km} km).",
+  "maintenanceByDayOrKm": "{plate} is coming up to {work} ({day} or {km} km).",
+  "maintenanceDayPassed": "{plate} is past its {work} ({day}).",
+  "maintenanceKmPassed": "{plate} is past its {work} ({km} km).",
+  "appointmentConfirmed": "we expect you on {weekday}, {day}, at {time} with {plate}.",
+  "appointmentTomorrow": "we expect you tomorrow, {day}, at {time} with {plate}.",
+  "appointmentMoved": "the appointment for {plate} has moved to {weekday}, {day}, at {time}.",
+  "appointmentCancelled": "the appointment on {day} at {time} for {plate} is cancelled.",
+  "sender": "{shop} via CarService",
+  "phone": "Phone {phone}",
+  "whyEmail": "You get this message because you have told {shop} that they may write to you by email. If you do not want that any more: {link}",
+  "sms": "{shop}: {sentence} Stop: {link}",
+  "shopWithoutLetters": "Your garage",
+  "workWithoutLetters": "work",
+  "exampleWork": "Oil and filters"
+}

@@ -1,0 +1,6 @@
+# How scanner.sh starts the API: with a scanner that looks at each file, or without the setting.
+services:
+  api:
+    environment:
+      APP_SCANNER: ${SCANNER?}
+      APP_SCANNER_HOST: scanner

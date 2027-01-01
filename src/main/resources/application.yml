@@ -1,0 +1,255 @@
+# Settings for every environment. Secrets and the database address come from the environment, see README.md.
+spring:
+  application:
+    name: carservice-api
+  datasource:
+    hikari:
+      # In milliseconds. Less than the 30 seconds that nginx waits, so callers get our 500 with its request id.
+      connection-timeout: 5000
+      data-source-properties:
+        # The details PostgreSQL adds to an error quote the row: names, plates and emails would reach the log.
+        logServerErrorDetail: false
+        # A plan for each statement. PostgreSQL would soon keep one that suits the average shop, and a large one would wait
+        # up to forty times as long.
+        options: -c plan_cache_mode=force_custom_plan
+  flyway:
+    locations: classpath:db/migration
+  jackson:
+    default-property-inclusion: non_null
+    # Input rules from ADR 0003: refuse what Jackson would otherwise convert silently.
+    default-leniency: false
+    mapper:
+      allow-coercion-of-scalars: false
+    deserialization:
+      accept-float-as-int: false
+    read:
+      strict-duplicate-detection: true
+    write:
+      write-bigdecimal-as-plain: true
+    datatype:
+      enum:
+        fail-on-numbers-for-enums: true
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  mail:
+    # Where it is comes from the environment. Without an address the application does not start.
+    host: ""
+    properties:
+      mail:
+        # In milliseconds. By default a silent server would be waited for without end.
+        smtp:
+          connectiontimeout: 5000
+          timeout: 10000
+          writetimeout: 10000
+          auth: ${app.mail.secure}
+          starttls:
+            enable: true
+            required: ${app.mail.secure}
+          ssl:
+            # The certificate has to be for the host above, or anyone in between could read the links.
+            checkserveridentity: true
+  task:
+    scheduling:
+      pool:
+        # One for each job, so that emails do not wait for a storage that is slow.
+        size: 8
+  servlet:
+    multipart:
+      enabled: false
+  web:
+    resources:
+      add-mappings: false
+
+server:
+  tomcat:
+    # An upload that is refused is still read to its end. Otherwise the connection breaks before the client has the answer.
+    max-swallow-size: ${app.request.max-file-size}
+  # Behind nginx this has to be native (ADR 0006). Without a proxy in front, anyone could forge X-Forwarded-For.
+  forward-headers-strategy: none
+  shutdown: graceful
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+
+management:
+  server:
+    # Its own port, which no rule of the proxy leads to: what is here has no sign-in.
+    port: 8081
+  endpoints:
+    web:
+      discovery:
+        enabled: false
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,db
+  observations:
+    enable:
+      # Hundreds of time series about Spring's own filters.
+      spring.security: false
+  metrics:
+    distribution:
+      slo:
+        http.server.requests: 50ms,100ms,300ms,1s,3s
+
+springdoc:
+  api-docs:
+    enabled: false
+  paths-to-match: /api/v1/**
+  swagger-ui:
+    enabled: false
+
+logging:
+  structured:
+    json:
+      # Says nothing: always 1, the level as a number, and markers that nobody sets.
+      exclude: "@version,level_value,tags"
+  level:
+    # Hibernate reports every refused statement here, a taken plate included. What is unexpected is logged once, by us.
+    org.hibernate.orm.jdbc.error: "off"
+    # Would log the path of every unknown URL, whatever a client put in it.
+    org.springframework.web.servlet.PageNotFound: error
+    # Quote what they cannot read: an address with its query, an access token, the cookie with the refresh token.
+    org.apache.coyote: warn
+    org.apache.tomcat.util.http: warn
+  pattern:
+    correlation: "[%X{requestId:-}] "
+
+app:
+  jwt:
+    # The keys come from the environment: APP_JWT_KEYS_0_ID and APP_JWT_KEYS_0_SECRET.
+    issuer: carservice
+    access-token-lifetime: 15m
+  session:
+    idle-timeout: 14d
+    max-age: 90d
+    refresh-retry-window: 30s
+    secure-cookies: true
+    cleanup-cron: "0 30 3 * * *"
+  login-throttle:
+    max-attempts: 5
+    lock-duration: 15m
+  breached-passwords:
+    enabled: true
+    url: https://api.pwnedpasswords.com
+    timeout: 2s
+  mail:
+    # APP_MAIL_FROM, APP_MAIL_SUPPORT and the address of the web app, APP_SITE_URL, come from the environment.
+    # Asks for TLS and a password. Only for a mail server that catches everything on the same machine can it be off.
+    secure: true
+    per-hour-and-address: 3
+    send-cron: "*/2 * * * * *"
+    cleanup-cron: "0 10 * * * *"
+  messages:
+    # To customers, in the name of a shop. APP_MESSAGES_FROM can give them an address of their own, so that a complaint about
+    # them does not hurt the emails with passwords. Empty means the one of all others.
+    from: ""
+    # On the clock of the shop. 0 and 24 mean at any time, on Sundays too, which is only for a local stack.
+    from-hour: 9
+    to-hour: 20
+    per-customer: 5
+    per-shop: 300
+    # In its first 14 days.
+    per-new-shop: 30
+    # Noted by people, in 24 hours.
+    calls-per-day: 1000
+    # Of SMS, which the operator pays: parts in a month of the shop, and in 24 hours for all shops together.
+    sms-per-shop: 100
+    # In its first 14 days together. Otherwise a few that somebody registers use up the SMS of all others, every day.
+    sms-per-new-shop: 10
+    sms-per-day: 1000
+    plan-cron: "0 */15 * * * *"
+    # "-" stops all messages at once. Those that wait are looked at again before they leave.
+    send-cron: "*/10 * * * * *"
+  sms:
+    # APP_SMS_PROVIDER, _TOKEN and _SENDER come from the environment. Without a provider no SMS is sent, and the rest works.
+    provider: ""
+    url: https://api.smsapi.com
+    connect-timeout: 5s
+    timeout: 10s
+  invitations:
+    per-day: 20
+  email-changes:
+    per-day: 10
+  request-keys:
+    # New ones of a shop. Each takes 300 bytes for 30 days. A phone that comes back from a weekend sends some hundred.
+    per-day: 10000
+  request:
+    max-body-size: 64KB
+    # Only under /uploads/. nginx has the same limits.
+    max-file-size: 10MB
+  clients:
+    # The oldest version of the phone apps that is let in. Raising it stops everyone who has not updated (ADR 0020).
+    minimum: 1.0.0
+  storage:
+    # Where it is comes from the environment. Without an address uploads are off, and the rest works.
+    timeout: 10s
+    address-lifetime: 5m
+    unsaved-after: 1h
+    # As long as the oldest backup, so that a restored row finds its file.
+    deleted-after: 30d
+    # Of the files a shop has deleted. Beyond it nobody there can upload until some of the 30 days are over.
+    waiting-per-shop: 10GB
+    cleanup-cron: "40 * * * * *"
+  erasure:
+    # Before the nightly backup at 01:00, which then no longer has what was erased. In the time zone of the machine.
+    cron: "0 30 0 * * *"
+    # For each shop, in 24 hours. What the job erases again after a restore is not limited.
+    customers-per-day: 5
+  # What looks for viruses comes from APP_SCANNER and APP_SCANNER_HOST. Unless someone decides, uploads are off.
+  # Together with the storage it has to take less than the 30 seconds that nginx waits, and for a logo five more: two to
+  # wait for a turn and three to open it.
+  scanner-port: 3310
+  scanner-timeout: 10s
+  attachments:
+    per-shop: 5GB
+  logo:
+    max-size: 1MB
+    max-pixels: 2000
+    open-timeout: 3s
+  documents:
+    # Drawing one takes up to a second of a processor and some 30 MB. Others wait for their turn, then come back later.
+    pdfs-at-once: 4
+    pdfs-per-shop: 2
+    # Each holds a thread for as long as its client reads, and a connection to the database only now and then.
+    exports-at-once: 12
+    exports-per-shop: 3
+    longest-export: 5m
+    turn-timeout: 5s
+    logo-timeout: 2s
+    max-logo-size: 1MB
+  offline:
+    # Each holds a thread for as long as its phone reads, which can be long without a good signal, and about a megabyte.
+    copies-at-once: 40
+    copies-per-shop: 5
+    longest-copy: 2m
+    turn-timeout: 5s
+  push:
+    # The keys come from the environment. Without those of a platform nothing is sent to it, and the rest works.
+    timeout: 10s
+    # Who has something today hears of it between 08:00 and 10:00 on the clock of the shop. "-" stops that.
+    morning-cron: "0 */5 * * * *"
+    apns:
+      host: https://api.push.apple.com
+    fcm:
+      host: https://fcm.googleapis.com
+  rate-limits:
+    account-requests-per-hour: 10
+    sign-ins-per-minute: 20
+    refreshes-per-minute: 60
+    links-per-minute: 60
+    documents-per-minute: 20
+    other-per-minute: 600
+  admin:
+    # Of platform admins, who are not people of a shop.
+    session-lifetime: 1h
+    sign-ins-per-minute: 5
+    requests-per-minute: 600

@@ -1,0 +1,22 @@
+# What somebody has to look at. Prometheus only remembers that a rule was true: ci/look-at-alerts.sh asks every morning, and
+# docs/runbook.md says what to do. The numbers are in ci/check/alerts.test.yml too.
+groups:
+  - name: messages to customers
+    rules:
+      # Only counts while messages may leave, so a night does not set it off.
+      - alert: MessagesWait
+        expr: max(carservice_messages_waiting_seconds{job="api"}) > 3600
+        for: 5m
+      # Of a day. One or two alone say nothing: a small shop sends ten messages, and one is already more than a hundredth.
+      - alert: MessagesWithoutAnswer
+        expr: >
+          sum(increase(carservice_messages_total{job="api",outcome="unknown"}[1d])) > 2.5
+          and
+          sum(increase(carservice_messages_total{job="api",outcome="unknown"}[1d]))
+            / sum(increase(carservice_messages_total{job="api"}[1d])) > 0.01
+        for: 5m
+      # Of all shops together, in 24 hours. At the limit only emails leave. Either the platform has grown, or somebody sends
+      # too much at our cost.
+      - alert: SmsNearlyUsedUp
+        expr: max(carservice_messages_sms_day_ratio{job="api"}) >= 0.8
+        for: 5m

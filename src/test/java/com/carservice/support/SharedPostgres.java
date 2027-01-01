@@ -1,0 +1,67 @@
+package com.carservice.support;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+/** The PostgreSQL server that all integration tests of a run share. Testcontainers removes it afterwards. */
+public final class SharedPostgres {
+
+    static final PostgreSQLContainer SERVER = new PostgreSQLContainer("postgres:16-alpine");
+
+    static {
+        SERVER.start();
+    }
+
+    private SharedPostgres() {}
+
+    /** A database of its own, for a test that changes the schema. */
+    public static DriverManagerDataSource createDatabase(String name) {
+        server().sql("CREATE DATABASE " + name).update();
+        String url = SERVER.getJdbcUrl().replace("/" + SERVER.getDatabaseName(), "/" + name);
+        return new DriverManagerDataSource(url, SERVER.getUsername(), SERVER.getPassword());
+    }
+
+    /** Also cuts the connections it still has. */
+    public static void dropDatabase(String name) {
+        server().sql("DROP DATABASE " + name + " WITH (FORCE)").update();
+    }
+
+    /** All rows of the database that the running application uses, as a backup has them. */
+    public static String dump() {
+        return run("pg_dump", "--username", SERVER.getUsername(), "--data-only", SERVER.getDatabaseName());
+    }
+
+    /** Makes a backup of a database and restores it under another name, whoever works with the first one meanwhile. */
+    public static DriverManagerDataSource restoreBackupOf(String name, String restored) {
+        DriverManagerDataSource database = createDatabase(restored);
+        run(
+                "sh",
+                "-c",
+                "pg_dump --username %1$s --format custom %2$s | pg_restore --username %1$s --exit-on-error --dbname %3$s"
+                        .formatted(SERVER.getUsername(), name, restored));
+        return database;
+    }
+
+    private static String run(String... command) {
+        try {
+            var result = SERVER.execInContainer(command);
+            if (result.getExitCode() != 0) {
+                throw new IllegalStateException(result.getStderr());
+            }
+            return result.getStdout();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static JdbcClient server() {
+        return JdbcClient.create(
+                new DriverManagerDataSource(SERVER.getJdbcUrl(), SERVER.getUsername(), SERVER.getPassword()));
+    }
+}

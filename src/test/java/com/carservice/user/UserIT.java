@@ -1,0 +1,271 @@
+package com.carservice.user;
+
+import static com.carservice.support.Bodies.ownChange;
+import static com.carservice.support.Bodies.with;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.carservice.support.ApiClient;
+import com.carservice.support.ApiResponse;
+import com.carservice.support.IntegrationTest;
+import com.carservice.support.Race;
+import com.carservice.support.Session;
+import com.carservice.support.Team;
+import com.carservice.support.TestShops;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import tools.jackson.databind.JsonNode;
+
+@IntegrationTest
+class UserIT {
+
+    @Autowired
+    private ApiClient api;
+
+    @Autowired
+    private TestShops shops;
+
+    @Test
+    void addsAColleagueWhoCanSignIn() {
+        Session owner = shops.registerOwner();
+        Session colleague = shops.addColleague(owner, "READ_ONLY");
+
+        JsonNode shown = get(owner, colleague.userId().toString()).expect(200).json();
+
+        assertThat(shown.propertyNames())
+                .containsExactlyInAnyOrder(
+                        "id", "fullName", "email", "role", "active", "createdAt", "updatedAt", "version");
+        assertThat(shown.get("email").stringValue()).isEqualTo(colleague.email());
+        assertThat(shown.get("active").booleanValue()).isTrue();
+        assertThat(colleague.shopId()).isEqualTo(owner.shopId());
+        JsonNode me = api.get("/users/me").as(colleague).send().expect(200).json();
+        assertThat(me.get("fullName").stringValue()).isEqualTo("Ioana Rusu");
+        assertThat(me.get("role").stringValue()).isEqualTo("READ_ONLY");
+    }
+
+    @Test
+    void changesOnesOwnNameAndNothingElse() {
+        Team team = shops.registerTeam();
+        Map<String, Object> change = with(ownChange(0), "role", "OWNER");
+
+        JsonNode changed = api.put("/users/me")
+                .as(team.mechanic())
+                .json(change)
+                .send()
+                .expect(200)
+                .json();
+
+        assertThat(changed)
+                .isEqualTo(api.get("/users/me").as(team.mechanic()).send().json());
+        assertThat(changed.get("fullName").stringValue()).isEqualTo("Ștefan Moldovan-Pop");
+        assertThat(changed.get("role").stringValue()).isEqualTo("MECHANIC");
+        assertThat(changed.get("version").intValue()).isEqualTo(1);
+        api.put("/users/me").as(team.mechanic()).json(change).send().expectError(409, "STALE_VERSION");
+    }
+
+    @Test
+    void listsTheTeamInRomanianOrderAndInPages() {
+        Session owner = shops.registerOwner();
+        for (String name : List.of("Zamfir Ene", "Țurcanu Mihai", "Tănase Dan", "Îngeraș Ion", "Ivan Radu")) {
+            shops.addColleague(owner, "MECHANIC", name);
+        }
+
+        assertThat(names(owner, "/users"))
+                .containsExactly(
+                        "Ivan Radu", "Îngeraș Ion", "Ștefan Moldovan", "Tănase Dan", "Țurcanu Mihai", "Zamfir Ene");
+        assertThat(names(owner, "/users?size=2&page=1&direction=DESC"))
+                .containsExactly("Tănase Dan", "Ștefan Moldovan");
+        JsonNode page = api.get("/users?size=4&page=1&sort=CREATED_AT")
+                .as(owner)
+                .send()
+                .expect(200)
+                .json();
+        assertThat(page.get("page").intValue()).isEqualTo(1);
+        assertThat(page.get("size").intValue()).isEqualTo(4);
+        assertThat(page.get("totalItems").longValue()).isEqualTo(6);
+        assertThat(page.get("totalPages").intValue()).isEqualTo(2);
+        assertThat(names(owner, "/users?page=9")).isEmpty();
+    }
+
+    @Test
+    void appliesANewRoleFromTheNextRequest() {
+        Team team = shops.registerTeam();
+        api.get("/users").as(team.mechanic()).send().expectError(403, "FORBIDDEN");
+
+        update(team.owner(), team.mechanic(), "OWNER", true, 0).expect(200);
+
+        api.get("/users").as(team.mechanic()).send().expect(200);
+    }
+
+    @Test
+    void endsTheSessionsOfADeactivatedColleague() {
+        Team team = shops.registerTeam();
+        Session mechanic = team.mechanic();
+
+        JsonNode updated =
+                update(team.owner(), mechanic, "MECHANIC", false, 0).expect(200).json();
+
+        assertThat(updated.get("active").booleanValue()).isFalse();
+        assertThat(updated.get("version").intValue()).isEqualTo(1);
+        api.get("/shop").as(mechanic).send().expectError(401, "UNAUTHENTICATED");
+        login(mechanic.email(), mechanic.password()).expectError(403, "ACCOUNT_DISABLED");
+        login(mechanic.email(), "gresit").expectError(401, "INVALID_CREDENTIALS");
+
+        update(team.owner(), mechanic, "MECHANIC", true, 1).expect(200);
+        api.get("/shop").as(mechanic).send().expectError(401, "UNAUTHENTICATED");
+        login(mechanic.email(), mechanic.password()).expect(200);
+    }
+
+    @Test
+    void removesAColleagueAndFreesTheEmail() {
+        Team team = shops.registerTeam();
+        Session mechanic = team.mechanic();
+
+        delete(team.owner(), mechanic).expect(204);
+
+        api.get("/shop").as(mechanic).send().expectError(401, "UNAUTHENTICATED");
+        login(mechanic.email(), mechanic.password()).expectError(401, "INVALID_CREDENTIALS");
+        get(team.owner(), mechanic.userId().toString()).expectError(404, "USER_NOT_FOUND");
+        delete(team.owner(), mechanic).expectError(404, "USER_NOT_FOUND");
+        assertThat(names(team.owner(), "/users")).hasSize(2);
+        shops.register(mechanic.email(), TestShops.PASSWORD);
+    }
+
+    @Test
+    void keepsTheLastActiveOwner() {
+        Team team = shops.registerTeam();
+        Session owner = team.owner();
+        Session second = shops.addColleague(owner, "OWNER");
+        update(owner, second, "OWNER", false, 0).expect(200);
+
+        update(owner, owner, "MECHANIC", true, 0).expectError(409, "LAST_OWNER");
+        update(owner, owner, "OWNER", false, 0).expectError(409, "LAST_OWNER");
+        delete(owner, owner).expectError(409, "LAST_OWNER");
+
+        JsonNode unchanged = get(owner, owner.userId().toString()).expect(200).json();
+        assertThat(unchanged.get("role").stringValue()).isEqualTo("OWNER");
+        assertThat(unchanged.get("version").intValue()).isZero();
+        update(owner, second, "OWNER", true, 1).expect(200);
+        delete(owner, owner).expect(204);
+    }
+
+    @Test
+    void keepsOneOwnerWhenTwoDemoteEachOther() {
+        for (int round = 0; round < 5; round++) {
+            Session one = shops.registerOwner();
+            Session other = shops.addColleague(one, "OWNER");
+
+            List<Integer> answers = Race.between(
+                            () -> update(one, other, "MECHANIC", true, 0),
+                            () -> update(other, one, "MECHANIC", true, 0))
+                    .stream()
+                    .map(ApiResponse::status)
+                    .toList();
+
+            assertThat(answers).containsOnlyOnce(200).containsAnyOf(409, 403);
+        }
+    }
+
+    @Test
+    void refusesAnUpdateBasedOnAnOldVersion() {
+        Team team = shops.registerTeam();
+        update(team.owner(), team.mechanic(), "READ_ONLY", true, 0).expect(200);
+
+        update(team.owner(), team.mechanic(), "OWNER", true, 0).expectError(409, "STALE_VERSION");
+    }
+
+    @Test
+    void acceptsOneOfTwoUpdatesOfTheSameVersion() {
+        Team team = shops.registerTeam();
+
+        List<Integer> answers = Race.of(4, () -> update(team.owner(), team.mechanic(), "READ_ONLY", true, 0)).stream()
+                .map(ApiResponse::status)
+                .toList();
+
+        assertThat(answers).containsOnlyOnce(200).containsOnly(200, 409);
+    }
+
+    /** RolesIT aims at someone else, and would miss an exception for one's own account. */
+    @ParameterizedTest
+    @ValueSource(strings = {"MECHANIC", "READ_ONLY"})
+    void letsNobodyMakeThemselvesAnOwner(String role) {
+        Session caller = shops.registerTeam().withRole(role);
+
+        update(caller, caller, "OWNER", true, 0).expectError(403, "FORBIDDEN");
+    }
+
+    @Test
+    void namesEveryWrongField() {
+        Session owner = shops.registerOwner();
+
+        api.put("/users/" + owner.userId())
+                .as(owner)
+                .json(Map.of("fullName", ""))
+                .send()
+                .expectError(
+                        400,
+                        "VALIDATION_FAILED",
+                        "active REQUIRED",
+                        "fullName REQUIRED",
+                        "role REQUIRED",
+                        "version REQUIRED");
+        update(owner, owner, "BOSS", true, 0).expectError(400, "VALIDATION_FAILED", "role INVALID_VALUE");
+        get(owner, "abc").expectError(400, "VALIDATION_FAILED", "id INVALID_FORMAT");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "size=101, size OUT_OF_RANGE",
+        "size=0, size OUT_OF_RANGE",
+        "size=many, size INVALID_FORMAT",
+        "size=99999999999, size OUT_OF_RANGE",
+        "page=-1, page OUT_OF_RANGE",
+        "page=10001, page OUT_OF_RANGE",
+        "sort=PASSWORD, sort INVALID_VALUE",
+        "sort=0, sort INVALID_VALUE",
+        "direction=up, direction INVALID_VALUE"
+    })
+    void refusesAWrongPageRequest(String query, String fieldError) {
+        api.get("/users?" + query).as(shops.registerOwner()).send().expectError(400, "VALIDATION_FAILED", fieldError);
+    }
+
+    @Test
+    void countsABlankParameterAsLeftOut() {
+        JsonNode page = api.get("/users?size=&page=%20&sort=&direction=%20")
+                .as(shops.registerOwner())
+                .send()
+                .expect(200)
+                .json();
+
+        assertThat(page.get("size").intValue()).isEqualTo(20);
+    }
+
+    private ApiResponse get(Session caller, String id) {
+        return api.get("/users/" + id).as(caller).send();
+    }
+
+    private ApiResponse update(Session caller, Session colleague, String role, boolean active, int version) {
+        return api.put("/users/" + colleague.userId())
+                .as(caller)
+                .json(Map.of("fullName", "Vlad Câmpean", "role", role, "active", active, "version", version))
+                .send();
+    }
+
+    private ApiResponse delete(Session caller, Session colleague) {
+        return api.delete("/users/" + colleague.userId()).as(caller).send();
+    }
+
+    private ApiResponse login(String email, String password) {
+        return api.post("/auth/login")
+                .json(Map.of("email", email, "password", password))
+                .send();
+    }
+
+    private List<String> names(Session caller, String path) {
+        return api.get(path).as(caller).send().expect(200).items("fullName");
+    }
+}

@@ -1,0 +1,156 @@
+# The stack on a server. deploy.sh runs it. The values come from /opt/carservice/.env and api.env.
+name: carservice
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+services:
+  web:
+    <<: *service
+    image: ${IMAGES:?}/carservice-web:${RELEASE:?}
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [front]
+    # Only IPv4. Over IPv6 Docker would hide the address of the client, and the limits need it (ADR 0006).
+    ports: ["0.0.0.0:80:8080", "0.0.0.0:443:8443"]
+    environment:
+      SITE_SCHEME: https
+      SITE_DOMAIN: ${SITE_DOMAIN:?}
+      ACME_EMAIL: ${ACME_EMAIL:?}
+      ACME_DIRECTORY: ${ACME_DIRECTORY:-https://acme-v02.api.letsencrypt.org/directory}
+      WEB_SENTRY_DSN: ${WEB_SENTRY_DSN:-}
+      WEB_SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:?}
+      WEB_RELEASE: ${RELEASE}
+      WEB_FILES_ORIGIN: ${WEB_FILES_ORIGIN:-}
+      WEB_APP_ID: ${WEB_APP_ID:-ro.carservice.app}
+      WEB_APPLE_TEAM: ${WEB_APPLE_TEAM:-}
+      WEB_ANDROID_CERTIFICATE: ${WEB_ANDROID_CERTIFICATE:-}
+    volumes: ["certificates:/var/lib/acme"]
+    read_only: true
+    tmpfs: ["/tmp:uid=101", "/etc/nginx/site:uid=101"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+
+  api:
+    <<: *service
+    image: ${IMAGES}/carservice-api:${RELEASE}
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [front, data, monitoring]
+    env_file: ../../api.env
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/carservice
+      SPRING_DATASOURCE_USERNAME: carservice
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?}
+      SERVER_FORWARDHEADERSSTRATEGY: native
+      APP_SITE_URL: https://${SITE_DOMAIN}
+      SENTRY_DSN: ${API_SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT}
+      SENTRY_RELEASE: ${RELEASE}
+    read_only: true
+    # Uploads wait here, in memory: twelve of 10 MB, the most that nginx lets through.
+    tmpfs: ["/tmp:size=160m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    # Spring takes up to 20 seconds to finish the requests it has.
+    stop_grace_period: 30s
+
+  db:
+    <<: *service
+    image: postgres:16.16-alpine
+    # The details and the statement of an error hold names, plates and emails, and none of those may be in a log.
+    command: [postgres, -c, log_error_verbosity=terse, -c, log_min_error_statement=panic]
+    networks: [data]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      DB_PASSWORD: ${DB_PASSWORD}
+      BACKUP_PASSWORD: ${BACKUP_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql/data
+      # A copy that deploy.sh keeps outside of the release. With a path that changes, every deploy would restart this.
+      - ../../db/create-role.sh:/docker-entrypoint-initdb.d/create-role.sh:ro
+    healthcheck:
+      # Over TCP: while the image sets itself up, PostgreSQL already answers on the socket.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, carservice]
+      interval: 10s
+      timeout: 3s
+      start_period: 60s
+      start_interval: 1s
+    mem_limit: 512m
+    stop_grace_period: 60s
+
+  # Saves the database every night, and deletes each backup after 30 days, also one made by hand (ADR 0011).
+  backups:
+    <<: *service
+    image: postgres:16.16-alpine
+    entrypoint: [/backups.sh]
+    # The user that deploys, who owns the folder and has to read the files.
+    user: ${DEPLOY_USER:?}
+    depends_on:
+      db: { condition: service_healthy }
+      # It makes the tables. A backup from before that would have nothing in it.
+      api: { condition: service_healthy }
+    networks: [data]
+    environment:
+      PGHOST: db
+      PGUSER: backup
+      PGPASSWORD: ${BACKUP_PASSWORD:?}
+    volumes:
+      - ./backups.sh:/backups.sh:ro
+      - ../../backups:/backups
+    healthcheck:
+      test: [CMD, /backups.sh, check]
+      interval: 1m
+      timeout: 10s
+      start_period: 10m
+      start_interval: 1s
+    read_only: true
+    # In the place of a volume that this image would make.
+    tmpfs: [/var/lib/postgresql/data]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    stop_grace_period: 1s
+
+  prometheus:
+    <<: *service
+    image: prom/prometheus:v3.17.0
+    networks: [monitoring]
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus:/prometheus
+    mem_limit: 512m
+
+  grafana:
+    <<: *service
+    image: grafana/grafana:13.1.13
+    networks: [monitoring]
+    # Reached through an SSH tunnel, see the runbook.
+    ports: ["127.0.0.1:8430:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?}
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/carservice.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    volumes:
+      - ./grafana/datasource.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
+      - ./grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/carservice.yml:ro
+      - ./grafana/carservice.json:/etc/grafana/provisioning/dashboards/carservice.json:ro
+    mem_limit: 512m
+
+networks:
+  front:
+  data: { internal: true }
+  monitoring:
+
+volumes:
+  certificates:
+  db:
+  prometheus:

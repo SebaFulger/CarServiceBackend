@@ -1,8 +1,10 @@
-HELP.md
 target/
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/
+
+### macOS ###
+.DS_Store
 
 ### STS ###
 .apt_generated
@@ -31,3 +33,7 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Settings and secrets of one machine ###
+.env
+api.env

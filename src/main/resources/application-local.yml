@@ -1,0 +1,50 @@
+# For a developer's machine. The database address can be overridden with SPRING_DATASOURCE_URL, _USERNAME and _PASSWORD.
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/carservice_dev
+    username: ${user.name}
+    password: ""
+  flyway:
+    # Two demo shops. The sign-in details are in README.md.
+    locations: classpath:db/migration,classpath:db/demo
+  mail:
+    # Mailpit, see README.md. Without it the application runs, and emails wait.
+    host: localhost
+    port: 1025
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
+app:
+  jwt:
+    keys:
+      # Random at each start. After a restart, clients refresh once and carry on.
+      - id: local
+        secret: ${random.value}${random.value}
+  mail:
+    from: CarService <no-reply@carservice.test>
+    support: ajutor@carservice.test
+    secure: false
+  messages:
+    from-hour: 0
+    to-hour: 24
+  sms:
+    # An SMS arrives as an email to <number>@sms.invalid.
+    provider: mail
+  site:
+    # Where npm start serves the web app.
+    url: http://localhost:4200
+  session:
+    # Safari may drop secure cookies on http://localhost.
+    secure-cookies: false
+  storage:
+    # versitygw, see README.md. Without it the application runs, and uploads are refused.
+    endpoint: http://localhost:7070
+    region: us-east-1
+    bucket: carservice
+    access-key: carservice
+    secret-key: carservice-local
+  scanner: none

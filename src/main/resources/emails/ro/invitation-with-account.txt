@@ -1,0 +1,12 @@
+Invitație în CarService pentru o adresă care are deja cont
+
+Bună,
+
+Service-ul „{shop}” te invită să lucrezi cu el în CarService, dar adresa ta are deja un cont.
+O adresă poate avea un singur cont, așa că invitația nu are link.
+
+Dacă vrei să te alături, spune-i service-ului altă adresă de email.
+
+Contul tău nu s-a schimbat. Dacă nu cunoști service-ul, nu face nimic.
+
+CarService

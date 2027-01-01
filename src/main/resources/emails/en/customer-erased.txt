@@ -1,0 +1,15 @@
+A customer was erased for good in CarService
+
+Hello,
+
+A customer of the shop "{shop}" was erased for good in CarService, with their vehicles, jobs and files. Nothing of it can be brought back.
+
+The activity log of the shop, at {site}, says who did it.
+
+If you know about this, there is nothing to do.
+
+Does none of you know about it? Then someone knows the password of an owner. Change your password right away, ask the other owners to do the same, and then write to us at {support}.
+
+You get this email because you are an owner of this shop, or were one in the last 30 days.
+
+CarService

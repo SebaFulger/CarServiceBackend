@@ -1,0 +1,13 @@
+Change the email of a CarService account you already have
+
+Hello,
+
+Someone wants a CarService account in the shop "{shop}" to use this email address from now on. The account exists already. If it is yours, confirm it here:
+
+{site}/confirm-email#{token}
+
+The page asks for the password of that account. After that you sign in with this address. The link works for one hour, once.
+
+You are not creating an account here. If you do not work in this shop, there is nothing to do.
+
+CarService

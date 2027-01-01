@@ -1,0 +1,13 @@
+Ai fost invitat în CarService
+
+Bună,
+
+Service-ul „{shop}” te invită să lucrezi cu el în CarService. Alege-ți numele și parola aici:
+
+{site}/accept-invitation#{token}
+
+Linkul merge 7 zile, o singură dată. Dacă ai primit mai multe, merge doar cel mai nou.
+
+Dacă nu cunoști service-ul, nu face nimic.
+
+CarService
