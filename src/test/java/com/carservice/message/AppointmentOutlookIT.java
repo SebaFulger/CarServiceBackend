@@ -135,6 +135,14 @@ class AppointmentOutlookIT {
 
         assertThat(said(outlook.get("ifConfirmed"))).isEqualTo(barrier);
         assertHappens(visit, "ifConfirmed", outlook.get("ifConfirmed"), "2027-01-13 15:00");
+        if (List.of("BLOCKED_BY_PLATFORM", "PREMIUM_NUMBER").contains(barrier)) {
+            assertThat(jdbc.sql("SELECT count(*) FROM customer_messages WHERE subject_id = ?")
+                            .param(visit)
+                            .query(Long.class)
+                            .single())
+                    .as("not even written down, so it can still be sent once the shop may")
+                    .isZero();
+        }
     }
 
     private void putInTheWay(String barrier, UUID visit) {

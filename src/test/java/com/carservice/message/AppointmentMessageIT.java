@@ -545,6 +545,25 @@ class AppointmentMessageIT {
         assertThat(log()).containsExactly("APPOINTMENT FAILED GAVE_UP");
     }
 
+    /** Ana was reminded, and then it was Dan's all along. Nothing waits for him, because the shop was silent just then. */
+    @Test
+    void remindsTheRightCustomerAlthoughTheOneBeforeWasReminded() {
+        UUID visit = book("2027-01-20", "15:00", "CONFIRMED");
+        clock.moveTo(Instant.parse("2027-01-19T08:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+        String right = Bodies.newEmail();
+        owner = shops.signIn(owner.email(), owner.password());
+        shops.tellCustomersAbout(owner);
+        car = addCar("CJ 13 STF", shops.addCustomerWithEmail(owner, right));
+        move(visit, "2027-01-20", "15:00", "CONFIRMED");
+        shops.tellCustomersAbout(owner, "APPOINTMENT");
+
+        clock.moveTo(Instant.parse("2027-01-19T12:00:00Z"));
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(mailbox.unopened(right)).hasSize(1);
+    }
+
     /** A message is no change by a colleague, so nobody's open form is refused because of it. */
     @Test
     void leavesTheVersionOfTheAppointmentAlone() {

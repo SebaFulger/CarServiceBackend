@@ -108,6 +108,16 @@ class MessageOutlookIT {
         assertThat(firstSentTo(car)).isEqualTo(day);
     }
 
+    /** At nine in the evening nothing leaves any more, so it is the next day. */
+    @Test
+    void looksAtTheHourToday() {
+        UUID car = addCar(Map.of("inspectionExpiresOn", "2027-02-05"));
+        clock.moveTo(Instant.parse("2027-01-12T19:00:00Z"));
+        owner = shops.signIn(owner.email(), owner.password());
+
+        assertThat(itemsOf(car).get(0).get("next").get("day").stringValue()).isEqualTo("2027-01-13");
+    }
+
     /** After the first message comes the second, and after a call nothing. */
     @Test
     void saysWhatWasToldAndWhatFollows() {
@@ -294,6 +304,12 @@ class MessageOutlookIT {
                 .send()
                 .expect(201)
                 .id();
+        UUID sameEmail = api.post("/customers")
+                .as(owner)
+                .json(with(with(newCustomer(), "email", email.toUpperCase()), "phone", Bodies.newPhone()))
+                .send()
+                .expect(201)
+                .id();
         UUID nobody = api.post("/customers")
                 .as(owner)
                 .json(with(with(newCustomer(), "email", Bodies.newEmail()), "phone", Bodies.newPhone()))
@@ -303,6 +319,7 @@ class MessageOutlookIT {
 
         assertThat(reachOf(samePhone).get("addressStoppedAt").stringValue()).startsWith("2027-01-12T10:0");
         assertThat(reachOf(samePhone).has("channel")).isTrue();
+        assertThat(reachOf(sameEmail).get("addressStoppedAt").stringValue()).startsWith("2027-01-12T10:0");
         assertThat(reachOf(nobody).has("addressStoppedAt")).isFalse();
     }
 
