@@ -731,6 +731,7 @@ paths:
         be able to reach whoever writes to them.
 
         The same for a phone number that begins with `090`, however it is written: calls to it cost extra.
+        Of two numbers in one field neither may.
       requestBody:
         required: true
         content:
@@ -2811,6 +2812,8 @@ components:
             SMS go only to Romanian mobile numbers. Without everything that is neither a digit nor a plus, `phone` has to be `07` and
             eight digits, or the same with `+4`, `004` or `4` before it. With any other number the consent is kept, and no SMS
             is sent.
+            People write two numbers into one field, such as "0744 123 456 / 0745 111 222". SMS go to the first mobile one. If some
+            digits belong to no number, none is sent.
         emailConsent: { type: boolean, default: false, description: The same by email. }
         marketingConsent: { type: boolean, default: false, description: May also get offers. }
 

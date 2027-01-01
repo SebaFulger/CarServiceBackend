@@ -2,11 +2,13 @@ package com.carservice.customer;
 
 import com.carservice.audit.AuditLog;
 import com.carservice.common.PhoneKey;
+import com.carservice.common.PhoneNumbers;
 import java.time.Clock;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Limit;
@@ -25,21 +27,45 @@ public class CustomerConsents {
     /** In one transaction. A shop can note one address any number of times. */
     private static final int AT_ONCE = 200;
 
-    /** Who shares an address: emails as they are stored, in small letters, and phones as {@link PhoneKey} has them. */
-    private record Addresses(List<String> emails, List<String> phones) {
+    /**
+     * Who shares an address.
+     *
+     * @param emails as they are stored, in small letters
+     * @param phones whole fields, as {@link PhoneKey} has them
+     * @param numbers a pattern for each number in them, because another customer may have it next to a second one
+     */
+    private record Addresses(List<String> emails, List<String> phones, String numbers) {
+
+        private static final int WITHOUT_ZERO = 9;
 
         /** @param used by a message, or null */
         static Addresses of(Customer customer, @Nullable String used) {
             boolean email = used != null && used.contains("@");
+            List<String> phones = Stream.of(customer.details().phone(), email ? null : used)
+                    .filter(Objects::nonNull)
+                    .toList();
             return new Addresses(
                     Stream.of(customer.getEmail(), email ? used : null)
                             .filter(Objects::nonNull)
                             .toList(),
-                    Stream.of(customer.details().phone(), email ? null : used)
-                            .filter(Objects::nonNull)
+                    phones.stream()
                             .map(PhoneKey::of)
                             .filter(key -> !key.isEmpty())
-                            .toList());
+                            .toList(),
+                    patternOf(phones));
+        }
+
+        /** The end of each number, which is the same with and without the code of the country. */
+        private static String patternOf(List<String> phones) {
+            String ends = phones.stream()
+                    .flatMap(phone -> PhoneNumbers.in(phone).numbers().stream())
+                    .map(PhoneKey::of)
+                    .filter(key -> key.length() >= WITHOUT_ZERO)
+                    .map(key -> key.substring(key.length() - WITHOUT_ZERO))
+                    .distinct()
+                    .collect(Collectors.joining("|"));
+            // A key has only digits, so nobody has this one.
+            return ends.isEmpty() ? "x" : ends;
         }
     }
 
@@ -63,8 +89,8 @@ public class CustomerConsents {
     public Optional<List<UUID>> takeBackSome(UUID customerId, @Nullable String address) {
         return customers.findById(customerId).map(customer -> {
             Addresses addresses = Addresses.of(customer, address);
-            List<Customer> some =
-                    customers.findAndLockToStop(customerId, addresses.emails(), addresses.phones(), Limit.of(AT_ONCE));
+            List<Customer> some = customers.findAndLockToStop(
+                    customerId, addresses.emails(), addresses.phones(), addresses.numbers(), Limit.of(AT_ONCE));
             some.forEach(this::takeBack);
             return some.stream().map(Customer::getId).toList();
         });
@@ -81,7 +107,8 @@ public class CustomerConsents {
     public Optional<Boolean> isTakenBack(UUID customerId, @Nullable String address) {
         return customers.findById(customerId).map(customer -> {
             Addresses addresses = Addresses.of(customer, address);
-            return !customers.isAnybodyReachedAt(customerId, addresses.emails(), addresses.phones());
+            return !customers.isAnybodyReachedAt(
+                    customerId, addresses.emails(), addresses.phones(), addresses.numbers());
         });
     }
 }

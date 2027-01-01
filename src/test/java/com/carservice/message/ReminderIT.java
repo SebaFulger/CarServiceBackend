@@ -586,13 +586,14 @@ class ReminderIT {
     }
 
     /** Calls to it cost extra. Whoever switches messages on is told, and one that is changed later stops them. */
-    @Test
-    void sendsNothingForAShopWithAPremiumNumber() {
+    @ParameterizedTest
+    @ValueSource(strings = {"+40 (0)900 123 456", "0744 123 456 / 0900 123 456"})
+    void sendsNothingForAShopWithAPremiumNumber(String phone) {
         addCar("CJ 12 STF", "inspectionExpiresOn", PAPERS_TODAY);
         messenger.planFor(owner.shopId());
         api.put("/shop")
                 .as(owner)
-                .json(with(Bodies.shopChange(1), "phone", "+40 (0)900 123 456"))
+                .json(with(Bodies.shopChange(1), "phone", phone))
                 .send()
                 .expect(200);
         addCar("CJ 13 STF", "inspectionExpiresOn", PAPERS_TODAY);

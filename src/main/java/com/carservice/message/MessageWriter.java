@@ -1,6 +1,7 @@
 package com.carservice.message;
 
 import com.carservice.common.Language;
+import com.carservice.common.PhoneNumbers;
 import com.carservice.common.text.Placeholders;
 import com.carservice.common.text.Texts;
 import com.carservice.mail.CustomerEmail;
@@ -16,6 +17,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -122,10 +124,10 @@ class MessageWriter {
                 sentence,
                 language,
                 work -> shortNameOf(work, LONGEST_WORK, MessageText.WORK_WITHOUT_LETTERS, language));
-        String phone = details.phone() == null ? "" : details.phone().replaceAll("[^0-9+]", "");
-        if (!phone.isEmpty()) {
-            words += " " + fill(MessageText.PHONE, language, Map.of("phone", phone)) + ".";
-        }
+        words += Optional.ofNullable(details.phone())
+                .flatMap(PhoneNumbers::firstToCall)
+                .map(phone -> " " + fill(MessageText.PHONE, language, Map.of("phone", phone)) + ".")
+                .orElse("");
         String text = SmsText.plain(
                 fill(MessageText.SMS, language, Map.of("shop", shopName, "sentence", words, "link", link)));
         return new Sms(number, text, SmsText.partsOf(text));

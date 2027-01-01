@@ -40,16 +40,19 @@ public interface CustomerRepository extends Repository<Customer, UUID> {
     @Query("""
             select c from Customer c
             where c.id = :id and c.messagesStoppedAt is null
-               or (c.id = :id or c.email in :emails or function('phone_key', c.phone) in :phones)
+               or (c.id = :id or c.email in :emails or function('phone_key', c.phone) in :phones
+                   or function('regexp_substr', function('phone_key', c.phone), :numbers) is not null)
                   and (c.smsConsentAt is not null or c.emailConsentAt is not null or c.marketingConsentAt is not null)
             order by c.id""")
-    List<Customer> findAndLockToStop(UUID id, Collection<String> emails, Collection<String> phones, Limit limit);
+    List<Customer> findAndLockToStop(
+            UUID id, Collection<String> emails, Collection<String> phones, String numbers, Limit limit);
 
     @Query("""
             select count(c) > 0 from Customer c
-            where (c.id = :id or c.email in :emails or function('phone_key', c.phone) in :phones)
+            where (c.id = :id or c.email in :emails or function('phone_key', c.phone) in :phones
+                   or function('regexp_substr', function('phone_key', c.phone), :numbers) is not null)
               and (c.smsConsentAt is not null or c.emailConsentAt is not null or c.marketingConsentAt is not null)""")
-    boolean isAnybodyReachedAt(UUID id, Collection<String> emails, Collection<String> phones);
+    boolean isAnybodyReachedAt(UUID id, Collection<String> emails, Collection<String> phones, String numbers);
 
     /**
      * Leaves out customers without a vehicle. This package lies below the one that owns vehicles, so the query names

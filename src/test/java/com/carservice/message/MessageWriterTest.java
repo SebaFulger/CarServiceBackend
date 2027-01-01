@@ -7,6 +7,7 @@ import com.carservice.shop.Shop;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -134,15 +135,15 @@ class MessageWriterTest {
         assertThat(sms.number()).isEqualTo("+40744123456");
     }
 
-    /** The shop is cut to 24 characters and the work to 30. A phone can have 30 digits, and a plate 12 letters. */
+    /** The shop is cut to 24 characters and the work to 30. A phone can have 15 digits and a plus, and a plate 12 letters. */
     @ParameterizedTest
-    @CsvSource({"RO, 207", "EN, 211"})
+    @CsvSource({"RO, 193", "EN, 197"})
     void hasTwoPartsAtMostWithTheLongestNames(Language language, int length) {
         String start = "ServiceServiceServiceSer: "
                 + ("RO".equals(language.name())
                         ? "ABCDEFGHIJKL se apropie de UleiUleiUleiUleiUleiUleiUleiUl (25.01.2027 sau 1.000.000 km)."
                         : "ABCDEFGHIJKL is coming up to UleiUleiUleiUleiUleiUleiUleiUl (25 Jan 2027 or 1,000,000 km).");
-        Shop shop = shop("Service".repeat(17), "0".repeat(30), language);
+        Shop shop = shop("Service".repeat(17), "+123456789012345", language);
         var item = work("Ulei".repeat(30), LocalDate.of(2027, 1, 25), 1_000_000);
 
         Sms sms = writer.asSms(writer.remindOf(item, "ABCDEFGHIJKL", 0, TODAY, shop), "+40744123456", LINK, shop);
@@ -184,6 +185,18 @@ class MessageWriterTest {
 
             assertThat(sms.text()).endsWith("CJ12STF. Stop: " + LINK).doesNotContain("Tel", "Phone");
         }
+    }
+
+    /** One long number is none. An email has room for the field as the shop has typed it. */
+    @Test
+    void namesOnlyTheFirstOfTwoPhonesInAnSms() {
+        Shop shop = shop("Auto Popescu", "0744 123 456 / 0745 111 222", Language.RO);
+        Sentence sentence = writer.tellOf(MessageText.APPOINTMENT_CONFIRMED, START, "CJ12STF", shop);
+
+        assertThat(writer.asSms(sentence, "+40744123456", LINK, shop).text()).contains(" Tel 0744123456. Stop: ");
+        assertThat(writer.asEmail(sentence, "ana.pop@client.test", LINK, shop).text())
+                .contains("Tel 0744 123 456")
+                .contains("0745 111 222");
     }
 
     /** What brings each sentence about. */

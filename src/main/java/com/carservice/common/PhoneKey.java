@@ -19,8 +19,15 @@ public final class PhoneKey {
         return ROMANIA.matcher(digits(phone)).replaceFirst("0");
     }
 
+    /** Whether a number costs extra that begins like one, whatever is behind it. */
+    static boolean beginsAsPremium(String phone) {
+        return PREMIUM.matcher(digits(phone)).matches();
+    }
+
+    /** Any of the numbers, because people write two into one field. */
     public static boolean isPremium(@Nullable String phone) {
-        return phone != null && PREMIUM.matcher(digits(phone)).matches();
+        return phone != null
+                && (beginsAsPremium(phone) || PhoneNumbers.in(phone).havePremium(phone));
     }
 
     private static String digits(String phone) {

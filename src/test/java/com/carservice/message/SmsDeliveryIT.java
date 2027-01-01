@@ -647,6 +647,70 @@ class SmsDeliveryIT {
                 .containsExactly("STOPPED");
     }
 
+    /** Whichever of the two has the link, and whichever comes first in the field. */
+    @ParameterizedTest
+    @CsvSource({"true, false", "false, false", "true, true", "false, true"})
+    void stopsForACustomerWithTwoNumbersInOneField(boolean linkOfTheOneWithTwo, boolean secondInTheField) {
+        String number = phone;
+        String other = Bodies.newPhone();
+        String two = secondInTheField ? other + " / " + phone : "+4" + phone + " / " + other;
+        phone = linkOfTheOneWithTwo ? two : number;
+        addCar("CJ 12 STF", addCustomer("SMS", true, false));
+        messenger.planAndSend(owner.shopId());
+        String sentTo = linkOfTheOneWithTwo && secondInTheField ? other : number;
+        String text = provider.receivedFor("4" + sentTo).getFirst().text();
+        phone = linkOfTheOneWithTwo ? number : two;
+        email = Bodies.newEmail();
+        UUID second = addCustomer("SMS", true, true);
+        addCar("CJ 13 STF", second);
+        messenger.planFor(owner.shopId());
+
+        api.post("/messages/link/stop")
+                .json(Bodies.link(text.substring(text.indexOf('#') + 1)))
+                .send()
+                .expect(204);
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(provider.receivedFor("4" + number).size()
+                        + provider.receivedFor("4" + other).size())
+                .isOne();
+        assertThat(mailbox.unopened(email)).isEmpty();
+        assertThat(api.get("/customers/" + second)
+                        .as(owner)
+                        .send()
+                        .expect(200)
+                        .json()
+                        .propertyNames())
+                .contains("messagesStoppedAt")
+                .doesNotContain("smsConsentAt", "emailConsentAt");
+    }
+
+    /** To the first, and both the limit and a refusal go by that one. */
+    @Test
+    void knowsTheFirstOfTwoNumbersAgain() {
+        String number = phone;
+        phone = number + " / " + Bodies.newPhone();
+        for (int i = 10; i < 14; i++) {
+            addCar("CJ " + i + " STF", addCustomer("SMS", true, false));
+        }
+        phone = number;
+        addCar("CJ 14 STF", addCustomer("SMS", true, false));
+        addCar("CJ 15 STF", addCustomer("SMS", true, false));
+        messenger.planAndSend(owner.shopId());
+        assertThat(provider.receivedFor("4" + number)).hasSize(5);
+
+        String refused = Bodies.newPhone();
+        provider.reactTo("4" + refused, SmsServer.answering(200, BLOCKED));
+        phone = refused;
+        addCar("CJ 16 STF", addCustomer("SMS", true, false));
+        messenger.planAndSend(owner.shopId());
+        phone = "+4" + refused + " / " + number;
+        addCar("CJ 17 STF", addCustomer("SMS", true, false));
+        messenger.planAndSend(owner.shopId());
+        assertThat(provider.receivedFor("4" + refused)).hasSize(1);
+        assertThat(states()).contains("SMS FAILED ADDRESS_REFUSED " + phone + " 0 0");
+    }
+
     @Test
     void asksNobodyAboutANumberThatWasRefusedForSomebodyElse() {
         provider.reactTo("4" + phone, SmsServer.answering(200, BLOCKED));
