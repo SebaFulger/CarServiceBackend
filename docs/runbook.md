@@ -1110,8 +1110,9 @@ docker exec carservice-db-1 psql -U postgres carservice -c "SELECT email, create
 ```
 
 **Remove one only with this command.** It notes the id in `/opt/carservice/removed-admins`, and only so a restore knows that the
-account must not come back. If the server was lost, this file is lost too. **Then look at the list after the restore:** accounts
-that were removed after the backup are back, and passwords are the ones from then.
+account must not come back. `restore.sh` takes only ids from this file, and says how many other lines it has found, or that there is
+no file. If the server was lost, this file is lost too. **Then look at the list after the restore:** accounts that were removed
+after the backup are back, and passwords are the ones from then.
 
 ## Files
 
