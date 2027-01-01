@@ -20,7 +20,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        server: [STAGING, PRODUCTION]
+        server: [staging, production]
+    environment:
+      name: ${{ matrix.server }}
+      # Otherwise GitHub would list this look as a deployment every morning.
+      deployment: false
     steps:
       - name: Check out the API
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -29,12 +33,12 @@ jobs:
           persist-credentials: false
       - name: Look, if there is such a server
         env:
-          SSH_TARGET: ${{ vars[format('{0}_HOST', matrix.server)] }}
-          SSH_KNOWN_HOSTS: ${{ vars[format('{0}_KNOWN_HOSTS', matrix.server)] }}
-          SSH_KEY: ${{ secrets[format('{0}_SSH_KEY', matrix.server)] }}
+          SSH_TARGET: ${{ vars.HOST }}
+          SSH_KNOWN_HOSTS: ${{ vars.KNOWN_HOSTS }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
         run: |
           if [[ -z $SSH_TARGET ]]; then
-            echo "::notice title=No server::${{ matrix.server }}_HOST is not set, see docs/runbook.md."
+            echo "::notice title=No server::HOST is not set in the environment ${{ matrix.server }}, see docs/runbook.md."
             exit 0
           fi
           status=0

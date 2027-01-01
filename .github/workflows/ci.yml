@@ -256,6 +256,8 @@ jobs:
     needs: release
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # Has the key of the server. Only main can use it, see docs/runbook.md.
+    environment: staging
     concurrency:
       group: staging
       cancel-in-progress: false
@@ -264,12 +266,12 @@ jobs:
       - name: Deploy, if there is a staging server
         env:
           TAG: ${{ needs.release.outputs.tag }}
-          SSH_TARGET: ${{ vars.STAGING_HOST }}
-          SSH_KNOWN_HOSTS: ${{ vars.STAGING_KNOWN_HOSTS }}
-          SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          SSH_TARGET: ${{ vars.HOST }}
+          SSH_KNOWN_HOSTS: ${{ vars.KNOWN_HOSTS }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
         run: |
           if [[ -z $SSH_TARGET ]]; then
-            echo "::notice title=Not deployed::$TAG is published, but STAGING_HOST is not set, see docs/runbook.md."
+            echo "::notice title=Not deployed::$TAG is published, but HOST is not set in the environment staging, see docs/runbook.md."
             exit 0
           fi
           "CarService l/ci/deploy-over-ssh.sh" "$TAG"

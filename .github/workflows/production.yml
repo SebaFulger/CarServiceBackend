@@ -32,6 +32,8 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # Has the key of the server. Only main can use it, see docs/runbook.md.
+    environment: production
     env:
       TAG: ${{ inputs.tag }}
     steps:
@@ -62,7 +64,7 @@ jobs:
           git switch --detach "$revision"
       - name: Deploy
         env:
-          SSH_TARGET: ${{ vars.PRODUCTION_HOST }}
-          SSH_KNOWN_HOSTS: ${{ vars.PRODUCTION_KNOWN_HOSTS }}
-          SSH_KEY: ${{ secrets.PRODUCTION_SSH_KEY }}
+          SSH_TARGET: ${{ vars.HOST }}
+          SSH_KNOWN_HOSTS: ${{ vars.KNOWN_HOSTS }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
         run: '"CarService l/ci/deploy-over-ssh.sh" "$TAG"'
