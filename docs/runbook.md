@@ -48,8 +48,7 @@ Nothing of this can be in the repository. The steps are in the two sections afte
 Without `HOST` in the environment `staging`, a release is published and a notice says that it was not deployed. Without a mail server nothing
 can be deployed. Without a storage everything works except uploads.
 
-**The owner's GitHub account needs a second factor.** Whoever can write to the API's repository can deploy to production
-and read the SSH keys.
+**The owner's GitHub account needs a second factor.** Whoever can write to the API's repository can deploy to production.
 
 ## Once: GitHub
 
@@ -184,8 +183,12 @@ run on ARM.
 **Staging** gets every release by itself: after a merge to `main`, and after "Run workflow" of CI on `main`. Press that
 after a merge in the web repository, because it does not start a release. The weekly run only tests and scans.
 
-**Production:** in the API's repository open Actions, Production, Run workflow, and type the tag twice. The tag is on the
-summary page of the CI run.
+**Production:** first give the release a version. In `CHANGELOG.md` of the API's repository turn `## Unreleased` into a number
+and the day, such as `## 1.4.0 - 2027-03-01`, and merge that. The first number rises when people have to do something, such as
+an update of the apps that is enforced, the second with something new, the third with repairs. Then open Actions, Production,
+Run workflow, and type the tag of the release that this merge has made, twice. The tag and its version are on the summary page
+of the CI run. **A release that is still "Unreleased" is refused.** Whoever changes something next puts a new `## Unreleased`
+on top.
 
 **By hand,** on the server, if its files are already in `releases/`:
 
@@ -795,7 +798,7 @@ Then add the app by hand at both. For staging it is an app of its own, with `.st
 
 1. Deploy a release to production. The workflow asks the server which one runs, and stops if it is another.
 2. In the API's repository open Actions, Apps, Run workflow. Give it the tag of that release, the new version, such as
-   `1.4.0`, and the server.
+   `1.4.0`, and the server. The version is the one of that release.
 3. The files are at the bottom of the page of the run, for 14 days. The free plan keeps 500 MB for everything, and a run
    takes a good part of it. If a job says that the storage is full, delete the files of older runs on their pages:
 

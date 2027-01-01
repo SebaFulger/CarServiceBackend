@@ -249,7 +249,8 @@ jobs:
         run: |
           "CarService l/ci/publish.sh" images.tar "$SHA256" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" "$TAG"
           echo "tag=$TAG" >>"$GITHUB_OUTPUT"
-          echo "Release **$TAG** is published." >>"$GITHUB_STEP_SUMMARY"
+          version=$("CarService l/ci/version.sh" <"CarService l/CHANGELOG.md")
+          echo "Release **$TAG** is published, version $version." >>"$GITHUB_STEP_SUMMARY"
 
   staging:
     name: Staging
