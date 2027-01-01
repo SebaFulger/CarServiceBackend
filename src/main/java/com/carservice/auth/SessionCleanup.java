@@ -58,8 +58,8 @@ class SessionCleanup {
         int oldMessages = TenantScope.inSystem(messages::deleteOld);
         log.info(
                 "Deleted {} ended sessions, {} expired sign-in counters, {} unconfirmed registrations, {} old"
-                        + " invitations, {} expired share links, {} old keys of requests, {} names without a customer"
-                        + " and {} old messages",
+                        + " invitations, {} expired share links, {} old keys of requests, {} old names and"
+                        + " notes in calendars and {} old messages",
                 endedSessions,
                 endedLocks,
                 unconfirmed,

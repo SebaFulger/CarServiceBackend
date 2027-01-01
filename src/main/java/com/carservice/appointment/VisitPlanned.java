@@ -19,7 +19,8 @@ public record VisitPlanned(
         @Nullable UUID mechanicBefore,
         @Nullable UUID mechanicNow) {
 
-    public boolean isForSomebodyElse() {
+    /** Also if nobody has it any more. */
+    public boolean hasChangedHands() {
         return !Objects.equals(mechanicBefore, mechanicNow);
     }
 }

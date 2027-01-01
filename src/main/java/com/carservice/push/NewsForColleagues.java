@@ -38,7 +38,7 @@ class NewsForColleagues {
     @TransactionalEventListener
     void tell(VisitPlanned event) {
         notifier.whenItIsItsTurn(event.shopId(), () -> {
-            if (event.isForSomebodyElse()) {
+            if (event.hasChangedHands()) {
                 tell(event, event.mechanicNow(), PushText.NEW_APPOINTMENT);
             }
             tell(event, event.mechanicBefore(), PushText.APPOINTMENT_CHANGED);

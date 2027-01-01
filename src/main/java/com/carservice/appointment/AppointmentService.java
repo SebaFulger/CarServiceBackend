@@ -212,7 +212,7 @@ public class AppointmentService {
                 before == null ? null : before.expectedMechanic(),
                 after.expectedMechanic());
         if (!over
-                && (planned.isForSomebodyElse()
+                && (planned.hasChangedHands()
                         || planned.mechanicNow() != null && after.isAtAnotherTimeOrForAnotherCar(before))) {
             events.publishEvent(planned);
         }
