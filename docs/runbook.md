@@ -793,7 +793,8 @@ curl https://app-site-association.cdn-apple.com/a/v1/<domain>
 
 ### Notifications
 
-A mechanic gets one when somebody else gives them an open job. The API sends it straight to Apple and Google, with a key for
+Colleagues get one when somebody else gives them an open job, or makes, changes or cancels an appointment of theirs, and once
+in the morning, between 8 and 10 on the clock of the shop, if there is something today. The API sends it straight to Apple and Google, with a key for
 each in `api.env`. Without the keys of a platform nothing is sent to its phones, and everything else works. **Not tried yet
 with Apple or Google.**
 
