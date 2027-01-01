@@ -57,7 +57,7 @@ compose stop --timeout 5 storage >/dev/null 2>&1
 expect_status 503 "a file while the storage is gone" upload "$ANSWERS/clean.pdf"
 expect_code "a file while the storage is gone" UPLOADS_UNAVAILABLE
 [[ $(files) == $((before + 1)) ]] || fail "a file that is not stored is in the list"
-compose start --wait storage >/dev/null 2>&1
+compose up --detach --no-deps --no-recreate --wait storage >/dev/null 2>&1
 compose logs --no-color api >"$ANSWERS/logs" 2>&1
 if grep -q Zmarkscan "$ANSWERS/logs"; then fail "the log of the API has the name of a file"; fi
 ok "without a scanner or a storage no file gets in, and the rest works"

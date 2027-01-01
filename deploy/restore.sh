@@ -107,7 +107,8 @@ fi
 
 # This also adds what the schema of an older backup does not have, such as the table for the next step.
 echo "Starting the API"
-compose start --wait --wait-timeout 180 api
+# Not with "start --wait", which an older version of Compose does not have.
+compose up --detach --no-deps --no-recreate --wait --wait-timeout 180 api
 
 erased=$(in_replaced erasures subject kind shop_id erased_at)
 if [[ -n $erased ]]; then
