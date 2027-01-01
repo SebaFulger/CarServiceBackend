@@ -46,7 +46,7 @@ clean_up() {
 }
 trap clean_up EXIT
 
-# Nobody checks it: no customer here agrees to SMS. server.sh and logs.sh look for places where it must not be.
+# Nobody checks it: whoever agrees to SMS here has nothing due. server.sh and logs.sh look for places where it must not be.
 SMS_TOKEN=marker$(openssl rand -hex 16)
 export SMS_TOKEN
 # The folders of a server, with every setting that a deploy asks for filled in. The proxy with HTTPS is started from them,
