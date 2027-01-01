@@ -16,9 +16,9 @@ with_clock up --detach --wait --wait-timeout 300 web mail storage clock || fail 
 
 export E2E_URL=$SITE E2E_MAIL_URL=http://127.0.0.1:$MAIL_PORT E2E_CLOCK=1
 # Each browser sees the months once. That the API dies has nothing to do with a browser, so the second leaves it out.
-npm --prefix "$web" run e2e -- --project chromium || fail "the months in Chromium"
+npm --prefix "$web" run e2e -- --project=chromium || fail "the months in Chromium"
 webkit=e2e
 if [[ $(uname) == Darwin ]]; then webkit=e2e:webkit; fi
-npm --prefix "$web" run "$webkit" -- --project webkit-phone week.spec.ts || fail "the months in WebKit"
+npm --prefix "$web" run "$webkit" -- --project=webkit-phone week.spec.ts || fail "the months in WebKit"
 [[ $(images) == "$tested" ]] || fail "the clock has changed an image that could be released"
 ok "three months in two shops, in Chromium and in WebKit, and no message comes twice when the API dies"
