@@ -81,7 +81,17 @@ class CustomerIT {
         JsonNode updated = update(
                         owner,
                         id,
-                        Map.of("name", "Ana Popescu", "smsConsent", true, "marketingConsent", true, "version", 0))
+                        Map.of(
+                                "name",
+                                "Ana Popescu",
+                                "phone",
+                                "0700 000 102",
+                                "smsConsent",
+                                true,
+                                "marketingConsent",
+                                true,
+                                "version",
+                                0))
                 .expect(200)
                 .json();
 
@@ -89,6 +99,7 @@ class CustomerIT {
                 .containsExactlyInAnyOrder(
                         "id",
                         "name",
+                        "phone",
                         "smsConsentAt",
                         "marketingConsentAt",
                         "vehicleCount",

@@ -57,6 +57,35 @@ class CustomerRulesIT {
         assertThat(givenAgain.get("smsConsentAt").stringValue()).startsWith("2027-03-02T08:1");
     }
 
+    /** The day of a consent proves something only for the address that was there. */
+    @Test
+    void endsAConsentWithTheAddressItWasGivenFor() {
+        clock.moveTo(Instant.parse("2027-03-02T08:00:00Z"));
+        Session owner = shops.registerOwner();
+        String path = "/customers/" + shops.addCustomer(owner, "Ana Pop");
+        clock.moveTo(Instant.parse("2027-03-02T08:10:00Z"));
+
+        JsonNode sameNumber = put(owner, path, with(customerChange(0), "phone", "+40 700 000 102"));
+        assertThat(sameNumber.get("smsConsentAt").stringValue()).startsWith("2027-03-02T08:0");
+
+        // Said again in the same request, so it was given for the new ones.
+        JsonNode again =
+                put(owner, path, with(with(customerChange(1), "phone", "0711 000 102"), "email", "ana@alta.test"));
+        assertThat(again.get("smsConsentAt").stringValue()).startsWith("2027-03-02T08:1");
+        assertThat(again.get("emailConsentAt").stringValue()).startsWith("2027-03-02T08:1");
+
+        JsonNode without = put(
+                owner,
+                path,
+                with(
+                        with(with(customerChange(2), "phone", "0711 000 102"), "email", "ana@noua.test"),
+                        "emailConsent",
+                        false));
+        assertThat(without.has("emailConsentAt")).isFalse();
+        assertThat(without.get("smsConsentAt").stringValue())
+                .isEqualTo(again.get("smsConsentAt").stringValue());
+    }
+
     /** A letter with a mark comes after the whole of the plain one, and not among its names. */
     @Test
     void sortsNamesLikeARomanianDictionary() {

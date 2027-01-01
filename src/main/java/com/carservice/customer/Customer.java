@@ -1,5 +1,6 @@
 package com.carservice.customer;
 
+import com.carservice.common.PhoneKey;
 import com.carservice.tenancy.BusinessEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -7,6 +8,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /** Someone who owns vehicles. Archived instead of deleted, because only an erasure removes a person (ADR 0011). */
@@ -43,18 +45,26 @@ public class Customer extends BusinessEntity {
     }
 
     final void updateDetails(CustomerDetails details, Instant now) {
+        // A consent belongs to the address that was there. For a new one it has to be given again, and counts from now
+        // on.
+        boolean sameEmail = Objects.equals(email, details.email());
+        boolean samePhone = Objects.equals(keyOf(phone), keyOf(details.phone()));
         this.name = details.name();
         this.phone = details.phone();
         this.email = details.email();
         this.address = details.address();
         this.notes = details.notes();
         this.preferredChannel = details.preferredChannel();
-        this.smsConsentAt = consent(details.smsConsent(), smsConsentAt, now);
-        this.emailConsentAt = consent(details.emailConsent(), emailConsentAt, now);
+        this.smsConsentAt = consent(details.smsConsent(), samePhone ? smsConsentAt : null, now);
+        this.emailConsentAt = consent(details.emailConsent(), sameEmail ? emailConsentAt : null, now);
         this.marketingConsentAt = consent(details.marketingConsent(), marketingConsentAt, now);
         if (agreesToAnything()) {
             this.messagesStoppedAt = null;
         }
+    }
+
+    private static @Nullable String keyOf(@Nullable String phone) {
+        return phone == null ? null : PhoneKey.of(phone);
     }
 
     /** With the link in a message. Nobody is asked which ones they mean. */
