@@ -642,10 +642,10 @@ class SmsDeliveryIT {
         phone = Bodies.newPhone();
         addCar("CJ 30 STF", addCustomer("SMS", true, true));
         messenger.planFor(owner.shopId());
-        // Somebody tried one of them before.
+        // The provider has refused one from the middle before.
         jdbc.sql("""
                         UPDATE customer_messages SET attempts = 1
-                         WHERE id = (SELECT max(id::text)::uuid FROM customer_messages WHERE shop_id = ?)""").param(owner.shopId()).update();
+                         WHERE id = (SELECT id FROM customer_messages WHERE shop_id = ? ORDER BY id OFFSET 10 LIMIT 1)""").param(owner.shopId()).update();
 
         job.sendDue();
 
