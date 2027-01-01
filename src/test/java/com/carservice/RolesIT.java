@@ -75,6 +75,8 @@ class RolesIT {
 
     /** The status each caller gets, in the order above. */
     private static final String TABLE = """
+            GET /health                   | 204 204 204 204
+            GET /features                 | 200 200 200 200
             POST /auth/register           | 202 202 202 202
             POST /auth/register/lookup    | 200 200 200 200
             POST /auth/register/confirm   | 204 204 204 204
@@ -182,6 +184,8 @@ class RolesIT {
             POST /admin/shops/{id}/reactivate | 401 401 401 401
             POST /admin/shops/{id}/messages/block | 401 401 401 401
             POST /admin/shops/{id}/messages/allow | 401 401 401 401
+            GET /admin/features           | 401 401 401 401
+            PUT /admin/features/{feature} | 401 401 401 401
             """;
 
     private record Cell(String endpoint, String caller, int status) {}
@@ -312,7 +316,10 @@ class RolesIT {
             case "POST /auth/refresh", "POST /auth/logout" -> withCsrf(cell, anonymous ? null : caller);
             case "POST /auth/mobile/refresh", "POST /auth/mobile/logout" ->
                 api.post(pathOf(cell)).json(refresh(anonymous ? "unknown" : phoneOf(caller)));
-            case "GET /users/me",
+            case "GET /health",
+                    "GET /features",
+                    "GET /admin/features",
+                    "GET /users/me",
                     "GET /users",
                     "GET /invitations",
                     "GET /shop",
@@ -353,6 +360,8 @@ class RolesIT {
             case "POST /admin/sessions" -> api.post(pathOf(cell)).json(signIn(admins.create(), TestAdmins.PASSWORD));
             case "DELETE /admin/sessions/current" -> api.delete(pathOf(cell));
             case "GET /admin/shops" -> api.get(pathOf(cell));
+            case "PUT /admin/features/{feature}" ->
+                api.put("/admin/features/UPLOADS").json(Map.of("enabled", false, "reason", "Depozitul e plin"));
             case "GET /admin/shops/{id}" ->
                 api.get("/admin/shops/" + team.owner().shopId());
             case "POST /admin/shops/{id}/suspend",

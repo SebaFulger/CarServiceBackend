@@ -57,7 +57,7 @@ class RateLimitFilter extends RequestLimit {
                             LOOK_UP_MESSAGE_LINK,
                             STOP_MESSAGES -> Kind.LINK;
                     case DOWNLOAD_SHARED_REPORT -> Kind.DOCUMENT;
-                    case CSRF, LOGOUT, MOBILE_LOGOUT -> Kind.OTHER;
+                    case HEALTH, FEATURES, CSRF, LOGOUT, MOBILE_LOGOUT -> Kind.OTHER;
                 })
                 .orElseGet(() -> DOCUMENTS.matches(request) ? Kind.DOCUMENT : Kind.OTHER);
         Object userOrAddress =

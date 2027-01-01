@@ -629,6 +629,10 @@ class ValidationIT {
         valid.put(
                 "POST /admin/shops/{id}/messages/allow",
                 new Request(elsewhere + "/messages/allow", Map.of("reason", "S-a lămurit", "version", 3), 200));
+        // As it is already, so that nothing is switched off for the others.
+        valid.put(
+                "PUT /admin/features/{feature}",
+                new Request("/admin/features/SMS", Map.of("enabled", true, "reason", "S-a lămurit"), 200));
         // After this one nothing else works.
         valid.put("POST /shop/closure", new Request("/shop/closure", Bodies.closure("alta-cheie-dinamometrica"), 200));
         return valid;

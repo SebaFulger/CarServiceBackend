@@ -88,6 +88,7 @@ class ArchitectureTest {
             Set.of("shop"),
             Set.of("sms"),
             Set.of("mail", "storage", "audit", "requestkey"),
+            Set.of("feature"),
             Set.of("tenancy"),
             Set.of("common"));
 
@@ -122,6 +123,7 @@ class ArchitectureTest {
                     .and(not(resideInAnyPackage(
                             "com.carservice.admin..",
                             "com.carservice.audit..",
+                            "com.carservice.feature..",
                             "com.carservice.tenancy..",
                             "com.carservice.common.."))));
 
@@ -219,6 +221,10 @@ class ArchitectureTest {
             .doNotHaveFullyQualifiedName("com.carservice.auth.Registrations")
             .and()
             .doNotHaveFullyQualifiedName("com.carservice.erasure.Erasures")
+            .and()
+            .doNotHaveFullyQualifiedName("com.carservice.feature.DatabaseCheck")
+            .and()
+            .doNotHaveFullyQualifiedName("com.carservice.feature.FeatureSwitches")
             .and()
             .doNotHaveFullyQualifiedName("com.carservice.mail.EmailQueue")
             .and()

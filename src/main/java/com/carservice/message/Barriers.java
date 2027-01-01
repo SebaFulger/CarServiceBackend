@@ -2,19 +2,26 @@ package com.carservice.message;
 
 import com.carservice.appointment.MessageBarrier;
 import com.carservice.appointment.NoticeKind;
+import com.carservice.appointment.ShopBarriers;
 import com.carservice.appointment.ShopSettings;
 import com.carservice.customer.ContactChannel;
 import com.carservice.shop.Shop;
 import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Component;
 
 /** What keeps every message from a customer, whatever it says and whenever it would leave. */
-final class Barriers {
+@Component
+class Barriers {
 
-    private Barriers() {}
+    private final ShopBarriers ofShops;
+
+    Barriers(ShopBarriers ofShops) {
+        this.ofShops = ofShops;
+    }
 
     /** Whether the shop sends anything at all, whoever it is for. */
-    static boolean allowMessagesOf(Shop shop) {
-        return shop.isActive() && MessageBarrier.of(shop) == null;
+    boolean allowMessagesOf(Shop shop) {
+        return shop.isActive() && ofShops.of(shop) == null;
     }
 
     /**
@@ -25,9 +32,9 @@ final class Barriers {
      * @param kind null for any of them
      * @return null if nothing does
      */
-    static @Nullable MessageBarrier find(
-            Shop shop, @Nullable ShopSettings chosen, @Nullable Reach reach, @Nullable NoticeKind kind) {
-        MessageBarrier ofShop = MessageBarrier.of(shop);
+    @Nullable
+    MessageBarrier find(Shop shop, @Nullable ShopSettings chosen, @Nullable Reach reach, @Nullable NoticeKind kind) {
+        MessageBarrier ofShop = ofShops.of(shop);
         if (ofShop != null) {
             return ofShop;
         }
@@ -42,7 +49,7 @@ final class Barriers {
     }
 
     /** The way that a message is expected to take, or why it takes none. Without the limits, which are about one message. */
-    static Way wayOf(Shop shop, @Nullable ShopSettings chosen, @Nullable Reach reach, @Nullable NoticeKind kind) {
+    Way wayOf(Shop shop, @Nullable ShopSettings chosen, @Nullable Reach reach, @Nullable NoticeKind kind) {
         MessageBarrier barrier = find(shop, chosen, reach, kind);
         return barrier == null ? reach.choose(false, () -> true) : new Way(ContactChannel.EMAIL, barrier);
     }

@@ -1,6 +1,8 @@
 package com.carservice.push;
 
 import com.carservice.common.text.Texts;
+import com.carservice.feature.Feature;
+import com.carservice.feature.FeatureSwitches;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.TenantScope;
@@ -32,6 +34,7 @@ class Notifier {
     private final PushDevices devices;
     private final OpenSessionRepository sessions;
     private final ShopRepository shops;
+    private final FeatureSwitches switches;
     private final Map<PushPlatform, PushService> services;
     private final Clock clock;
 
@@ -39,21 +42,23 @@ class Notifier {
             PushDevices devices,
             OpenSessionRepository sessions,
             ShopRepository shops,
+            FeatureSwitches switches,
             List<PushService> services,
             Clock clock) {
         this.devices = devices;
         this.sessions = sessions;
         this.shops = shops;
+        this.switches = switches;
         this.services = services.stream().collect(Collectors.toMap(PushService::platform, Function.identity()));
         this.clock = clock;
     }
 
     /**
-     * Does this in the scope of the shop when it is its turn. Not at all without the keys of any platform, or if too much of
-     * the shop waits already.
+     * Does this in the scope of the shop when it is its turn. Not at all without the keys of any platform, while a platform
+     * admin has switched it off, or if too much of the shop waits already.
      */
     void whenItIsItsTurn(UUID shopId, Runnable work) {
-        if (!services.isEmpty()) {
+        if (!services.isEmpty() && switches.isOn(Feature.PHONE_NOTIFICATIONS)) {
             turns.add(shopId, () -> TenantScope.inShop(shopId, () -> carryOut(shopId, work)));
         }
     }

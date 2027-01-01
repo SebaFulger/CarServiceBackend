@@ -14,11 +14,14 @@ import com.carservice.common.Language;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
+import com.carservice.feature.Feature;
+import com.carservice.feature.FeatureSwitches;
 import com.carservice.support.BrokenConstraint;
 import com.carservice.tenancy.ShopToken;
 import com.carservice.user.Accounts;
 import com.carservice.user.Credentials;
 import com.carservice.user.Passwords;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,10 +39,13 @@ class RegistrationServiceTest {
     private final Accounts accounts = mock();
     private final Passwords passwords = mock();
     private final ShopRegistrar registrar = mock();
-    private final RegistrationService service = new RegistrationService(registrations, accounts, passwords, registrar);
+    private final FeatureSwitches switches = mock();
+    private final RegistrationService service =
+            new RegistrationService(registrations, accounts, passwords, registrar, switches);
 
     @BeforeEach
     void storeRegistration() {
+        when(switches.isOn(Feature.REGISTRATION)).thenReturn(true);
         when(registrations.findOpen(TOKEN.hash()))
                 .thenReturn(Optional.of(new Registration(TOKEN.shopId(), "ana@nord.test", Language.EN)));
         when(passwords.hashNew("cheie-dinamometrica", "password")).thenReturn("hash");
@@ -52,6 +58,24 @@ class RegistrationServiceTest {
         var kept = ArgumentCaptor.forClass(Registration.class);
         verify(registrar).keep(kept.capture());
         assertThat(kept.getValue()).isEqualTo(new Registration(kept.getValue().id(), "ana@nord.test", Language.EN));
+    }
+
+    /** Not even the link is looked at, so it works again afterwards. */
+    @Test
+    void refusesEverythingWhileNewShopsAreSwitchedOff() {
+        when(switches.isOn(Feature.REGISTRATION)).thenReturn(false);
+
+        for (Executable step : List.<Executable>of(
+                () -> service.request(new RegisterRequest("ana@nord.test", Language.EN)),
+                () -> service.lookUp(TOKEN.text()),
+                () -> service.confirm(CHOSEN))) {
+            assertThatExceptionOfType(ApiException.class)
+                    .isThrownBy(step::execute)
+                    .extracting(ApiException::code)
+                    .isEqualTo(ErrorCode.REGISTRATION_CLOSED);
+        }
+
+        verifyNoInteractions(registrations, accounts, registrar);
     }
 
     @Test

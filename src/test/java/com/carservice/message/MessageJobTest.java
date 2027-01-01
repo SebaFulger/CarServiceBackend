@@ -6,9 +6,12 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.carservice.common.Delivery;
+import com.carservice.feature.Feature;
+import com.carservice.feature.FeatureSwitches;
 import com.carservice.mail.Mailer;
 import com.carservice.shop.ShopRepository;
 import com.carservice.sms.SmsGateway;
@@ -29,6 +32,7 @@ class MessageJobTest {
     private final MessageQueue queue = mock();
     private final MessageOutbox outbox = mock();
     private final SmsGateway sms = mock();
+    private final FeatureSwitches switches = mock();
     private final MessageJob job = new MessageJob(
             mock(MessagePlanner.class),
             queue,
@@ -37,10 +41,12 @@ class MessageJobTest {
             Optional.of(sms),
             mock(MessageNumbers.class),
             mock(ShopRepository.class),
+            switches,
             Clock.systemUTC());
 
     @BeforeEach
     void letTwoBeDue() {
+        when(switches.isOn(Feature.CUSTOMER_MESSAGES)).thenReturn(true);
         when(queue.findDue()).thenReturn(List.of(BROKEN, NEXT));
         when(queue.smsRoom()).thenReturn(new SmsRoom(10, Instant.EPOCH));
         when(sms.send(any(), any(), any())).thenReturn(Delivery.ACCEPTED);
@@ -67,6 +73,16 @@ class MessageJobTest {
         job.sendDue();
 
         verify(sms).send(eq(NEXT.id()), any(), any());
+    }
+
+    /** They wait, and take their turns again afterwards. */
+    @Test
+    void leavesEverythingWhereItIsWhileMessagesAreSwitchedOff() {
+        when(switches.isOn(Feature.CUSTOMER_MESSAGES)).thenReturn(false);
+
+        job.sendDue();
+
+        verifyNoInteractions(queue, outbox, sms);
     }
 
     private OutgoingMessage handOut(DueMessage due) {

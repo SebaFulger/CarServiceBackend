@@ -8,6 +8,7 @@ import static com.carservice.support.Bodies.with;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carservice.appointment.WorkingDays;
+import com.carservice.feature.FeatureSwitches;
 import com.carservice.message.DueVehicles;
 import com.carservice.shop.ShopRepository;
 import com.carservice.support.ApiClient;
@@ -78,6 +79,9 @@ class MorningIT {
 
     @Autowired
     private RowQueue rowQueue;
+
+    @Autowired
+    private FeatureSwitches switches;
 
     @Autowired
     private TestClock clock;
@@ -363,7 +367,7 @@ class MorningIT {
     @Test
     void tellsEachColleagueOnceWithTwoInstances() {
         book("2027-01-12", "CONFIRMED", ioana);
-        Notifier other = new Notifier(devices, sessions, shopRows, services, clock);
+        Notifier other = new Notifier(devices, sessions, shopRows, switches, services, clock);
         var second = new MorningJob(notices, workingDays, dueVehicles, other, shopRows, clock);
         try {
             for (int i = 0; i < 3; i++) {
@@ -387,7 +391,7 @@ class MorningIT {
                 .param(ioana.userId())
                 .update();
         clock.moveTo(Instant.parse("2027-01-12T06:10:00Z"));
-        Notifier afterwards = new Notifier(devices, sessions, shopRows, services, clock);
+        Notifier afterwards = new Notifier(devices, sessions, shopRows, switches, services, clock);
         try {
             new MorningJob(notices, workingDays, dueVehicles, afterwards, shopRows, clock).tellEverybody();
             phones.waitForAll(owner);
@@ -400,7 +404,7 @@ class MorningIT {
 
     @Test
     void movesNobodyOnWithoutAKeyForAnyPlatform() {
-        Notifier off = new Notifier(devices, sessions, shopRows, List.of(), clock);
+        Notifier off = new Notifier(devices, sessions, shopRows, switches, List.of(), clock);
 
         new MorningJob(notices, workingDays, dueVehicles, off, shopRows, clock).tellEverybody();
 

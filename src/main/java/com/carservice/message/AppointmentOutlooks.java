@@ -75,6 +75,7 @@ class AppointmentOutlooks {
     private final ShopSettingsRepository settings;
     private final ShopRepository shops;
     private final Channels channels;
+    private final Barriers barriers;
     private final WhatToTell whatToTell;
     private final MessageLimits limits;
     private final MessageWriter writer;
@@ -88,6 +89,7 @@ class AppointmentOutlooks {
             ShopSettingsRepository settings,
             ShopRepository shops,
             Channels channels,
+            Barriers barriers,
             WhatToTell whatToTell,
             MessageLimits limits,
             MessageWriter writer,
@@ -99,6 +101,7 @@ class AppointmentOutlooks {
         this.settings = settings;
         this.shops = shops;
         this.channels = channels;
+        this.barriers = barriers;
         this.whatToTell = whatToTell;
         this.limits = limits;
         this.writer = writer;
@@ -140,7 +143,7 @@ class AppointmentOutlooks {
                 shop,
                 now,
                 chosen != null && chosen.areMessagesHeld(),
-                Barriers.wayOf(shop, chosen, reach, NoticeKind.APPOINTMENT).barrier(),
+                barriers.wayOf(shop, chosen, reach, NoticeKind.APPOINTMENT).barrier(),
                 reach,
                 Optional.ofNullable(visit.vehicleId())
                         .flatMap(vehicles::findById)

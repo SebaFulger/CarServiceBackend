@@ -49,6 +49,7 @@ class MessageOutbox {
     private final ShopRepository shops;
     private final CustomerRepository customers;
     private final Channels channels;
+    private final Barriers barriers;
     private final VehicleRepository vehicles;
     private final MessageWriter writer;
     private final WhatToTell whatToTell;
@@ -65,6 +66,7 @@ class MessageOutbox {
             ShopRepository shops,
             CustomerRepository customers,
             Channels channels,
+            Barriers barriers,
             VehicleRepository vehicles,
             MessageWriter writer,
             WhatToTell whatToTell,
@@ -79,6 +81,7 @@ class MessageOutbox {
         this.shops = shops;
         this.customers = customers;
         this.channels = channels;
+        this.barriers = barriers;
         this.vehicles = vehicles;
         this.writer = writer;
         this.whatToTell = whatToTell;
@@ -127,7 +130,11 @@ class MessageOutbox {
         Reach reach =
                 channels.reachOf(customers.findById(message.getCustomerId()).orElseThrow());
         MessageBarrier barrier =
-                Barriers.find(shop, chosen, reach, message.getKind().setting());
+                barriers.find(shop, chosen, reach, message.getKind().setting());
+        if (barrier == MessageBarrier.PAUSED) {
+            // Somebody has switched it off after this run began. It leaves once it is on again.
+            return Optional.empty();
+        }
         if (barrier != null) {
             message.skip(reasonOf(barrier));
             return Optional.empty();
@@ -138,7 +145,7 @@ class MessageOutbox {
     private static MessageReason reasonOf(MessageBarrier barrier) {
         return switch (barrier) {
             // Nothing is wrong with the customer, who does not know, so somebody has to call.
-            case BLOCKED_BY_PLATFORM, PREMIUM_NUMBER, SMS_OFF -> MessageReason.NOT_ALLOWED;
+            case BLOCKED_BY_PLATFORM, PREMIUM_NUMBER, PAUSED, SMS_OFF -> MessageReason.NOT_ALLOWED;
             case STOPPED, NO_CONSENT -> MessageReason.STOPPED;
             case ADDRESS_REFUSED, NO_MOBILE_NUMBER -> MessageReason.ADDRESS_REFUSED;
             case LIMIT -> MessageReason.SHOP_LIMIT;

@@ -25,6 +25,7 @@ class AppointmentNotices {
     private final CustomerMessageRepository messages;
     private final CustomerRepository customers;
     private final Channels channels;
+    private final Barriers barriers;
     private final ShopSettingsRepository settings;
     private final ShopRepository shops;
     private final WhatToTell whatToTell;
@@ -35,6 +36,7 @@ class AppointmentNotices {
             CustomerMessageRepository messages,
             CustomerRepository customers,
             Channels channels,
+            Barriers barriers,
             ShopSettingsRepository settings,
             ShopRepository shops,
             WhatToTell whatToTell,
@@ -43,6 +45,7 @@ class AppointmentNotices {
         this.messages = messages;
         this.customers = customers;
         this.channels = channels;
+        this.barriers = barriers;
         this.settings = settings;
         this.shops = shops;
         this.whatToTell = whatToTell;
@@ -62,7 +65,7 @@ class AppointmentNotices {
         }
         Instant now = clock.instant();
         Shop shop = shops.findById(event.shopId()).orElseThrow();
-        if (!Barriers.allowMessagesOf(shop)) {
+        if (!barriers.allowMessagesOf(shop)) {
             return;
         }
         AnnouncedVisit visit = announcements.find(event.appointmentId()).orElseThrow();

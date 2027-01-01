@@ -5,6 +5,7 @@ import static com.carservice.support.Bodies.with;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carservice.common.Delivery;
+import com.carservice.feature.FeatureSwitches;
 import com.carservice.mail.Mailers;
 import com.carservice.shop.ShopRepository;
 import com.carservice.support.ApiClient;
@@ -84,6 +85,9 @@ class MessageDeliveryIT {
 
     @Autowired
     private Mailbox mailbox;
+
+    @Autowired
+    private FeatureSwitches switches;
 
     @Autowired
     private TestClock clock;
@@ -494,7 +498,8 @@ class MessageDeliveryIT {
 
     /** Another instance, whose mail server is this one. */
     private MessageJob jobWith(int port) {
-        return new MessageJob(planner, queue, outbox, Mailers.to(port), Optional.empty(), numbers, shopRows, clock);
+        return new MessageJob(
+                planner, queue, outbox, Mailers.to(port), Optional.empty(), numbers, shopRows, switches, clock);
     }
 
     /** The one message of the shop that is due, as the job does it. */

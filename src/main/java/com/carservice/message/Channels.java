@@ -6,6 +6,8 @@ import static java.util.stream.Collectors.toSet;
 import com.carservice.appointment.MessageBarrier;
 import com.carservice.customer.Customer;
 import com.carservice.customer.CustomerRepository;
+import com.carservice.feature.Feature;
+import com.carservice.feature.FeatureSwitches;
 import com.carservice.sms.MobileNumber;
 import com.carservice.sms.SmsGateway;
 import java.util.HashMap;
@@ -27,16 +29,22 @@ class Channels {
 
     private final CustomerRepository customers;
     private final CustomerMessageRepository messages;
-    private final boolean smsAvailable;
+    private final boolean smsConfigured;
+    private final FeatureSwitches switches;
 
-    Channels(CustomerRepository customers, CustomerMessageRepository messages, Optional<SmsGateway> sms) {
+    Channels(
+            CustomerRepository customers,
+            CustomerMessageRepository messages,
+            Optional<SmsGateway> sms,
+            FeatureSwitches switches) {
         this.customers = customers;
         this.messages = messages;
-        this.smsAvailable = sms.isPresent();
+        this.smsConfigured = sms.isPresent();
+        this.switches = switches;
     }
 
     boolean haveSms() {
-        return smsAvailable;
+        return smsConfigured && switches.isOn(Feature.SMS);
     }
 
     Reach reachOf(Customer customer) {
@@ -55,10 +63,11 @@ class Channels {
     private Map<UUID, Reach> reachOf(List<Customer> some) {
         Set<String> refused = messages.findRefused(
                 some.stream().flatMap(Channels::addressesOf).collect(toSet()));
-        return some.stream().collect(toMap(Customer::getId, customer -> reachOf(customer, refused)));
+        boolean smsAvailable = haveSms();
+        return some.stream().collect(toMap(Customer::getId, customer -> reachOf(customer, refused, smsAvailable)));
     }
 
-    private Reach reachOf(Customer customer, Set<String> refused) {
+    private static Reach reachOf(Customer customer, Set<String> refused, boolean smsAvailable) {
         String email = customer.agreesToEmail() ? customer.getEmail() : null;
         String phone = smsAvailable && customer.agreesToSms() ? customer.getPhone() : null;
         String mobile = mobileOf(phone).orElse(null);

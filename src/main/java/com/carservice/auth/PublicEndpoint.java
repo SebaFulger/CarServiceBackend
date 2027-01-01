@@ -5,10 +5,13 @@ import java.util.Arrays;
 import java.util.Optional;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
 /** Everything that works without an access token. An endpoint that is not listed here needs one. */
 enum PublicEndpoint {
+    HEALTH(HttpMethod.GET, "/api/v1/health"),
+    FEATURES(HttpMethod.GET, "/api/v1/features"),
     REGISTER(HttpMethod.POST, "/api/v1/auth/register"),
     LOOK_UP_REGISTRATION(HttpMethod.POST, "/api/v1/auth/register/lookup"),
     CONFIRM_REGISTRATION(HttpMethod.POST, "/api/v1/auth/register/confirm"),
@@ -33,7 +36,11 @@ enum PublicEndpoint {
     private final RequestMatcher matcher;
 
     PublicEndpoint(HttpMethod method, String path) {
-        this.matcher = PathPatternRequestMatcher.pathPattern(method, path);
+        RequestMatcher asked = PathPatternRequestMatcher.pathPattern(method, path);
+        // Spring MVC answers HEAD wherever it answers GET.
+        this.matcher = method == HttpMethod.GET
+                ? new OrRequestMatcher(asked, PathPatternRequestMatcher.pathPattern(HttpMethod.HEAD, path))
+                : asked;
     }
 
     static Optional<PublicEndpoint> of(HttpServletRequest request) {

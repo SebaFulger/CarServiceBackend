@@ -98,7 +98,7 @@ class AdminIT {
         List<String> area = endpoints.names().stream()
                 .filter(name -> name.contains(" /admin/") && !isPublic(name))
                 .toList();
-        assertThat(area).hasSize(7);
+        assertThat(area).hasSize(9);
 
         for (String endpoint : area) {
             call(endpoint).send().expectError(401, "UNAUTHENTICATED");

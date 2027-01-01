@@ -19,6 +19,8 @@ class GrowingDataIT {
 
     /** What it reads or changes in the memory of the API. What the database does by itself can take time, not memory. */
     private static final String REASONS = """
+            GET /health                          | one row
+            GET /features                        | one row
             POST /auth/register                  | a fixed few rows
             POST /auth/register/lookup           | a fixed few rows
             POST /auth/register/confirm          | a fixed few rows
@@ -126,6 +128,8 @@ class GrowingDataIT {
             POST /admin/shops/{id}/reactivate    | a fixed few rows
             POST /admin/shops/{id}/messages/block | a fixed few rows
             POST /admin/shops/{id}/messages/allow | a fixed few rows
+            GET /admin/features                  | the last ten changes of each
+            PUT /admin/features/{feature}        | the last ten changes
             """;
 
     @Autowired

@@ -36,6 +36,7 @@ class MessagePlanner {
     private final DueItems items;
     private final DueRepository due;
     private final Channels channels;
+    private final Barriers barriers;
     private final CustomerMessageRepository messages;
     private final PastMessages pastMessages;
     private final Announcements announcements;
@@ -48,6 +49,7 @@ class MessagePlanner {
             DueItems items,
             DueRepository due,
             Channels channels,
+            Barriers barriers,
             CustomerMessageRepository messages,
             PastMessages pastMessages,
             Announcements announcements,
@@ -58,6 +60,7 @@ class MessagePlanner {
         this.items = items;
         this.due = due;
         this.channels = channels;
+        this.barriers = barriers;
         this.messages = messages;
         this.pastMessages = pastMessages;
         this.announcements = announcements;
@@ -72,7 +75,7 @@ class MessagePlanner {
     void plan(UUID shopId) {
         ShopSettings chosen = settings.findAndLockIfFree().orElse(null);
         Shop shop = shops.findById(shopId).filter(Shop::isActive).orElse(null);
-        if (chosen == null || shop == null || !Barriers.allowMessagesOf(shop) && !chosen.areMessagesHeld()) {
+        if (chosen == null || shop == null || !barriers.allowMessagesOf(shop) && !chosen.areMessagesHeld()) {
             return;
         }
         Instant now = clock.instant();

@@ -242,7 +242,7 @@ class SchemaIT {
                         SELECT relname FROM pg_class t
                         WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace
                           AND relname NOT IN ('shops', 'login_throttles', 'registrations', 'outgoing_emails',
-                                              'stored_object_deletions', 'erasures', 'push_devices', 'platform_admins', 'platform_admin_sessions',
+                                              'stored_object_deletions', 'erasures', 'push_devices', 'platform_admins', 'platform_admin_sessions', 'feature_changes',
                                               'flyway_schema_history')
                           AND\s""" + condition)
                 .query(String.class)

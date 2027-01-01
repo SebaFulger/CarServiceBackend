@@ -1,5 +1,7 @@
 package com.carservice.message;
 
+import com.carservice.feature.Feature;
+import com.carservice.feature.FeatureSwitches;
 import com.carservice.tenancy.TenantScope;
 import java.time.Clock;
 import java.time.Duration;
@@ -26,15 +28,22 @@ class MessageQueue {
     private final CustomerMessageRepository messages;
     private final SendingHours hours;
     private final MessageProperties limits;
+    private final FeatureSwitches switches;
     private final Clock clock;
 
     /** With more shops than there is room for in one run, the next run goes on behind this one. */
     private UUID servedLast = new UUID(0, 0);
 
-    MessageQueue(CustomerMessageRepository messages, SendingHours hours, MessageProperties limits, Clock clock) {
+    MessageQueue(
+            CustomerMessageRepository messages,
+            SendingHours hours,
+            MessageProperties limits,
+            FeatureSwitches switches,
+            Clock clock) {
         this.messages = messages;
         this.hours = hours;
         this.limits = limits;
+        this.switches = switches;
         this.clock = clock;
     }
 
@@ -84,9 +93,12 @@ class MessageQueue {
 
     /**
      * For the oldest message that may leave now, how long it could have left already. Asked from outside and not noted by
-     * the job, so that it goes on rising if the job stops.
+     * the job, so that it goes on rising if the job stops. While messages are switched off none could leave.
      */
     Duration oldestCouldHaveLeft() {
+        if (!switches.isOn(Feature.CUSTOMER_MESSAGES)) {
+            return Duration.ZERO;
+        }
         Instant now = clock.instant();
         return TenantScope.inSystem(() -> messages.findOldestWaiting(now)).stream()
                 .filter(waiting -> hours.allow(now, waiting.zone(), waiting.kind()))

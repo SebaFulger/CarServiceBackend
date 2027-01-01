@@ -33,7 +33,7 @@ class MessageLinkController {
     @PermitAll
     @PostMapping("/stop")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Refuses(404)
+    @Refuses({404, 429})
     void stopMessages(@Valid @RequestBody LinkRequest request) {
         links.stop(request.token());
     }
