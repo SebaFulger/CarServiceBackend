@@ -117,7 +117,7 @@ night_falls
 wait_for is_saved || fail "nobody made a backup in the night"
 sql "DELETE FROM customer_messages;
      INSERT INTO customer_messages SELECT * FROM jsonb_populate_recordset(NULL::customer_messages, '$sent')"
-server start --wait api >/dev/null 2>&1
+server up --detach --no-deps --no-recreate --wait api >/dev/null 2>&1
 sleep 3
 good=$(nightly)
 [[ $(wc -l <<<"$good") -eq 1 ]] || fail "one night has several backups: $good"
