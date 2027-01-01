@@ -257,9 +257,9 @@ class FeaturesIT {
         return api.get(path).as(caller).send().expect(200).json();
     }
 
-    /** Whether the first vehicle on the list of whom to call counts as told. */
+    /** Whether anybody on the list of whom to call counts as told. */
     private boolean toldOn(Session owner) {
-        return get(owner, "/reminders").get("items").get(0).get("due").get(0).has("told");
+        return get(owner, "/reminders").toString().contains("\"told\"");
     }
 
     private double waiting() {

@@ -123,6 +123,7 @@ class TermsIT {
         Session owner = shops.registerOwner();
         Session second = shops.addColleague(owner, "OWNER");
         Session mechanic = shops.addColleague(owner, "MECHANIC");
+        Session elsewhere = shops.registerOwner();
         assertThat(toAccept(owner)).isEqualTo(VERSION);
         assertThat(toAccept(second)).isEqualTo(VERSION);
         assertThat(toAccept(mechanic)).isNull();
@@ -143,7 +144,7 @@ class TermsIT {
         assertThat(toAccept(owner)).isNull();
         accept(owner, VERSION).expect(204);
         assertThat(acceptancesOf(owner.shopId())).isEqualTo(1);
-        assertThat(toAccept(shops.registerOwner())).isEqualTo(VERSION);
+        assertThat(toAccept(elsewhere)).isEqualTo(VERSION);
     }
 
     @Test
