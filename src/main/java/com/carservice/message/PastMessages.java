@@ -1,13 +1,14 @@
 package com.carservice.message;
 
+import static java.util.stream.Collectors.toMap;
+
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
@@ -21,9 +22,6 @@ import org.springframework.stereotype.Component;
 @Component
 class PastMessages {
 
-    /** Nobody hears of the same work on the same vehicle more often than this. */
-    private static final Duration BETWEEN_TWO_ABOUT_ONE_WORK = Duration.ofDays(60);
-
     private static final int VEHICLES_AT_ONCE = 1_000;
 
     private final CustomerMessageRepository messages;
@@ -36,7 +34,7 @@ class PastMessages {
 
     /** For whoever only asks what was said. */
     TellingHistory about(Collection<DueItem> items) {
-        return new TellingHistory(findAbout(items), Set.of());
+        return new TellingHistory(findAbout(items), Map.of());
     }
 
     /**
@@ -45,13 +43,17 @@ class PastMessages {
      * @param otherThan a message that is there already, or null
      */
     TellingHistory before(Collection<DueItem> items, @Nullable UUID otherThan) {
-        Instant since = clock.instant().minus(BETWEEN_TWO_ABOUT_ONE_WORK);
+        Instant since = clock.instant().minus(TellingHistory.DAYS_BETWEEN_TWO_ABOUT_ONE_WORK + 1, ChronoUnit.DAYS);
         List<PastMessage> others = findAbout(items).stream()
                 .filter(message -> !message.id().equals(otherThan))
                 .toList();
-        List<WorkOfVehicle> lately = inParts(
+        List<WorkToldAt> lately = inParts(
                 vehiclesOf(items, MessageKind.MAINTENANCE), ids -> messages.findWorkToldSince(ids, since, otherThan));
-        return new TellingHistory(others, new HashSet<>(lately));
+        return new TellingHistory(
+                others,
+                lately.stream()
+                        .collect(toMap(
+                                work -> new WorkOfVehicle(work.vehicleId(), work.jobTemplateId()), WorkToldAt::at)));
     }
 
     private List<PastMessage> findAbout(Collection<DueItem> items) {

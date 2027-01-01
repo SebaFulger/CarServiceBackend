@@ -1,7 +1,10 @@
 package com.carservice.appointment;
 
-/** Why no message reaches a customer. Complete, because clients have a word for each. */
-enum MessageBarrier {
+import com.carservice.shop.Shop;
+import org.jspecify.annotations.Nullable;
+
+/** Why no message reaches a customer, the first that applies. Complete, because clients have a word for each. */
+public enum MessageBarrier {
     BLOCKED_BY_PLATFORM,
     /** The phone of the shop costs whoever calls it extra. */
     PREMIUM_NUMBER,
@@ -17,5 +20,13 @@ enum MessageBarrier {
     LIMIT,
     TOO_LATE,
     NOT_TOLD,
-    NO_ANSWER
+    NO_ANSWER;
+
+    /** Why the shop sends nothing at all, or null. */
+    public static @Nullable MessageBarrier of(Shop shop) {
+        if (shop.areMessagesBlocked()) {
+            return BLOCKED_BY_PLATFORM;
+        }
+        return shop.hasPremiumNumber() ? PREMIUM_NUMBER : null;
+    }
 }

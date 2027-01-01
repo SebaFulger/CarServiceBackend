@@ -16,5 +16,6 @@
   "whyEmail": "Primești acest mesaj pentru că i-ai spus service-ului {shop} că îți poate scrie pe email. Dacă nu mai vrei: {link}",
   "sms": "{shop}: {sentence} Stop: {link}",
   "shopWithoutLetters": "Service auto",
-  "workWithoutLetters": "o lucrare"
+  "workWithoutLetters": "o lucrare",
+  "exampleWork": "Schimb ulei și filtre"
 }

@@ -18,4 +18,8 @@ record AdminShopResponse(
         long serviceRecords,
         long storedBytes,
         long smsLast30Days,
+        long messagesSentLast30Days,
+        long messagesRefusedLast30Days,
+        long customersStoppedLast30Days,
+        @Nullable Instant messagesBlockedAt,
         int version) {}

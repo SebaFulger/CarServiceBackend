@@ -140,6 +140,10 @@ class RolesIT {
             DELETE /time-off/{id}         | 204 403 403 401
             GET /shop/settings            | 200 200 200 401
             PUT /shop/settings            | 200 403 403 401
+            GET /shop/settings/messages   | 200 403 403 401
+            GET /appointments/{id}/outlook | 200 200 200 401
+            GET /vehicles/{id}/outlook    | 200 200 200 401
+            GET /customers/{id}/reach     | 200 200 200 401
             GET /reminders                | 200 200 200 401
             POST /vehicles/{id}/told      | 204 204 403 401
             GET /messages                 | 200 200 200 401
@@ -176,6 +180,8 @@ class RolesIT {
             GET /admin/shops/{id}         | 401 401 401 401
             POST /admin/shops/{id}/suspend | 401 401 401 401
             POST /admin/shops/{id}/reactivate | 401 401 401 401
+            POST /admin/shops/{id}/messages/block | 401 401 401 401
+            POST /admin/shops/{id}/messages/allow | 401 401 401 401
             """;
 
     private record Cell(String endpoint, String caller, int status) {}
@@ -349,7 +355,10 @@ class RolesIT {
             case "GET /admin/shops" -> api.get(pathOf(cell));
             case "GET /admin/shops/{id}" ->
                 api.get("/admin/shops/" + team.owner().shopId());
-            case "POST /admin/shops/{id}/suspend", "POST /admin/shops/{id}/reactivate" ->
+            case "POST /admin/shops/{id}/suspend",
+                    "POST /admin/shops/{id}/reactivate",
+                    "POST /admin/shops/{id}/messages/block",
+                    "POST /admin/shops/{id}/messages/allow" ->
                 api.post(pathOf(cell).replace("{id}", team.owner().shopId().toString()))
                         .json(Map.of("reason", "Trimite spam", "version", versionOfTheShop()));
             case "POST /customers" -> api.post("/customers").json(newCustomer());
@@ -389,7 +398,11 @@ class RolesIT {
                         .json(link(messenger.sendALink(team.owner().shopId(), customer, vehicle)));
             }
             case "GET /reports/work" -> api.get("/reports/work?from=2026-01-01&to=2026-12-31");
-            case "GET /shop/settings" -> api.get("/shop/settings");
+            case "GET /shop/settings", "GET /shop/settings/messages" -> api.get(pathOf(cell));
+            case "GET /appointments/{id}/outlook" ->
+                api.get("/appointments/" + shops.addAppointment(team.owner()) + "/outlook");
+            case "GET /vehicles/{id}/outlook" -> api.get("/vehicles/" + addVehicle() + "/outlook");
+            case "GET /customers/{id}/reach" -> api.get("/customers/" + addCustomer() + "/reach");
             // Nobody has saved any before the owner does.
             case "PUT /shop/settings" -> api.put("/shop/settings").json(settingsChange(-1));
             case "DELETE /vehicles/{id}" -> api.delete("/vehicles/" + addVehicle());

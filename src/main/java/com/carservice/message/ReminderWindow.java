@@ -38,9 +38,13 @@ record ReminderWindow(String occasion, LocalDate lastDay) {
         return today.plusDays(kind == MessageKind.MAINTENANCE ? WORK_DAYS_AHEAD : PAPER_DAYS_AHEAD);
     }
 
-    /** @param item due in the days between the two above. Empty if this is not the time to say so */
+    /** Empty if this is not the time to say so. */
     static Optional<ReminderWindow> of(DueItem item, LocalDate today) {
-        if (item.topic().kind() == MessageKind.MAINTENANCE) {
+        MessageKind kind = item.topic().kind();
+        if (item.dueOn().isBefore(from(kind, today)) || item.dueOn().isAfter(to(kind, today))) {
+            return Optional.empty();
+        }
+        if (kind == MessageKind.MAINTENANCE) {
             return Optional.of(
                     new ReminderWindow(item.topic().occasion(), item.dueOn().plusDays(WORK_DAYS_OVERDUE)));
         }

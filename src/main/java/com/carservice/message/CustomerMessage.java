@@ -20,6 +20,9 @@ import org.jspecify.annotations.Nullable;
 @Table(name = "customer_messages")
 class CustomerMessage extends TenantOwnedEntity {
 
+    /** Behind the occasion of a notice that says so, for whoever asks what its customer counts on. */
+    static final String CANCELLED = "/CANCELLED";
+
     private static final Duration FIRST_WAIT = Duration.ofMinutes(5);
     private static final Duration LONGEST_TRY = Duration.ofDays(1);
 
@@ -120,6 +123,8 @@ class CustomerMessage extends TenantOwnedEntity {
         this.parts = (short) outgoing.parts();
         this.linkHash = linkHash;
         this.aboutOn = aboutOn;
+        String which = saysCancelled() ? occasion.substring(0, occasion.length() - CANCELLED.length()) : occasion;
+        this.occasion = outgoing.cancels() ? which + CANCELLED : which;
         this.status = MessageStatus.UNKNOWN;
         this.dueAt = now;
         this.sentAt = now;
@@ -195,6 +200,11 @@ class CustomerMessage extends TenantOwnedEntity {
     /** Of one that waits: a provider has refused it for now. */
     boolean wasHandedOver() {
         return recipient != null;
+    }
+
+    /** Once it is on its way. */
+    boolean saysCancelled() {
+        return occasion.endsWith(CANCELLED);
     }
 
     boolean wasTried() {

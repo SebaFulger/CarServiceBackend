@@ -84,12 +84,16 @@ class GrowingDataIT {
             DELETE /time-off/{id}                | a fixed few rows
             GET /shop/settings                   | seven days
             PUT /shop/settings                   | seven days
+            GET /shop/settings/messages          | twelve sentences
+            GET /appointments/{id}/outlook       | what has left about one appointment, which the limits of a day bound, and 20 former customers
+            GET /vehicles/{id}/outlook           | 5,000 due days of each kind at most, and 61 days for each
+            GET /customers/{id}/reach            | the database finds the last stop
             GET /reminders                       | a page, of 5,000 due days of each kind at most. Of what was said three messages for each
             POST /vehicles/{id}/told             | what is due for one vehicle, and its messages that wait. 1,000 calls in a day
             GET /messages                        | a page
             POST /messages/link/lookup           | a fixed few rows
             POST /messages/link/stop             | 200 customers with the same address at a time. Messages that wait change in one statement
-            GET /today                           | the database counts jobs. Of vehicles as for the list of due ones
+            GET /today                           | of vehicles as for the list of due ones. The database adds up jobs
             GET /reports/work                    | 13 months, ten types and ten customers. The database counts
             GET /service-records                 | a page
             POST /service-records                | one with at most 50 lines, 200 rules and the 500 newest mileages of its vehicle
@@ -120,6 +124,8 @@ class GrowingDataIT {
             GET /admin/shops/{id}                | the database counts
             POST /admin/shops/{id}/suspend       | sessions end in one statement
             POST /admin/shops/{id}/reactivate    | a fixed few rows
+            POST /admin/shops/{id}/messages/block | a fixed few rows
+            POST /admin/shops/{id}/messages/allow | a fixed few rows
             """;
 
     @Autowired

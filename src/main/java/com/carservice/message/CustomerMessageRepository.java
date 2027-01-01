@@ -3,6 +3,7 @@ package com.carservice.message;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.QueryHint;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -81,6 +82,46 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
               and m.subjectId = :subjectId and m.occasion = :occasion""")
     boolean exists(UUID customerId, UUID vehicleId, MessageKind kind, UUID subjectId, String occasion);
 
+    @Query("""
+            select m from CustomerMessage m
+            where m.kind = APPOINTMENT and m.status = WAITING and m.subjectId = :appointmentId""")
+    Optional<CustomerMessage> findWaitingNotice(UUID appointmentId);
+
+    @Query("""
+            select m from CustomerMessage m
+            where m.customerId = :customerId and m.vehicleId = :vehicleId and m.kind = APPOINTMENT_REMINDER
+              and m.subjectId = :appointmentId and m.occasion = :occasion""")
+    Optional<CustomerMessage> findReminder(UUID customerId, UUID vehicleId, UUID appointmentId, String occasion);
+
+    /** What has left about an appointment to its customer, or may have, the last one first. */
+    @Query("""
+            select m from CustomerMessage m
+            where m.kind in (APPOINTMENT, APPOINTMENT_REMINDER) and m.subjectId = :appointmentId
+              and m.customerId = :customerId and m.status in (UNKNOWN, SENT)
+            order by m.dueAt desc, m.id desc""")
+    List<CustomerMessage> findLeft(UUID appointmentId, UUID customerId, Limit limit);
+
+    /**
+     * Who had an appointment before, and was told last that it is on a day that is not over. Only what has left counts, or may
+     * have.
+     *
+     * @param customerId who has it now, or null for nobody
+     */
+    @Query("""
+            select new com.carservice.message.FormerCustomer(c, m.aboutOn)
+            from CustomerMessage m join Customer c on c.id = m.customerId
+            where m.kind in (APPOINTMENT, APPOINTMENT_REMINDER) and m.subjectId = :appointmentId
+              and m.customerId is distinct from :customerId and m.status in (UNKNOWN, SENT)
+              and m.aboutOn >= :today and m.occasion not like concat('%', :cancelled)
+              and not exists (
+                  select 1 from CustomerMessage later
+                  where later.kind in (APPOINTMENT, APPOINTMENT_REMINDER) and later.subjectId = :appointmentId
+                    and later.customerId = m.customerId and later.status in (UNKNOWN, SENT)
+                    and (later.dueAt > m.dueAt or later.dueAt = m.dueAt and later.id > m.id))
+            order by m.dueAt desc, m.id desc""")
+    List<FormerCustomer> findFormerCustomers(
+            UUID appointmentId, @Nullable UUID customerId, LocalDate today, String cancelled, Limit limit);
+
     /** The appointment has to be locked before. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
@@ -136,20 +177,22 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
             where v.id in :vehicleIds""")
     List<PastMessage> findAboutMaintenance(Collection<UUID> vehicleIds);
 
-    /** What the customers of now have heard of since then, or will, or may have. */
+    /** When the customers of now heard last of their work, or will, or may have. Only since then. */
     @Query("""
-            select new com.carservice.message.WorkOfVehicle(v.id, r.jobTemplateId)
-            from Vehicle v join MaintenanceRule r on r.vehicleId = v.id
-            where v.id in :vehicleIds and exists (
-                select 1 from CustomerMessage m
-                where m.customerId = v.customerId and m.vehicleId = v.id and m.kind = MAINTENANCE
-                  and m.subjectId = r.jobTemplateId and m.dueAt > :since and m.status in (WAITING, UNKNOWN, SENT)
-                  and m.id is distinct from :otherThan)""")
-    List<WorkOfVehicle> findWorkToldSince(Collection<UUID> vehicleIds, Instant since, @Nullable UUID otherThan);
+            select new com.carservice.message.WorkToldAt(v.id, r.jobTemplateId, max(m.dueAt))
+            from Vehicle v
+                 join MaintenanceRule r on r.vehicleId = v.id
+                 join CustomerMessage m on m.customerId = v.customerId and m.vehicleId = v.id and m.kind = MAINTENANCE
+                      and m.subjectId = r.jobTemplateId and m.dueAt > :since and m.status in (WAITING, UNKNOWN, SENT)
+                      and m.id is distinct from :otherThan
+            where v.id in :vehicleIds
+            group by v.id, r.jobTemplateId""")
+    List<WorkToldAt> findWorkToldSince(Collection<UUID> vehicleIds, Instant since, @Nullable UUID otherThan);
 
-    /** What the customers of these appointments have heard about them since then, or will. */
+    /** What the customers of now of these appointments have heard about them since then, or will. */
     @Query("""
-            select new com.carservice.message.VisitMessage(m.id, m.subjectId, m.dueAt) from CustomerMessage m
+            select new com.carservice.message.VisitMessage(m.id, m.subjectId, m.dueAt)
+            from CustomerMessage m join Appointment a on a.id = m.subjectId and a.customerId = m.customerId
             where m.kind in (APPOINTMENT, APPOINTMENT_REMINDER) and m.subjectId in :appointmentIds
               and m.status in (WAITING, UNKNOWN, SENT) and m.dueAt >= :since""")
     List<VisitMessage> findAboutVisits(Collection<UUID> appointmentIds, Instant since);

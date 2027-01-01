@@ -3,6 +3,7 @@ package com.carservice.message;
 import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
 
+import com.carservice.appointment.MessageBarrier;
 import com.carservice.customer.Customer;
 import com.carservice.customer.CustomerRepository;
 import com.carservice.sms.MobileNumber;
@@ -60,14 +61,25 @@ class Channels {
     private Reach reachOf(Customer customer, Set<String> refused) {
         String email = customer.agreesToEmail() ? customer.getEmail() : null;
         String phone = smsAvailable && customer.agreesToSms() ? customer.getPhone() : null;
+        String mobile = mobileOf(phone).orElse(null);
+        boolean phoneRefused = mobile != null && refused.contains(mobile);
         return new Reach(
-                customer.agreesToEmail() || customer.agreesToSms(),
+                refusalOf(customer),
                 customer.prefersSms(),
                 email,
                 email != null && refused.contains(email),
+                !smsAvailable && !customer.agreesToEmail(),
                 phone,
-                mobileOf(phone).filter(number -> !refused.contains(number)).orElse(null),
+                phoneRefused,
+                phoneRefused ? null : mobile,
                 addressesOf(customer).toList());
+    }
+
+    private static @Nullable MessageBarrier refusalOf(Customer customer) {
+        if (customer.agreesToEmail() || customer.agreesToSms()) {
+            return null;
+        }
+        return customer.getMessagesStoppedAt() == null ? MessageBarrier.NO_CONSENT : MessageBarrier.STOPPED;
     }
 
     /** As a message has them: an email as it is stored, in small letters, and a phone as {@link MobileNumber} writes it. */

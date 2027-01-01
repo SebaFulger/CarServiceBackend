@@ -3,6 +3,7 @@ package com.carservice.shop;
 import com.carservice.common.Language;
 import com.carservice.common.PhoneKey;
 import com.carservice.common.Versioned;
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
@@ -63,6 +64,10 @@ public class Shop implements Versioned {
     /** Set for as long as it can be opened again. It is suspended as well, which older releases understand. */
     private Instant closedAt;
 
+    /** A platform admin has stopped its messages to customers. */
+    @Column(insertable = false, updatable = false)
+    private Instant messagesBlockedAt;
+
     @CreatedDate
     private Instant createdAt;
 
@@ -116,9 +121,17 @@ public class Shop implements Versioned {
         return status == ShopStatus.ACTIVE;
     }
 
-    /** Nobody gets a message that tells them to call a number which costs extra. */
     public boolean mayWriteToCustomers() {
-        return isActive() && !PhoneKey.isPremium(phone);
+        return isActive() && !areMessagesBlocked() && !hasPremiumNumber();
+    }
+
+    public boolean areMessagesBlocked() {
+        return messagesBlockedAt != null;
+    }
+
+    /** Nobody gets a message that tells them to call a number which costs extra. */
+    public boolean hasPremiumNumber() {
+        return PhoneKey.isPremium(phone);
     }
 
     /** When everything the shop has is erased for good. Empty unless it is closed. */

@@ -6,9 +6,11 @@ import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.signIn;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.carservice.message.Messenger;
 import com.carservice.support.ApiClient;
 import com.carservice.support.ApiClient.Call;
 import com.carservice.support.ApiResponse;
+import com.carservice.support.Bodies;
 import com.carservice.support.IntegrationTest;
 import com.carservice.support.RegisteredEndpoints;
 import com.carservice.support.RowQueue;
@@ -35,6 +37,9 @@ import tools.jackson.databind.JsonNode;
 /** Platform admins and the people of shops share nothing (ADR 0009). */
 @IntegrationTest
 class AdminIT {
+
+    @Autowired
+    private Messenger messenger;
 
     @Autowired
     private ApiClient api;
@@ -93,7 +98,7 @@ class AdminIT {
         List<String> area = endpoints.names().stream()
                 .filter(name -> name.contains(" /admin/") && !isPublic(name))
                 .toList();
-        assertThat(area).hasSize(5);
+        assertThat(area).hasSize(7);
 
         for (String endpoint : area) {
             call(endpoint).send().expectError(401, "UNAUTHENTICATED");
@@ -222,6 +227,9 @@ class AdminIT {
                         "serviceRecords",
                         "storedBytes",
                         "smsLast30Days",
+                        "messagesSentLast30Days",
+                        "messagesRefusedLast30Days",
+                        "customersStoppedLast30Days",
                         "version");
         assertThat(shop.get("id").stringValue()).isEqualTo(owner.shopId().toString());
         assertThat(shop.get("users").intValue()).isEqualTo(2);
@@ -310,6 +318,83 @@ class AdminIT {
         assertThat(log.json().get("items").get(0).get("actor").stringValue()).isEqualTo("PLATFORM_ADMIN");
         assertThat(log.json().get("items").get(0).get("reason").stringValue()).isEqualTo("S-a lămurit");
         assertThat(log.json().get("items").get(0).has("user")).isFalse();
+    }
+
+    /** Numbers and nothing else: no address, no name, no word of a message. */
+    @Test
+    void countsWhatAShopSendsAndWhatComesBack() {
+        Session owner = shops.registerOwner();
+        UUID customer = shops.addCustomer(owner, "Ana Pop");
+        String stop = messenger.sendALink(owner.shopId(), customer, shops.addVehicle(owner, customer));
+        insert(owner, "EMAIL", "UNKNOWN", null, 1, 29);
+        insert(owner, "SMS", "SENT", null, 1, 31);
+        insert(owner, "PHONE", "SENT", null, 0, 1);
+        insert(owner, "SMS", "FAILED", "ADDRESS_REFUSED", 1, 2);
+        // A landline: nobody was asked.
+        insert(owner, "SMS", "FAILED", "ADDRESS_REFUSED", 0, 2);
+        insert(owner, "EMAIL", "FAILED", "GAVE_UP", 3, 2);
+        api.post("/messages/link/stop").json(link(stop)).send().expect(204);
+        // Ticked again, which hides nothing.
+        api.put("/customers/" + customer)
+                .as(owner)
+                .json(Bodies.customerChange(1))
+                .send()
+                .expect(200);
+
+        JsonNode shop = as(token, api.get("/admin/shops/" + owner.shopId()))
+                .send()
+                .expect(200)
+                .json();
+
+        assertThat(shop.get("messagesSentLast30Days").intValue()).isEqualTo(2);
+        assertThat(shop.get("messagesRefusedLast30Days").intValue()).isEqualTo(1);
+        assertThat(shop.get("customersStoppedLast30Days").intValue()).isEqualTo(1);
+    }
+
+    @Test
+    void stopsTheMessagesOfAShopAndNothingElse() {
+        Session owner = shops.registerOwner();
+
+        JsonNode blocked = change("messages/block", owner.shopId(), "Trimite spam", versionOf(owner.shopId()))
+                .expect(200)
+                .json();
+
+        assertThat(blocked.get("state").stringValue()).isEqualTo("ACTIVE");
+        assertThat(blocked.has("messagesBlockedAt")).isTrue();
+        List<String> before = rows.of(owner.shopId());
+        change("messages/block", owner.shopId(), "Încă o dată", versionOf(owner.shopId()))
+                .expect(200);
+        assertThat(rows.of(owner.shopId())).isEqualTo(before);
+        // They stay signed in, see it, and may still choose.
+        assertThat(api.get("/shop/settings").as(owner).send().expect(200).text())
+                .contains("\"barrier\":\"BLOCKED_BY_PLATFORM\"");
+        shops.tellCustomersAbout(owner, "INSPECTION");
+
+        JsonNode allowed = change("messages/allow", owner.shopId(), "S-a lămurit", versionOf(owner.shopId()))
+                .expect(200)
+                .json();
+
+        assertThat(allowed.has("messagesBlockedAt")).isFalse();
+        assertThat(api.get("/shop/settings").as(owner).send().expect(200).text())
+                .contains("\"notices\":[\"INSPECTION\"]")
+                .doesNotContain("barrier");
+        ApiResponse log = api.get("/audit-log?subjectId=" + owner.shopId())
+                .as(owner)
+                .send()
+                .expect(200);
+        assertThat(log.items("action")).startsWith("MESSAGES_ALLOWED").contains("MESSAGES_BLOCKED");
+        assertThat(log.json().get("items").get(0).get("actor").stringValue()).isEqualTo("PLATFORM_ADMIN");
+        assertThat(log.json().get("items").get(0).get("reason").stringValue()).isEqualTo("S-a lămurit");
+    }
+
+    private void insert(Session owner, String channel, String status, String reason, int attempts, int daysAgo) {
+        jdbc.sql("""
+                        INSERT INTO customer_messages (id, shop_id, kind, channel, status, reason, due_at, expires_at, attempts,
+                                                       parts, created_at)
+                        SELECT gen_random_uuid(), ?, 'INSPECTION', ?, ?, ?, at, at, ?, 0, at
+                          FROM (SELECT now() - make_interval(days => ?) AS at) AS sent""")
+                .params(owner.shopId(), channel, status, reason, attempts, daysAgo)
+                .update();
     }
 
     @Test

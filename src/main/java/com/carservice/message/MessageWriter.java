@@ -6,6 +6,7 @@ import com.carservice.common.text.Placeholders;
 import com.carservice.common.text.Texts;
 import com.carservice.mail.CustomerEmail;
 import com.carservice.mail.PlainName;
+import com.carservice.mail.SiteProperties;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopDetails;
 import com.carservice.sms.SmsText;
@@ -31,6 +32,9 @@ import org.springframework.util.StringUtils;
 @Component
 class MessageWriter {
 
+    /** Of the web app. Browsers do not send what comes after the #. */
+    private static final String PAGE = "/m#";
+
     private static final int LONGEST_SHOP = 60;
     private static final int LONGEST_SHOP_IN_SMS = 24;
     private static final int LONGEST_WORK = 30;
@@ -40,9 +44,15 @@ class MessageWriter {
 
     private final Texts<MessageText> texts = new Texts<>("messages", MessageText.class);
     private final MessageProperties settings;
+    private final SiteProperties site;
 
-    MessageWriter(MessageProperties settings) {
+    MessageWriter(MessageProperties settings, SiteProperties site) {
         this.settings = settings;
+        this.site = site;
+    }
+
+    String linkWith(String token) {
+        return site.url() + PAGE + token;
     }
 
     /** @param mileageKm the last known one of the vehicle */
@@ -109,10 +119,20 @@ class MessageWriter {
         return new CustomerEmail(
                 recipient,
                 settings.from(),
-                fill(MessageText.SENDER, language, Map.of("shop", shopName)),
+                senderNameOf(shop),
                 details.email(),
                 subject,
                 String.join("\n\n", subject, aboutTheShop, why) + "\n");
+    }
+
+    String senderNameOf(Shop shop) {
+        String shopName = PlainName.toStrangers(shop.getName(), LONGEST_SHOP);
+        return fill(MessageText.SENDER, shop.getLanguage(), Map.of("shop", shopName));
+    }
+
+    /** As a shop could call a type of work. */
+    String exampleOfWork(Language language) {
+        return texts.in(language, MessageText.EXAMPLE_WORK);
     }
 
     /** Longer than two parts it never gets, whatever a shop is called (ADR 0025). */

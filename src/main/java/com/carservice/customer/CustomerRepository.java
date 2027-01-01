@@ -1,6 +1,7 @@
 package com.carservice.customer;
 
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -53,6 +54,14 @@ public interface CustomerRepository extends Repository<Customer, UUID> {
                    or function('regexp_substr', function('phone_key', c.phone), :numbers) is not null)
               and (c.smsConsentAt is not null or c.emailConsentAt is not null or c.marketingConsentAt is not null)""")
     boolean isAnybodyReachedAt(UUID id, Collection<String> emails, Collection<String> phones, String numbers);
+
+    /** When somebody else at one of these addresses said no last, and has not agreed again. */
+    @Query("""
+            select max(c.messagesStoppedAt) from Customer c
+            where c.id <> :id and (c.email in :emails or function('phone_key', c.phone) in :phones
+                   or function('regexp_substr', function('phone_key', c.phone), :numbers) is not null)""")
+    Optional<Instant> findLastStopOfOthers(
+            UUID id, Collection<String> emails, Collection<String> phones, String numbers);
 
     /**
      * Leaves out customers without a vehicle. This package lies below the one that owns vehicles, so the query names

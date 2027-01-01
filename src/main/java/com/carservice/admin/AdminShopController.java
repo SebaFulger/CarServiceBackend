@@ -62,4 +62,18 @@ class AdminShopController {
     AdminShopResponse reactivateShop(@PathVariable UUID id, @Valid @RequestBody ChangeShopStateRequest request) {
         return TenantScope.inShop(id, () -> shops.reactivate(id, request));
     }
+
+    @RolesAllowed(AdminAccounts.ROLE)
+    @PostMapping("/{id}/messages/block")
+    @Refuses({404, 409})
+    AdminShopResponse blockShopMessages(@PathVariable UUID id, @Valid @RequestBody ChangeShopStateRequest request) {
+        return TenantScope.inShop(id, () -> shops.blockMessages(id, request));
+    }
+
+    @RolesAllowed(AdminAccounts.ROLE)
+    @PostMapping("/{id}/messages/allow")
+    @Refuses({404, 409})
+    AdminShopResponse allowShopMessages(@PathVariable UUID id, @Valid @RequestBody ChangeShopStateRequest request) {
+        return TenantScope.inShop(id, () -> shops.allowMessages(id, request));
+    }
 }

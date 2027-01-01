@@ -3,7 +3,6 @@ package com.carservice.appointment;
 import com.carservice.audit.AuditAction;
 import com.carservice.audit.AuditLog;
 import com.carservice.audit.AuditSubject;
-import com.carservice.common.PhoneKey;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.error.FieldErrorCode;
@@ -59,8 +58,7 @@ class ShopSettingsService {
         requirePossible(request.openingHours());
         // Whoever gets a message has to be able to call the shop, and for no more than any other call.
         Shop shop = shops.findById(me.shopId()).orElseThrow();
-        String phone = shop.details().phone();
-        if (!request.notices().isEmpty() && (phone == null || PhoneKey.isPremium(phone))) {
+        if (!request.notices().isEmpty() && (shop.details().phone() == null || shop.hasPremiumNumber())) {
             throw ApiException.invalidField("notices", FieldErrorCode.INVALID_VALUE);
         }
         ShopSettings saved = settings.findAndLock().orElse(null);
@@ -93,8 +91,7 @@ class ShopSettingsService {
     }
 
     private ShopSettingsResponse answer(Shop shop, List<OpeningHours> hours, List<NoticeKind> notices, int version) {
-        MessageBarrier barrier = PhoneKey.isPremium(shop.details().phone()) ? MessageBarrier.PREMIUM_NUMBER : null;
-        return new ShopSettingsResponse(hours, notices, sms.usageOf(shop.getId()), version, barrier);
+        return new ShopSettingsResponse(hours, notices, sms.usageOf(shop.getId()), version, MessageBarrier.of(shop));
     }
 
     private static void requirePossible(List<OpeningHours> hours) {

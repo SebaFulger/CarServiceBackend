@@ -18,5 +18,8 @@ public enum AuditAction {
     EXPORTED,
     SUSPENDED,
     REACTIVATED,
-    CLOSED
+    CLOSED,
+    /** Those of a shop to its customers, by a platform admin. */
+    MESSAGES_BLOCKED,
+    MESSAGES_ALLOWED
 }

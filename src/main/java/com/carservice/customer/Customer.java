@@ -139,8 +139,7 @@ public class Customer extends BusinessEntity {
         return marketingConsentAt;
     }
 
-    @Nullable
-    Instant getMessagesStoppedAt() {
+    public @Nullable Instant getMessagesStoppedAt() {
         return messagesStoppedAt;
     }
 

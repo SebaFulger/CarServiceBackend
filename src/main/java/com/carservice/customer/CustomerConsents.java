@@ -4,6 +4,7 @@ import com.carservice.audit.AuditLog;
 import com.carservice.common.PhoneKey;
 import com.carservice.common.PhoneNumbers;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -110,5 +111,12 @@ public class CustomerConsents {
             return !customers.isAnybodyReachedAt(
                     customerId, addresses.emails(), addresses.phones(), addresses.numbers());
         });
+    }
+
+    /** When somebody else with the same email or phone said no last. */
+    public Optional<Instant> findStopOfOthers(Customer customer) {
+        Addresses addresses = Addresses.of(customer, null);
+        return customers.findLastStopOfOthers(
+                customer.getId(), addresses.emails(), addresses.phones(), addresses.numbers());
     }
 }

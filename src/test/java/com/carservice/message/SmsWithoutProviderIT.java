@@ -87,6 +87,20 @@ class SmsWithoutProviderIT {
                 .contains("\"totalItems\":1");
     }
 
+    @Test
+    void saysThatSmsAreOffToWhoeverHasAgreedOnlyToThem() {
+        assertThat(reachOf(addCustomer(false))).isEqualTo("{\"barrier\":\"SMS_OFF\"}");
+        assertThat(reachOf(addCustomer(true))).isEqualTo("{\"channel\":\"EMAIL\"}");
+    }
+
+    private String reachOf(UUID customer) {
+        return api.get("/customers/" + customer + "/reach")
+                .as(owner)
+                .send()
+                .expect(200)
+                .text();
+    }
+
     /** The operator has taken it away while something waited. */
     @Test
     void dropsWhatCouldOnlyGoBySms() {

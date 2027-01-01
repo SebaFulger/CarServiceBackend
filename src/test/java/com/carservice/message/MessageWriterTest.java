@@ -3,6 +3,7 @@ package com.carservice.message;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carservice.common.Language;
+import com.carservice.mail.SiteProperties;
 import com.carservice.shop.Shop;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -23,8 +24,9 @@ class MessageWriterTest {
     /** The address of the site has 25 characters, and the token 22. */
     private static final String LINK = "https://app.carservice.ro/m#abcdefghij-klmnop_1234";
 
-    private final MessageWriter writer =
-            new MessageWriter(new MessageProperties("", 9, 20, 5, 300, 30, 1000, 100, 1000));
+    private final MessageWriter writer = new MessageWriter(
+            new MessageProperties("", 9, 20, 5, 300, 30, 1000, 100, 1000),
+            new SiteProperties("https://carservice.test"));
 
     @ParameterizedTest
     @CsvSource(

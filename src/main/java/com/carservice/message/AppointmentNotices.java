@@ -67,25 +67,19 @@ class AppointmentNotices {
         }
         AnnouncedVisit visit = announcements.find(event.appointmentId()).orElseThrow();
         CustomerMessage waiting = messages.findAndLockWaitingNotice(visit.id()).orElse(null);
+        Notice notice = whatToTell.noticeOf(visit, waiting, shop, now).orElse(null);
+        if (notice != null && notice.waits()) {
+            waiting.follow(notice.message());
+            return;
+        }
         if (waiting != null) {
-            PlannedMessage same = whatToTell
-                    .announce(visit, shop, waiting.getDueAt(), now)
-                    .filter(waiting::goesTo)
-                    .orElse(null);
-            if (same != null) {
-                waiting.follow(same);
-                return;
-            }
             waiting.skip(MessageReason.CHANGED);
             // The database lets only one wait for an appointment, and Hibernate would write the new one first.
             messages.flush();
         }
-        PlannedMessage notice = whatToTell
-                .announce(visit, shop, whatToTell.noticeLeavesAt(shop, now), now)
-                .orElse(null);
         Reach reach = findReach(visit).orElse(null);
         if (notice != null && reach != null) {
-            messages.save(CustomerMessage.waiting(notice, reach.expected(false), now));
+            messages.save(CustomerMessage.waiting(notice.message(), reach.expected(false), now));
         }
     }
 

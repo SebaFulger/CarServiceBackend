@@ -467,6 +467,21 @@ class TenantIsolationIT {
                         "MAINTENANCE_NOT_FOUND",
                         their -> api.delete("/vehicles/" + mine.vehicle() + "/maintenance/" + their.template())),
                 new Borrowing(
+                        "GET /appointments/{id}/outlook",
+                        "id",
+                        "APPOINTMENT_NOT_FOUND",
+                        their -> api.get("/appointments/" + their.appointment() + "/outlook")),
+                new Borrowing(
+                        "GET /vehicles/{id}/outlook",
+                        "id",
+                        "VEHICLE_NOT_FOUND",
+                        their -> api.get("/vehicles/" + their.vehicle() + "/outlook")),
+                new Borrowing(
+                        "GET /customers/{id}/reach",
+                        "id",
+                        "CUSTOMER_NOT_FOUND",
+                        their -> api.get("/customers/" + their.customer() + "/reach")),
+                new Borrowing(
                         "POST /vehicles/{id}/told",
                         "id",
                         "VEHICLE_NOT_FOUND",
@@ -737,6 +752,7 @@ class TenantIsolationIT {
                 new Own("GET /shop", 200, me -> api.get("/shop")),
                 new Own("PUT /shop", 200, me -> api.put("/shop").json(shopChange(0))),
                 new Own("GET /shop/settings", 200, me -> api.get("/shop/settings")),
+                new Own("GET /shop/settings/messages", 200, me -> api.get("/shop/settings/messages")),
                 new Own(
                         "PUT /shop/settings",
                         200,

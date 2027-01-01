@@ -623,6 +623,12 @@ class ValidationIT {
         valid.put(
                 "POST /admin/shops/{id}/reactivate",
                 new Request(elsewhere + "/reactivate", Map.of("reason", "S-a lămurit", "version", 1), 200));
+        valid.put(
+                "POST /admin/shops/{id}/messages/block",
+                new Request(elsewhere + "/messages/block", Map.of("reason", "Trimite spam", "version", 2), 200));
+        valid.put(
+                "POST /admin/shops/{id}/messages/allow",
+                new Request(elsewhere + "/messages/allow", Map.of("reason", "S-a lămurit", "version", 3), 200));
         // After this one nothing else works.
         valid.put("POST /shop/closure", new Request("/shop/closure", Bodies.closure("alta-cheie-dinamometrica"), 200));
         return valid;

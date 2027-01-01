@@ -7,6 +7,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 /**
@@ -28,12 +30,12 @@ class WhatToTell {
 
     /** @param history without the message that is asked about, if there is one already */
     Optional<PlannedMessage> remindOf(DueItem item, TellingHistory history, Shop shop, Instant now) {
-        ReminderWindow window = ReminderWindow.of(item, LocalDate.ofInstant(now, shop.getTimeZone()))
-                .orElse(null);
+        LocalDate today = LocalDate.ofInstant(now, shop.getTimeZone());
+        ReminderWindow window = ReminderWindow.of(item, today).orElse(null);
         if (window == null
                 || history.has(item.topic(), window.occasion())
                 || history.wasCalledAbout(item.topic())
-                || history.heardOfWorkLately(item.topic())) {
+                || history.heardOfWorkLately(item.topic(), today, shop.getTimeZone())) {
             return Optional.empty();
         }
         Instant leaves = hours.firstFrom(now, shop.getTimeZone(), item.topic().kind());
@@ -51,7 +53,7 @@ class WhatToTell {
     Optional<PlannedMessage> remindOf(ComingVisit visit, List<VisitMessage> told, Shop shop, Instant now) {
         Instant leaves = hours.firstFrom(now, shop.getTimeZone(), MessageKind.APPOINTMENT_REMINDER);
         LocalDate day = LocalDate.ofInstant(visit.startsAt(), shop.getTimeZone());
-        Instant dayBefore = startOf(day.minusDays(1), shop);
+        Instant dayBefore = remindedFrom(visit.startsAt(), shop);
         boolean knows = told.stream()
                 .anyMatch(message -> message.appointmentId().equals(visit.appointmentId())
                         && !message.at().isBefore(dayBefore));
@@ -68,31 +70,73 @@ class WhatToTell {
                         visit.startsAt()));
     }
 
-    /** When a notice of a change that is saved now would leave. People have some minutes to correct themselves. */
-    Instant noticeLeavesAt(Shop shop, Instant now) {
-        return hours.firstFrom(now.plus(TIME_TO_CORRECT), shop.getTimeZone(), MessageKind.APPOINTMENT);
+    /** The first moment at which a customer is reminded of an appointment: when the day before begins. */
+    static Instant remindedFrom(Instant startsAt, Shop shop) {
+        return startOf(LocalDate.ofInstant(startsAt, shop.getTimeZone()).minusDays(1), shop);
+    }
+
+    /** The same the other way round: of every appointment before this moment its customer may be reminded now. */
+    static Instant remindedUntil(Instant now, Shop shop) {
+        return startOf(LocalDate.ofInstant(now, shop.getTimeZone()).plusDays(2), shop);
     }
 
     /**
-     * Empty as well if it would leave only once the time that it names has come: the customer would stand at the door by then.
+     * The next reminder of something, if nothing changes until then. Asks for one day after the other what would be planned on
+     * it.
      *
-     * @param leaves when it would leave, or the one that waits already
+     * @param history with every message that is there already
      */
-    Optional<PlannedMessage> announce(AnnouncedVisit visit, Shop shop, Instant leaves, Instant now) {
+    Optional<PlannedMessage> nextReminderOf(DueItem item, TellingHistory history, Shop shop, Instant now) {
+        LocalDate today = LocalDate.ofInstant(now, shop.getTimeZone());
+        LocalDate first = item.dueOn().minusDays(ReminderWindow.PAPER_DAYS_AHEAD);
+        LocalDate last = item.dueOn().plusDays(ReminderWindow.WORK_DAYS_OVERDUE);
+        return Stream.iterate(first.isBefore(today) ? today : first, day -> !day.isAfter(last), day -> day.plusDays(1))
+                .flatMap(day -> remindOf(item, history, shop, day.equals(today) ? now : startOf(day, shop)).stream())
+                .findFirst();
+    }
+
+    /**
+     * What the customer has to be told of their appointment as it is given. It leaves some minutes after the change, so that
+     * people can correct themselves. Empty as well if it would leave only once the time that it names has come: the customer
+     * would stand at the door by then.
+     *
+     * @param waiting the notice that is there already, or null. It is enough if it goes to the same customer about the same car
+     *     and leaves in time
+     */
+    Optional<Notice> noticeOf(AnnouncedVisit visit, @Nullable CustomerMessage waiting, Shop shop, Instant now) {
         if (visit.customerId() == null || visit.vehicleId() == null) {
             return Optional.empty();
         }
+        if (waiting != null) {
+            Instant due = waiting.getDueAt().isBefore(now) ? now : waiting.getDueAt();
+            Instant leaves = hours.firstFrom(due, shop.getTimeZone(), MessageKind.APPOINTMENT);
+            Notice same = announce(visit, shop, leaves, now, true)
+                    .filter(notice -> waiting.goesTo(notice.message()) && !waiting.isExpired(leaves))
+                    .orElse(null);
+            if (same != null) {
+                return Optional.of(same);
+            }
+        }
+        Instant leaves = hours.firstFrom(now.plus(TIME_TO_CORRECT), shop.getTimeZone(), MessageKind.APPOINTMENT);
+        return announce(visit, shop, leaves, now, false);
+    }
+
+    private static Optional<Notice> announce(
+            AnnouncedVisit visit, Shop shop, Instant leaves, Instant now, boolean waits) {
         Instant longest = now.plus(LONGEST_WAIT);
         return AppointmentNews.of(visit, leaves)
-                .map(news -> new PlannedMessage(
-                        visit.customerId(),
-                        visit.vehicleId(),
-                        MessageKind.APPOINTMENT,
-                        visit.id(),
-                        now.toString(),
-                        LocalDate.ofInstant(news.startsAt(), shop.getTimeZone()),
-                        leaves,
-                        news.startsAt().isBefore(longest) ? news.startsAt() : longest));
+                .map(news -> new Notice(
+                        news,
+                        new PlannedMessage(
+                                visit.customerId(),
+                                visit.vehicleId(),
+                                MessageKind.APPOINTMENT,
+                                visit.id(),
+                                now.toString(),
+                                LocalDate.ofInstant(news.startsAt(), shop.getTimeZone()),
+                                leaves,
+                                news.startsAt().isBefore(longest) ? news.startsAt() : longest),
+                        waits));
     }
 
     private static Instant startOf(LocalDate day, Shop shop) {

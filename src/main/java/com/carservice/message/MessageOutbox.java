@@ -3,26 +3,22 @@ package com.carservice.message;
 import com.carservice.appointment.AnnouncedVisit;
 import com.carservice.appointment.Announcements;
 import com.carservice.appointment.AppointmentStatus;
+import com.carservice.appointment.MessageBarrier;
 import com.carservice.appointment.ShopSettings;
 import com.carservice.appointment.ShopSettingsRepository;
-import com.carservice.appointment.SmsCount;
-import com.carservice.appointment.SmsUsage;
 import com.carservice.common.Delivery;
 import com.carservice.customer.ContactChannel;
 import com.carservice.customer.Customer;
 import com.carservice.customer.CustomerRepository;
-import com.carservice.mail.SiteProperties;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
 import com.carservice.vehicle.Vehicle;
 import com.carservice.vehicle.VehicleRepository;
 import com.carservice.vehicle.VehicleSummary;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -42,11 +38,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class MessageOutbox {
 
-    /** A page of the web app. Browsers do not send what comes after the #. */
-    private static final String PAGE = "/m#";
-
-    private static final Duration NEW_SHOP = Duration.ofDays(14);
-
     /** @param news what the customer learns about their appointment, or null for anything else */
     private record Content(
             Sentence sentence, LocalDate aboutOn, @Nullable AppointmentNews news) {}
@@ -63,9 +54,7 @@ class MessageOutbox {
     private final MessageWriter writer;
     private final WhatToTell whatToTell;
     private final SendingHours hours;
-    private final MessageProperties limits;
-    private final SmsCount smsCount;
-    private final SiteProperties site;
+    private final MessageLimits limits;
     private final Clock clock;
 
     MessageOutbox(
@@ -81,9 +70,7 @@ class MessageOutbox {
             MessageWriter writer,
             WhatToTell whatToTell,
             SendingHours hours,
-            MessageProperties limits,
-            SmsCount smsCount,
-            SiteProperties site,
+            MessageLimits limits,
             Clock clock) {
         this.messages = messages;
         this.items = items;
@@ -98,8 +85,6 @@ class MessageOutbox {
         this.whatToTell = whatToTell;
         this.hours = hours;
         this.limits = limits;
-        this.smsCount = smsCount;
-        this.site = site;
         this.clock = clock;
     }
 
@@ -132,7 +117,7 @@ class MessageOutbox {
             message.waitUntil(allowed);
             return Optional.empty();
         }
-        if (!shop.mayWriteToCustomers()) {
+        if (!shop.isActive()) {
             message.skip(MessageReason.NOT_ALLOWED);
             return Optional.empty();
         }
@@ -140,43 +125,62 @@ class MessageOutbox {
             // The planning has to note first what may have been sent before the restore.
             return Optional.empty();
         }
-        if (chosen == null || !chosen.tellsAbout(message.getKind().setting())) {
-            message.skip(MessageReason.CHANGED);
+        Customer customer = customers.findById(message.getCustomerId()).orElseThrow();
+        MessageBarrier barrier =
+                Barriers.find(shop, chosen, customer, message.getKind().setting());
+        if (barrier != null) {
+            message.skip(reasonOf(barrier));
             return Optional.empty();
         }
-        return take(message, visit, shop, now, run);
+        return take(message, customer, visit, shop, now, run);
+    }
+
+    private static MessageReason reasonOf(MessageBarrier barrier) {
+        return switch (barrier) {
+            case BLOCKED_BY_PLATFORM, PREMIUM_NUMBER -> MessageReason.NOT_ALLOWED;
+            case STOPPED, NO_CONSENT -> MessageReason.STOPPED;
+            case ADDRESS_REFUSED, NO_MOBILE_NUMBER -> MessageReason.ADDRESS_REFUSED;
+            case LIMIT -> MessageReason.SHOP_LIMIT;
+            case NO_CUSTOMER, ARCHIVED, SWITCHED_OFF, SMS_OFF, NO_ADDRESS, TOO_LATE, NOT_TOLD, NO_ANSWER ->
+                MessageReason.CHANGED;
+        };
     }
 
     private Optional<OutgoingMessage> take(
-            CustomerMessage message, @Nullable AnnouncedVisit visit, Shop shop, Instant now, SendingRun run) {
-        Customer customer = customers.findById(message.getCustomerId()).orElseThrow();
+            CustomerMessage message,
+            Customer customer,
+            @Nullable AnnouncedVisit visit,
+            Shop shop,
+            Instant now,
+            SendingRun run) {
         Reach reach = channels.reachOf(customer);
-        if (!reach.agrees()) {
-            message.skip(MessageReason.STOPPED);
+        if (reach.refusal() != null) {
+            message.skip(reasonOf(reach.refusal()));
             return Optional.empty();
         }
-        Content content = customer.isArchived()
-                ? null
-                : contentOf(message, visit, shop, now).orElse(null);
+        Content content = contentOf(message, visit, shop, now).orElse(null);
         if (content == null) {
             message.skip(MessageReason.CHANGED);
             return Optional.empty();
         }
         String token = LinkToken.next();
-        String link = site.url() + PAGE + token;
+        String link = writer.linkWith(token);
         Supplier<Sms> sms = () -> writer.asSms(content.sentence(), reach.mobile(), link, shop);
-        Way way = reach.choose(message.wasHandedOver(), () -> hasRoomFor(sms.get(), shop, run));
-        if (way.obstacle() == MessageReason.ADDRESS_REFUSED) {
+        Way way = reach.choose(
+                message.wasHandedOver(),
+                () -> sms.get().parts() <= run.smsPartsLeft() && limits.haveRoomFor(sms.get(), shop));
+        MessageReason obstacle = way.isOpen() ? null : reasonOf(way.barrier());
+        if (obstacle == MessageReason.ADDRESS_REFUSED) {
             message.refuse(way.channel(), reach.typed(way.channel()));
             return Optional.empty();
         }
-        MessageReason tooMany = findLimit(reach.addresses(), shop, now).orElse(null);
+        MessageReason tooMany = limits.findReached(reach.addresses(), shop, now).orElse(null);
         if (tooMany != null) {
             skipOrWaitForTomorrow(message, tooMany, shop, now);
             return Optional.empty();
         }
-        if (!way.isOpen()) {
-            message.skip(way.obstacle());
+        if (obstacle != null) {
+            message.skip(obstacle);
             return Optional.empty();
         }
         Instant answersAgain = run.pausedUntil().getOrDefault(way.channel(), now);
@@ -196,12 +200,6 @@ class MessageOutbox {
                 announce(content.news(), visit));
         message.handOver(outgoing, LinkToken.hash(token), content.aboutOn(), now);
         return Optional.of(outgoing);
-    }
-
-    /** All of its parts, or none. */
-    private boolean hasRoomFor(Sms sms, Shop shop, SendingRun run) {
-        SmsUsage usage = smsCount.usageOf(shop.getId());
-        return sms.parts() <= run.smsPartsLeft() && usage.used() + sms.parts() <= usage.limit();
     }
 
     /**
@@ -291,24 +289,7 @@ class MessageOutbox {
             return Optional.empty();
         }
         LocalDate today = LocalDate.ofInstant(now, shop.getTimeZone());
-        boolean tomorrow =
-                LocalDate.ofInstant(visit.startsAt(), shop.getTimeZone()).equals(today.plusDays(1));
-        return Optional.of(new AppointmentNews(
-                tomorrow ? MessageText.APPOINTMENT_TOMORROW : MessageText.APPOINTMENT_CONFIRMED,
-                visit.startsAt(),
-                visit.startsAt()));
-    }
-
-    /** Keeps the sender that all shops share from looking like spam. Beyond it the shop should call. */
-    private Optional<MessageReason> findLimit(Collection<String> addresses, Shop shop, Instant now) {
-        LocalDate today = LocalDate.ofInstant(now, shop.getTimeZone());
-        Instant start = today.atStartOfDay(shop.getTimeZone()).toInstant();
-        Instant planned = start.minus(ReminderWindow.LONGEST_WAIT);
-        if (messages.countLeftTo(addresses, start, planned) >= limits.perCustomer()) {
-            return Optional.of(MessageReason.CUSTOMER_LIMIT);
-        }
-        int most = shop.isYoungerThan(NEW_SHOP, now) ? limits.perNewShop() : limits.perShop();
-        return messages.countLeft(start, planned) >= most ? Optional.of(MessageReason.SHOP_LIMIT) : Optional.empty();
+        return Optional.of(AppointmentNews.reminder(visit.startsAt(), today, shop.getTimeZone()));
     }
 
     /** Without an answer there is nothing to note: the row says already that nobody knows. */

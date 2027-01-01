@@ -23,5 +23,7 @@ enum MessageText {
     SMS,
     /** Instead of a name of which an SMS can show no letter. */
     SHOP_WITHOUT_LETTERS,
-    WORK_WITHOUT_LETTERS
+    WORK_WITHOUT_LETTERS,
+    /** For the owners, who read every sentence before they switch it on. */
+    EXAMPLE_WORK
 }

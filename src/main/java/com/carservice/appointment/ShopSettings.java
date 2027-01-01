@@ -50,7 +50,7 @@ public class ShopSettings extends BusinessEntity {
         };
     }
 
-    List<NoticeKind> notices() {
+    public List<NoticeKind> notices() {
         return Stream.of(NoticeKind.values()).filter(this::tellsAbout).toList();
     }
 

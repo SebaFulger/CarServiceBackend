@@ -1427,6 +1427,77 @@ paths:
   /messages/link/lookup:
     post:
       tags: [reminders]
+  /appointments/{id}/outlook:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [reminders]
+      operationId: getAppointmentOutlook
+      summary: What the customer of an appointment knows of it, and what they will hear
+      description: |
+        Roles: any. For the page of one appointment. Worked out now, by the code that plans and sends the messages, and it changes
+        without a new version of the appointment. Whoever has saved the appointment asks again. 404 `APPOINTMENT_NOT_FOUND`.
+      responses:
+        "200":
+          description: Outlook
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AppointmentOutlook" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /vehicles/{id}/outlook:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [reminders]
+      operationId: getVehicleOutlook
+      summary: What the customer of a vehicle has heard of its papers and maintenance, and will hear
+      description: |
+        Roles: any. For the page of the vehicle, next to `listMaintenance`. Only what its customer of now has heard counts. 404
+        `VEHICLE_NOT_FOUND`.
+      responses:
+        "200":
+          description: Outlook
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VehicleOutlook" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /customers/{id}/reach:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [reminders]
+      operationId: getCustomerReach
+      summary: Whether messages reach a customer, and how
+      description: "Roles: any. 404 `CUSTOMER_NOT_FOUND`."
+      responses:
+        "200":
+          description: The way, or what is in it
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomerReach" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /shop/settings/messages:
+    get:
+      tags: [shop]
+      operationId: getMessageExamples
+      summary: Every message that customers can get, as they get it
+      description: |
+        Roles: OWNER. With the name, phone and language of the shop as they are now, and a made-up vehicle, day and
+        link. The words are those of the server, so this is what an owner agrees to. All kinds, also those that are off.
+      responses:
+        "200":
+          description: Messages
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessageExamples" }
+        default: { $ref: "#/components/responses/Error" }
+
       operationId: lookUpMessageLink
       summary: Which shop a link in a message belongs to
       description: |
@@ -1458,6 +1529,9 @@ paths:
       security: []
       requestBody:
         required: true
+
+        For every customer of this shop with the address that the message went to, or with the email or phone of its customer: it
+        is a person who says no, whatever the shop has noted them as.
         content:
           application/json:
             schema: { $ref: "#/components/schemas/LinkRequest" }
@@ -2267,6 +2341,61 @@ paths:
 components:
   securitySchemes:
     bearerAuth:
+  /admin/shops/{id}/messages/block:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [admin]
+      operationId: blockShopMessages
+      summary: Stop the messages of a shop to its customers
+      description: |
+        Everything else goes on working for the shop. What waits is dropped when it is due, and customers are on the list to call.
+        The owners see the reason in their log, and in the settings that it is so. They cannot undo it. A second time changes
+        nothing.
+      security:
+        - adminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangeShopStateRequest" }
+      responses:
+        "200":
+          description: No more messages
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminShop" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/shops/{id}/messages/allow:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [admin]
+      operationId: allowShopMessages
+      summary: Let a shop write to its customers again
+      description: |
+        As its settings say, which have stayed as they were or as the owner has changed them meanwhile. What is due then and was not
+        written down before is sent.
+      security:
+        - adminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangeShopStateRequest" }
+      responses:
+        "200":
+          description: Messages may leave
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminShop" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
       type: http
       scheme: bearer
       bearerFormat: JWT
@@ -3614,6 +3743,131 @@ components:
         shopName: { type: string }
         shopPhone: { type: string }
         language: { $ref: "#/components/schemas/Language" }
+    AppointmentNews:
+      type: string
+      description: "`REMINDER` comes the day before, or on the day itself, if they have heard nothing since."
+      enum: [CONFIRMED, MOVED, CANCELLED, REMINDER]
+
+    AppointmentMessage:
+      type: object
+      required: [news, channel, at]
+      properties:
+        news: { $ref: "#/components/schemas/AppointmentNews" }
+        channel: { $ref: "#/components/schemas/ContactChannel" }
+        at: { type: string, format: date-time, description: When it leaves at the earliest. }
+
+    AnnouncementOutlook:
+      type: object
+      description: |
+        **With `barrier` somebody has to call.** With both, a message comes, but too late or perhaps for the second time. Empty: the
+        customer knows what is true, or there is nothing to tell.
+      properties:
+        message: { $ref: "#/components/schemas/AppointmentMessage" }
+        barrier: { $ref: "#/components/schemas/MessageBarrier" }
+
+    FormerCustomer:
+      type: object
+      required: [customer, day]
+      properties:
+        customer: { $ref: "#/components/schemas/CustomerSummary" }
+        day: { type: string, format: date, description: "The day that they were told, on the calendar of the shop." }
+
+    AppointmentOutlook:
+      type: object
+      required: [now, formerCustomers]
+      properties:
+        announced:
+          description: |
+            The time on which the customer of now counts because of a message, also if nobody can say whether that one arrived. Left out
+            if they were told none, or that it is cancelled.
+          $ref: "#/components/schemas/AnnouncedTime"
+        now:
+          description: As the appointment is saved. Empty if it is over, or if it is only `REQUESTED`.
+          $ref: "#/components/schemas/AnnouncementOutlook"
+        formerCustomers:
+          type: array
+          description: |
+            Who had the appointment before, was told a day by a message, and not that it is cancelled. Nothing is sent to them, so
+            somebody has to call. Each until that day is over, whatever has become of the appointment. Mostly empty.
+          items: { $ref: "#/components/schemas/FormerCustomer" }
+        ifConfirmed:
+          description: What confirming it now would bring. Only if it is `REQUESTED` and ahead.
+          $ref: "#/components/schemas/AnnouncementOutlook"
+        ifCancelled:
+          description: What cancelling it now would bring. Only if it is `REQUESTED` or `CONFIRMED` and ahead.
+          $ref: "#/components/schemas/AnnouncementOutlook"
+
+    AnnouncedTime:
+      type: object
+      required: [day, startTime]
+      properties:
+        day: { type: string, format: date }
+        startTime: { $ref: "#/components/schemas/TimeOfDay" }
+
+    NextReminder:
+      type: object
+      description: The limits for messages can move it by some days.
+      required: [day, channel]
+      properties:
+        day: { type: string, format: date, description: On the calendar of the shop. }
+        channel: { $ref: "#/components/schemas/ContactChannel" }
+
+    ReminderOutlook:
+      type: object
+      required: [kind]
+      properties:
+        kind: { $ref: "#/components/schemas/NoticeKind" }
+        jobTemplateId: { type: string, format: uuid, description: For `MAINTENANCE`. }
+        told:
+          description: As in `listDueVehicles`. Left out if never.
+          $ref: "#/components/schemas/Told"
+        next:
+          description: The first one that is not written down yet. Left out if none follows.
+          $ref: "#/components/schemas/NextReminder"
+
+    VehicleOutlook:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: One for each paper and each type of maintenance that has `told` or `next`.
+          items: { $ref: "#/components/schemas/ReminderOutlook" }
+
+    CustomerReach:
+      type: object
+      description: |
+        Either `channel` or `barrier`. The channel is the one that the next message is expected to take.
+      properties:
+        channel: { $ref: "#/components/schemas/ContactChannel" }
+        barrier: { $ref: "#/components/schemas/MessageBarrier" }
+        addressStoppedAt:
+          type: string
+          format: date-time
+          description: |
+            When somebody last stopped the messages of this shop who is noted as another customer with the same email or phone. Messages
+            still go out if this customer has agreed, so the page says to keep the consent only if they have asked for it. Left
+            out if there is nobody.
+
+    MessageExample:
+      type: object
+      required: [notice, subject, email, sms]
+      properties:
+        notice: { $ref: "#/components/schemas/NoticeKind" }
+        subject: { type: string, description: Of the email. It is the sentence of this message. }
+        email: { type: string, description: "The whole text of the email, with line breaks." }
+        sms: { type: string, description: The whole SMS. }
+
+    MessageExamples:
+      type: object
+      required: [senderName, items]
+      properties:
+        senderName: { type: string, description: Who an email is from. Answers go to the email of the shop. }
+        items:
+          type: array
+          description: Every sentence there is, in the order of `NoticeKind`.
+          items: { $ref: "#/components/schemas/MessageExample" }
+
         stopped: { type: boolean, description: Whether there are no more messages already. }
 
     JobsAndTotal:
@@ -3865,6 +4119,8 @@ components:
         - INVITATION_ACCEPTED
         - EXPORTED
         - SUSPENDED
+        - MESSAGES_BLOCKED
+        - MESSAGES_ALLOWED
         - REACTIVATED
         - CLOSED
 
@@ -4002,7 +4258,8 @@ components:
 
     AdminShop:
       type: object
-      required: [id, name, state, createdAt, users, customers, vehicles, serviceRecords, storedBytes, smsLast30Days, version]
+      required: [id, name, state, createdAt, users, customers, vehicles, serviceRecords, storedBytes, smsLast30Days, messagesSentLast30Days,
+        messagesRefusedLast30Days, customersStoppedLast30Days, version]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -4014,6 +4271,16 @@ components:
         customers: { type: integer, format: int64 }
         vehicles: { type: integer, format: int64 }
         serviceRecords: { type: integer, format: int64 }
+        messagesSentLast30Days: { type: integer, format: int64, description: "Emails and SMS, also those without a clear answer." }
+        messagesRefusedLast30Days: { type: integer, format: int64, description: Because the address does not take any. }
+        customersStoppedLast30Days:
+          type: integer
+          format: int64
+          description: Who used the link in a message. From the log, so a consent that is ticked again does not hide it.
+        messagesBlockedAt:
+          type: string
+          format: date-time
+          description: When a platform admin stopped the messages of this shop to its customers. Left out if they may leave.
         storedBytes: { type: integer, format: int64 }
         smsLast30Days: { type: integer, format: int64, description: "Parts that were sent, which is what the provider bills." }
         version: { type: integer, format: int32 }

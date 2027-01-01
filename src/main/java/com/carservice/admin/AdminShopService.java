@@ -13,7 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Locks shops out and lets them back in. The caller has opened the scope of the shop, whose owners find each change in
+ * Locks shops out and lets them back in, and the same for their messages to customers. The caller has opened the scope of the shop, whose owners find each change in
  * their log. Asked for what is already so, nothing changes and nothing is logged.
  */
 @Service
@@ -58,6 +58,24 @@ class AdminShopService {
         if (lock(id, request).suspended()) {
             shops.reactivate(id);
             auditLog.recordByPlatformAdmin(AuditAction.REACTIVATED, AuditSubject.SHOP, id, request.reason());
+        }
+        return get(id);
+    }
+
+    @Transactional
+    AdminShopResponse blockMessages(UUID id, ChangeShopStateRequest request) {
+        if (!lock(id, request).messagesBlocked()) {
+            shops.blockMessages(id);
+            auditLog.recordByPlatformAdmin(AuditAction.MESSAGES_BLOCKED, AuditSubject.SHOP, id, request.reason());
+        }
+        return get(id);
+    }
+
+    @Transactional
+    AdminShopResponse allowMessages(UUID id, ChangeShopStateRequest request) {
+        if (lock(id, request).messagesBlocked()) {
+            shops.allowMessages(id);
+            auditLog.recordByPlatformAdmin(AuditAction.MESSAGES_ALLOWED, AuditSubject.SHOP, id, request.reason());
         }
         return get(id);
     }

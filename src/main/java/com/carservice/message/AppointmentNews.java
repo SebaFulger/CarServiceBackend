@@ -3,6 +3,8 @@ package com.carservice.message;
 import com.carservice.appointment.AnnouncedVisit;
 import com.carservice.appointment.AppointmentStatus;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
@@ -29,5 +31,16 @@ record AppointmentNews(
         }
         MessageText text = announced == null ? MessageText.APPOINTMENT_CONFIRMED : MessageText.APPOINTMENT_MOVED;
         return Optional.of(new AppointmentNews(text, visit.startsAt(), visit.startsAt()));
+    }
+
+    /** @param today on which they are reminded: the day before, or the day itself */
+    static AppointmentNews reminder(Instant startsAt, LocalDate today, ZoneId zone) {
+        boolean tomorrow = LocalDate.ofInstant(startsAt, zone).equals(today.plusDays(1));
+        return new AppointmentNews(
+                tomorrow ? MessageText.APPOINTMENT_TOMORROW : MessageText.APPOINTMENT_CONFIRMED, startsAt, startsAt);
+    }
+
+    boolean isCancellation() {
+        return text == MessageText.APPOINTMENT_CANCELLED;
     }
 }

@@ -20,7 +20,7 @@ import org.springframework.stereotype.Repository;
 
 /**
  * What the platform area reads about shops, all from the view shop_usage, and what it changes to lock one out or let it
- * back in (ADR 0009): the state, closing date, version and time of change in shops, and the end of its open sessions in
+ * back in (ADR 0009): the state, closing date, stop of its messages, version and time of change in shops, and the end of its open sessions in
  * user_sessions. Nothing about a customer, a vehicle, a job or a person can come from here.
  */
 @Repository
@@ -37,7 +37,7 @@ class AdminShops {
                                    WHERE strpos(search_key(name), search_key(word)) = 0))""".formatted(STATE);
 
     /** @param suspended also if it is closed */
-    record State(boolean suspended, int version) {}
+    record State(boolean suspended, boolean messagesBlocked, int version) {}
 
     private final JdbcClient jdbc;
     private final Clock clock;
@@ -82,7 +82,7 @@ class AdminShops {
     /** Sign-ins, a closure and the job that erases closed shops wait for this lock, or this waits for them. */
     Optional<State> findAndLock(UUID id) {
         return jdbc.sql("""
-                        SELECT status = 'SUSPENDED' AS suspended, version
+                        SELECT status = 'SUSPENDED' AS suspended, messages_blocked_at IS NOT NULL AS messages_blocked, version
                           FROM shops WHERE id = :id FOR NO KEY UPDATE""").param("id", id).query(State.class).optional();
     }
 
@@ -97,6 +97,24 @@ class AdminShops {
     /** Also opens a closed one. */
     void reactivate(UUID id) {
         change(id, "ACTIVE");
+    }
+
+    void blockMessages(UUID id) {
+        setMessagesBlocked(id, clock.instant());
+    }
+
+    void allowMessages(UUID id) {
+        setMessagesBlocked(id, null);
+    }
+
+    private void setMessagesBlocked(UUID id, @Nullable Instant since) {
+        jdbc.sql("""
+                        UPDATE shops SET messages_blocked_at = CAST(:since AS timestamptz), version = version + 1, updated_at = :now
+                         WHERE id = :id""")
+                .param("since", since == null ? null : SqlTime.utc(since))
+                .param("now", SqlTime.utc(clock.instant()))
+                .param("id", id)
+                .update();
     }
 
     private void change(UUID id, String status) {
@@ -124,6 +142,10 @@ class AdminShops {
                 row.getLong("service_records"),
                 row.getLong("stored_bytes"),
                 row.getLong("sms_last_30_days"),
+                row.getLong("messages_sent_last_30_days"),
+                row.getLong("messages_refused_last_30_days"),
+                row.getLong("stops_last_30_days"),
+                instant(row, "messages_blocked_at"),
                 row.getInt("version"));
     }
 

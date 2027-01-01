@@ -18,6 +18,11 @@ record OutgoingMessage(
         @Nullable Sms sms,
         @Nullable Announced announced) {
 
+    /** Only news of a cancellation leaves no time to count on. */
+    boolean cancels() {
+        return announced != null && announced.after() == null;
+    }
+
     ContactChannel channel() {
         return sms == null ? ContactChannel.EMAIL : ContactChannel.SMS;
     }

@@ -121,7 +121,7 @@ class MessagePlanner {
             }
             if (kind == NoticeKind.APPOINTMENT) {
                 visits.addAll(due.findVisits(
-                        now, startOf(today.plusDays(2), shop), onlyReachable, channels.haveSms(), MOST_VISITS));
+                        now, WhatToTell.remindedUntil(now, shop), onlyReachable, channels.haveSms(), MOST_VISITS));
             } else {
                 MessageKind reminder = MessageKind.about(kind);
                 found.addAll(items.findToTell(
