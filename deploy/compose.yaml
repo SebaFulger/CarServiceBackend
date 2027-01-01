@@ -86,10 +86,11 @@ services:
     mem_limit: 512m
     stop_grace_period: 60s
 
-  # Saves the database every night, and deletes each backup after 30 days, also one made by hand (ADR 0011).
+  # Saves the database every four hours, and deletes each backup after 30 days, also one made by hand (ADR 0011). With a key it
+  # leaves an encrypted copy of each in outgoing. It has no way to the internet.
   backups:
     <<: *service
-    image: postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    image: ${IMAGES}/carservice-backups:${RELEASE}
     entrypoint: [/backups.sh]
     # The user that deploys, who owns the folder and has to read the files.
     user: ${DEPLOY_USER:?}
@@ -102,9 +103,11 @@ services:
       PGHOST: db
       PGUSER: backup
       PGPASSWORD: ${BACKUP_PASSWORD:?}
+      BACKUP_PUBLIC_KEY: ${BACKUP_PUBLIC_KEY:-}
     volumes:
       - ./backups.sh:/backups.sh:ro
       - ../../backups:/backups
+      - ../../outgoing:/outgoing
     healthcheck:
       test: [CMD, /backups.sh, check]
       interval: 1m
@@ -117,6 +120,31 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 128m
+    stop_grace_period: 1s
+
+  # Sends those copies to a bucket elsewhere (ADR 0028). It reaches the internet, and so it has no way to the database, no
+  # password of it, and no file that it could read.
+  copies:
+    <<: *service
+    image: ${IMAGES}/carservice-backups:${RELEASE}
+    entrypoint: [/copies.sh]
+    user: ${DEPLOY_USER}
+    networks: [copies]
+    environment:
+      COPIES_ENDPOINT: ${COPIES_ENDPOINT:-}
+      COPIES_REGION: ${COPIES_REGION:-}
+      COPIES_BUCKET: ${COPIES_BUCKET:-}
+      COPIES_ACCESS_KEY: ${COPIES_ACCESS_KEY:-}
+      COPIES_SECRET_KEY: ${COPIES_SECRET_KEY:-}
+    volumes:
+      - ./copies.sh:/copies.sh:ro
+      - ../../outgoing:/outgoing
+    # No healthcheck: a deploy waits for those, and must not fail because a storage elsewhere does. ci/look-at-backups.sh asks.
+    read_only: true
+    tmpfs: [/var/lib/postgresql/data]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
     stop_grace_period: 1s
 
   prometheus:
@@ -150,6 +178,7 @@ services:
 networks:
   front:
   data: { internal: true }
+  copies:
   monitoring:
 
 volumes:
