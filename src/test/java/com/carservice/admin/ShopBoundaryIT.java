@@ -137,20 +137,15 @@ class ShopBoundaryIT {
 
     private ApiResponse change(String token, String change, Session owner) {
         String header = "Bearer " + token;
-        int version = api.get("/admin/shops?size=100")
+        String shop = "/admin/shops/" + owner.shopId();
+        int version = api.get(shop)
                 .header("Authorization", header)
                 .send()
                 .expect(200)
                 .json()
-                .get("items")
-                .valueStream()
-                .filter(shop ->
-                        shop.get("id").stringValue().equals(owner.shopId().toString()))
-                .findFirst()
-                .orElseThrow()
                 .get("version")
                 .intValue();
-        return api.post("/admin/shops/" + owner.shopId() + "/" + change)
+        return api.post(shop + "/" + change)
                 .header("Authorization", header)
                 .json(Map.of("reason", "Trimite spam", "version", version))
                 .send();
