@@ -142,6 +142,12 @@ calendar() {
   sql "SELECT string_agg(right(id::text, 1) || ' ' || coalesce(right(mechanic_id::text, 2), 'nobody'), ', ' ORDER BY id)
        FROM appointments WHERE id::text LIKE '00000000-0000-7000-f100-%'"
 }
+# switch <feature> <on>: a platform admin switches it. The reason has what a dump writes in another way.
+switch() {
+  sql "INSERT INTO feature_changes (id, feature, enabled, reason, admin_id, changed_at)
+       VALUES (gen_random_uuid(), '$1', $2, E'A tab\\t and a \\\\ line\\n', gen_random_uuid(), now())"
+}
+switches() { sql "SELECT string_agg(feature || ' ' || enabled || ' ' || (reason = E'A tab\\t and a \\\\ line\\n'), ', ' ORDER BY changed_at) FROM feature_changes"; }
 archived() { sql "SELECT string_agg(name, ' ' ORDER BY name) FROM customers WHERE archived_at IS NOT NULL"; }
 discard() { on_server "$ANSWERS/server/releases/r1-1/discard-unknown-files.sh" "$ANSWERS/bucket" >"$ANSWERS/discard" 2>&1; }
 
@@ -230,6 +236,10 @@ admin 1
 admin 2
 sql "INSERT INTO push_devices (session_id, user_id, platform, token, updated_at) VALUES ('$shop', '$shop', 'IOS', 'x', now())"
 sql "UPDATE shops SET messages_blocked_at = now() WHERE id = '$closed'"
+# Only as long as no migration makes this table.
+sql "CREATE TABLE IF NOT EXISTS feature_changes (id uuid PRIMARY KEY, feature varchar(30) NOT NULL, enabled boolean NOT NULL,
+       reason varchar(500) NOT NULL, admin_id uuid NOT NULL, changed_at timestamptz NOT NULL)"
+switch SMS true
 night_falls
 wait_for is_saved || fail "nobody made a backup in the night"
 sql "DELETE FROM customer_messages;
@@ -294,6 +304,7 @@ removed=$ANSWERS/server/removed-admins
 mv "$removed.edited" "$removed"
 sql "UPDATE platform_admins SET password_hash = 'new' WHERE email = 'a2@restore.test'"
 admin 3
+switch SMS false
 share 3
 invite 4 "$shop"
 made INVITATION 00000000-0000-7000-e000-000000000004
@@ -326,6 +337,7 @@ if grep -q marker-edited "$ANSWERS/restore"; then fail "restore.sh shows a line 
 [[ $(calendar) == '1 nobody, 2 nobody, 3 16, 4 11, 6 16' ]] || fail "after a restore the calendar of colleagues who have lost access is: $(calendar)"
 [[ $(open_links) == '1, 1, 14' ]] || fail "links, invitations and new passwords that work after a restore: $(open_links)"
 [[ $(archived) == 'leaves returns' ]] || fail "one customer was archived after the backup, and after a restore these are: $(archived)"
+[[ $(switches) == 'SMS true true, SMS false true' ]] || fail "a feature was switched off after the backup, and after a restore there are: $(switches)"
 [[ $(sql "SELECT count(*) FROM platform_admin_sessions") == 0 ]] || fail "sessions of platform admins from the backup are open again"
 since_then="closed SUSPENDED $day, opened ACTIVE open, suspended SUSPENDED open"
 [[ $(states) == "$since_then" ]] || fail "after a restore the shops are: $(states)"

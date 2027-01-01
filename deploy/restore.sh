@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Puts a backup in the place of the database: restore.sh <file>. It saves what is there now, ends all sessions, and
 # keeps what has to outlive it: who was erased, which shops are closed or suspended, who lost access, every no to messages,
-# and which files there are. No customer gets a message twice. After a failure run it again, also with another file. See docs/runbook.md.
+# which features are switched off, and which files there are. No customer gets a message twice. After a failure run it again, also with another file. See docs/runbook.md.
 set -euo pipefail
 
 if [[ $# -ne 1 || ! -f $1 ]]; then
@@ -447,6 +447,21 @@ fi
 if [[ $had_switch == f ]]; then
   has_switch=$(has_switch)
   if [[ $has_switch == t ]]; then keep_switch; fi
+fi
+
+# What a platform admin has switched off or on since the backup stays so (ADR 0030). Each change is a row, and the newest one of
+# a feature counts. An older backup has this table only since the API has started.
+if [[ $(sql --dbname carservice --command "SELECT to_regclass('feature_changes') IS NOT NULL") == t ]]; then
+  rows=$(in_replaced feature_changes id feature enabled reason admin_id changed_at)
+  switched=$(with_carried 'id uuid, feature text, enabled boolean, reason text, admin_id uuid, changed_at timestamptz' "$rows" <<'SQL'
+WITH added AS (
+  INSERT INTO feature_changes (id, feature, enabled, reason, admin_id, changed_at)
+  SELECT * FROM carried ON CONFLICT DO NOTHING
+  RETURNING 1)
+SELECT count(*) FROM added;
+SQL
+  )
+  echo "Times that a feature was switched off or on after the backup, and that count again: $switched."
 fi
 
 erased=$(in_replaced erasures subject kind shop_id erased_at)
