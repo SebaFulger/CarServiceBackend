@@ -84,6 +84,9 @@ class Notifier {
     /** Sessions are asked again: one that has only expired, or was not used for too long, still has its phone. */
     private List<PushDevice> phonesOf(UUID userId) {
         List<PushDevice> phones = devices.findOf(userId);
+        if (phones.isEmpty()) {
+            return phones;
+        }
         Set<UUID> open =
                 sessions.findOpen(phones.stream().map(PushDevice::sessionId).toList(), clock.instant());
         return phones.stream().filter(phone -> open.contains(phone.sessionId())).toList();
