@@ -12,6 +12,7 @@ tests them together and publishes them. A server is one machine with Docker. Eve
 | `releases/<tag>/` | The files of each release: `compose.yaml`, `deploy.sh`, monitoring, and `deploy.log` of its last deploy |
 | `backups/` | The database of every night, and from before each of the last deploys, for 30 days |
 | `releases.log` | What was deployed when, and whether it worked |
+| `removed-admins` | Ids of accounts of the platform that were removed, so that no restore brings one back |
 | `db/` | A script that PostgreSQL runs once, on an empty database |
 
 **Tried on a test server on 2026-12-29:** deploying, going back, backups, restoring, replacing the signing key and the
@@ -293,8 +294,11 @@ account](#an-owner-has-lost-the-account).
 
 **If the database is lost together with its server,** see [below](#the-server-and-its-database-are-both-lost).
 
-Everyone has to sign in again. **Only [the accounts of the platform](#accounts-for-the-platform) are as they were at the time of
-the backup:** look at them at once.
+What they had ahead of them in the calendar is for nobody then, and their days off are gone.
+
+Everyone has to sign in again. [The accounts of the platform](#accounts-for-the-platform) that were removed stay so, and the
+others keep the password of now. Those that were made after the backup have to be made again. If there is none left, the
+script says so.
 
 To see that it worked, sign in, and compare these numbers with what the shops expect:
 
@@ -1103,8 +1107,9 @@ Give everyone an account of their own, so that one of them can be removed. To se
 docker exec carservice-db-1 psql -U postgres carservice -c "SELECT email, created_at FROM platform_admins ORDER BY email"
 ```
 
-**After a restore look at this list.** Accounts that were removed after the backup are back, and passwords are the ones
-from then.
+**Remove one only with this command.** It notes the id in `/opt/carservice/removed-admins`, and only so a restore knows that the
+account must not come back. If the server was lost, this file is lost too. **Then look at the list after the restore:** accounts
+that were removed after the backup are back, and passwords are the ones from then.
 
 ## Files
 
