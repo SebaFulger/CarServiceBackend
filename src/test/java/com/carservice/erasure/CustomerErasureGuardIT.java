@@ -61,7 +61,7 @@ class CustomerErasureGuardIT {
     @BeforeEach
     void openAShop() {
         owner = shops.registerOwner();
-        customer = shops.addCustomer(owner, "Casandra Zăpodeanu");
+        customer = shops.addCustomer(owner, "Sânziana Mocanu");
     }
 
     @AfterEach
@@ -249,7 +249,7 @@ class CustomerErasureGuardIT {
                 assertThat(mail.subject()).isEqualTo("Un client a fost șters definitiv din CarService");
                 assertThat(mail.text())
                         .contains("„Atelier Nord”", "ajutor@carservice.test")
-                        .doesNotContain("Zăpodeanu", "0700 000 102", "ana.pop@client.test", customer.toString())
+                        .doesNotContain("Mocanu", "0700 000 102", "ana.pop@client.test", customer.toString())
                         .doesNotContain("Moldovan", owner.email());
             });
         }
@@ -264,7 +264,7 @@ class CustomerErasureGuardIT {
 
         assertThat(mailbox.unopened(owner.email())).singleElement().satisfies(mail -> {
             assertThat(mail.subject()).isEqualTo("A customer was erased for good in CarService");
-            assertThat(mail.text()).contains("\"Atelier Nord Plus\"").doesNotContain("Zăpodeanu");
+            assertThat(mail.text()).contains("\"Atelier Nord Plus\"").doesNotContain("Mocanu");
         });
     }
 
