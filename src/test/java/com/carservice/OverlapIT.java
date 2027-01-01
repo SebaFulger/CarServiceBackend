@@ -311,6 +311,7 @@ class OverlapIT {
     void makesOneShopOutOfTwoLinksForOneAddress() {
         String email = Bodies.newEmail();
         List<String> tokens = List.of(shops.askForShop(email), shops.askForShop(email));
+        long empty = shopsWithoutAnyone();
 
         List<ApiResponse> answers = Race.between(
                 () -> api.post("/auth/register/confirm")
@@ -324,7 +325,7 @@ class OverlapIT {
         assertThat(answers)
                 .filteredOn(answer -> answer.status() != 204)
                 .allSatisfy(answer -> answer.expectError(404, "LINK_NOT_VALID"));
-        assertThat(shopsWithoutAnyone()).isZero();
+        assertThat(shopsWithoutAnyone()).isEqualTo(empty);
         shops.signIn(email, TestShops.PASSWORD);
     }
 
@@ -335,6 +336,7 @@ class OverlapIT {
         String here = shops.invite(owner, email, "MECHANIC");
         String elsewhere = shops.invite(shops.registerOwner(), email, "MECHANIC");
         String ownShop = shops.askForShop(email);
+        long empty = shopsWithoutAnyone();
 
         List<ApiResponse> answers = Race.between(
                 () -> api.post("/auth/invitations/accept")
@@ -357,7 +359,7 @@ class OverlapIT {
         if (registration.status() != 204) {
             registration.expectError(404, "LINK_NOT_VALID");
         }
-        assertThat(shopsWithoutAnyone()).isZero();
+        assertThat(shopsWithoutAnyone()).isEqualTo(empty);
     }
 
     @Test
