@@ -279,19 +279,21 @@ their shop: tell the owners to look there. This is also done when a restore is u
 hand and start the API on it: it would write to all of them again.
 
 **What was stopped after the backup stays stopped.** The script carries this over from the database it replaces, and says for
-how many: the kinds of messages that a shop has switched off, customers who said no or have another address now, and addresses
-that a provider has refused. What was switched on or agreed to after the backup is not carried over, so shops have to do that
-again. Tell the owners to look at their settings.
+how many: the kinds of messages that a shop has switched off, customers who said no, have another address now or were archived,
+addresses that a provider has refused, and share links and invitations that have ended. What was switched on or agreed to after
+the backup is not carried over, so shops have to do that again. Tell the owners to look at their settings.
 
-**Share links that were deleted after the backup work again,** also those of a car that was sold since, until they expire after
-90 days at most. Tell the owners to look at the links of their cars. Customers who were archived are back in the list, and get
-messages if they agreed to them.
+**Whoever lost access or rights after the backup does not get them back.** That holds for colleagues who were removed,
+deactivated or given a role with fewer rights. Everybody signs in with the password and the email of now. More rights that
+somebody got after the backup are gone, and whoever joined after it has to be invited again: tell the owners. Only if a shop
+would be left without any owner, the last one it had is an owner again, also if they joined after the backup. So **repair a team
+before the restore, not after it:** it also keeps what a thief has done to it, see [An owner has lost the
+account](#an-owner-has-lost-the-account).
 
 **If the database is lost together with its server,** see [below](#the-server-and-its-database-are-both-lost).
 
-**A restore brings back colleagues who were removed after the backup, with their old password.** Everyone has to sign in
-again, and each owner has to look at the team and remove them once more. Tell the owners. The same goes for
-[the accounts of the platform](#accounts-for-the-platform).
+Everyone has to sign in again. **Only [the accounts of the platform](#accounts-for-the-platform) are as they were at the time of
+the backup:** look at them at once.
 
 To see that it worked, sign in, and compare these numbers with what the shops expect:
 
@@ -334,8 +336,10 @@ docker exec carservice-db-1 psql -U postgres carservice_damaged -c 'SELECT * FRO
 
 ### A shop has no owner after a restore
 
-An owner can delete their account once there is another one. If the backup is from before the other one got the role, the
-API still erases the first one again, and nobody is left. Only the log says so, so look on the morning after a restore:
+`restore.sh` gives a shop back the last owner it had. So this happens only if the old database was lost or could not be read,
+or if the address of that owner belongs to another account in the backup. The script then says how many shops have no owner.
+And an owner who has deleted their account is erased again in the night, which only the log of the API says, so look on the
+morning after as well:
 
 ```bash
 docker logs carservice-api-1 2>&1 | grep 'has no owner any more after a restore'
@@ -345,8 +349,15 @@ The team can go on working, but nobody can invite, change roles or close the sho
 the shop and how much it uses, can suspend it and open it again, and has no way to see its people or to give a role.
 That is only possible in the database, and only for somebody whom an owner from before the restore stands behind.
 
-1. Who were the owners? The restore has saved the database that it replaced. `<shop_id>` is in the line of the log. The
-   columns are id, shop, email, role, active and the time of removal. Owners of then have `OWNER`, `t` and `\N`:
+The line of the log has the `<shop_id>`. This lists all such shops:
+
+```bash
+docker exec carservice-db-1 psql -U postgres carservice -c "SELECT DISTINCT shop_id FROM users AS u WHERE NOT EXISTS (
+  SELECT FROM users AS o WHERE o.shop_id = u.shop_id AND o.role = 'OWNER' AND o.active AND o.deleted_at IS NULL)"
+```
+
+1. Who were the owners? If the restore could save the database that it replaced, this shows them. The columns are id, shop,
+   email, role, active and the time of removal. Owners of then have `OWNER`, `t` and `\N`:
 
    ```bash
    docker exec -i carservice-db-1 pg_restore --data-only --table users --file - \
@@ -395,7 +406,8 @@ and the bucket.
 2. Copy the backup to `/opt/carservice/backups/` and restore it as above.
 3. **People who were erased after this backup are back, and nothing here knows who they were.** Ask each owner whom they
    have erased since then, and have them do it again. Whoever has deleted their own account since then has it again, with
-   the old password, and has to delete it once more: ask the owners who that was.
+   the old password, and has to delete it once more: ask the owners who that was. **Colleagues who were removed since then are
+   back too, with their old password,** and share links that were deleted work again. Ask the owners to look at the team first.
 
    **Customers who have stopped the messages since then would get them again.** Nothing here knows who they were. Ask each
    owner who has said no since then, and have them take the consents back on the pages of these customers. The same goes for
@@ -1069,8 +1081,9 @@ back at all, because they were deleted at once. A customer who was erased by mis
    ```
 
    A row without a name is not in this backup, so it was erased or added at another time.
-3. The restore has also brought back the password that the thief knows. The shop is still suspended: go through steps 4 and
-   5 of [An owner has lost the account](#an-owner-has-lost-the-account) now, also if you did that before.
+3. The restore keeps the team, the addresses and the passwords of now. What you have repaired in steps 3 and 4 of [An owner has
+   lost the account](#an-owner-has-lost-the-account) stays, and so does what you have not: look at the team once more, and go
+   through what is missing. Only then step 5.
 4. For 30 days the entries are still in the file `<time>-restore.dump` of this restore, and every later restore reads them
    again. Then repeat step 2.
 
