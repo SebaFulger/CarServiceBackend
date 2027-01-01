@@ -167,9 +167,7 @@ class MessageOutbox {
         String token = LinkToken.next();
         String link = writer.linkWith(token);
         Supplier<Sms> sms = () -> writer.asSms(content.sentence(), reach.mobile(), link, shop);
-        Way way = reach.choose(
-                message.wasHandedOver(),
-                () -> sms.get().parts() <= run.smsPartsLeft() && limits.haveRoomFor(sms.get(), shop));
+        Way way = reach.choose(message.wasHandedOver(), () -> limits.haveRoomFor(sms.get(), shop, run.sms(), now));
         MessageReason obstacle = way.isOpen() ? null : reasonOf(way.barrier());
         if (obstacle == MessageReason.ADDRESS_REFUSED) {
             message.refuse(way.channel(), reach.typed(way.channel()));
@@ -178,6 +176,14 @@ class MessageOutbox {
         MessageReason tooMany = limits.findReached(reach.addresses(), shop, now).orElse(null);
         if (tooMany != null) {
             skipOrWaitForTomorrow(message, tooMany, shop, now);
+            return Optional.empty();
+        }
+        Instant later = way.barrier() == MessageBarrier.LIMIT
+                ? limits.waitsUntil(sms.get(), shop, run.sms(), message.getKind(), now)
+                        .orElse(null)
+                : null;
+        if (later != null) {
+            waitForRoom(message, later, now);
             return Optional.empty();
         }
         if (obstacle != null) {
@@ -201,6 +207,20 @@ class MessageOutbox {
                 announce(content.news(), visit));
         message.handOver(outgoing, LinkToken.hash(token), content.aboutOn(), now);
         return Optional.of(outgoing);
+    }
+
+    /**
+     * Others have used up the SMS of the day, and the shop can do nothing about it. All that the shop has of the same kind goes
+     * along at once, as below.
+     */
+    private void waitForRoom(CustomerMessage message, Instant next, Instant now) {
+        if (message.isExpired(next)) {
+            message.skip(MessageReason.SHOP_LIMIT);
+        } else {
+            message.startAgainAt(next);
+        }
+        messages.moveSmsReminders(now, next);
+        messages.skipSmsReminders(now, next);
     }
 
     /**

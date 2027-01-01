@@ -231,6 +231,24 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
             + WAITING_REMINDERS)
     void skipReminders(Instant now, Instant next);
 
+    /** The same for those that can only go by SMS. What could go by email as well does not have to wait. */
+    @Modifying
+    @Query("update CustomerMessage m set m.dueAt = :next, m.attempts = 0 where m.expiresAt > :next and " + ONLY_BY_SMS
+            + WAITING_REMINDERS)
+    void moveSmsReminders(Instant now, Instant next);
+
+    @Modifying
+    @Query("update CustomerMessage m set m.status = SKIPPED, m.reason = SHOP_LIMIT where m.expiresAt <= :next and "
+            + ONLY_BY_SMS + WAITING_REMINDERS)
+    void skipSmsReminders(Instant now, Instant next);
+
+    String ONLY_BY_SMS = """
+            m.channel = SMS and m.customerId in (
+                select c.id from Customer c
+                where c.emailConsentAt is null or c.email is null
+                   or exists (select 1 from CustomerMessage f where f.recipient = c.email and f.reason = ADDRESS_REFUSED))
+            and\s""";
+
     String WAITING_REMINDERS = """
             m.status = WAITING and m.dueAt <= :now and m.kind in (INSPECTION, INSURANCE, ROAD_TAX, MAINTENANCE)""";
 
@@ -242,6 +260,13 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
             select coalesce(sum(m.parts), 0) from CustomerMessage m
             where m.channel = SMS and m.createdAt >= :plannedSince and m.dueAt >= :since""")
     long countParts(Instant since, Instant plannedSince);
+
+    /** Those that are counted above, the oldest first. Of all shops, if the caller has opened the system scope. */
+    @Query("""
+            select new com.carservice.message.SentSms(m.dueAt, m.parts) from CustomerMessage m
+            where m.channel = SMS and m.parts > 0 and m.createdAt >= :plannedSince and m.dueAt >= :since
+            order by m.dueAt""")
+    List<SentSms> findSentSms(Instant since, Instant plannedSince, Limit limit);
 
     @Modifying
     @Query("""

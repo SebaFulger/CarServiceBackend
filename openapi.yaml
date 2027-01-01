@@ -3514,6 +3514,8 @@ components:
       description: |
         `used` and `limit` are the true numbers also if `available` is false. From `used` equal to `limit` on, customers who
         agreed to email get that, and the others nothing until the first of the next month.
+
+        A shop has fewer for its first 14 days together, and both numbers are about those days until they are over.
       required: [available, used, limit]
       properties:
         available: { type: boolean, description: False if the server has no SMS provider. }
@@ -3674,7 +3676,8 @@ components:
         any more; `SHOP_LIMIT`, `CUSTOMER_LIMIT`; `RESTORED`, it may have been sent before the database was restored.
 
         `ADDRESS_REFUSED` is also a number that cannot get an SMS. `SHOP_LIMIT` is also the limit for SMS, of the shop for a
-        month or of all shops for a day, if the customer has not agreed to email.
+        month or of all shops for a day, if the customer has not agreed to email. When all shops together have used up the day,
+        a reminder of a paper or of work stays `WAITING` instead, with the time at which there is room again, if that is not too late.
       enum: [ADDRESS_REFUSED, GAVE_UP, CHANGED, STOPPED, SHOP_LIMIT, CUSTOMER_LIMIT, RESTORED, NOT_ALLOWED]
 
     CustomerMessage:

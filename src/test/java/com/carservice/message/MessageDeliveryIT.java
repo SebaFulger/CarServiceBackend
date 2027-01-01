@@ -504,7 +504,9 @@ class MessageDeliveryIT {
                 .findFirst()
                 .orElseThrow();
         return TenantScope.inShop(
-                        due.shopId(), () -> outbox.take(due.shopId(), due.id(), new SendingRun(Map.of(), 1000)))
+                        due.shopId(),
+                        () -> outbox.take(
+                                due.shopId(), due.id(), new SendingRun(Map.of(), new SmsRoom(1000, Instant.EPOCH))))
                 .orElseThrow();
     }
 

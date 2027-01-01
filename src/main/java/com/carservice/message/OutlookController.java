@@ -16,13 +16,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping(path = "/api/v1", produces = MediaType.APPLICATION_JSON_VALUE)
 class OutlookController {
 
-    private final AppointmentOutlooks appointments;
-    private final MessageOutlooks messages;
+    private final OutlookService outlooks;
     private final MessageExamples examples;
 
-    OutlookController(AppointmentOutlooks appointments, MessageOutlooks messages, MessageExamples examples) {
-        this.appointments = appointments;
-        this.messages = messages;
+    OutlookController(OutlookService outlooks, MessageExamples examples) {
+        this.outlooks = outlooks;
         this.examples = examples;
     }
 
@@ -30,21 +28,21 @@ class OutlookController {
     @GetMapping("/appointments/{id}/outlook")
     @Refuses(404)
     AppointmentOutlookResponse getAppointmentOutlook(@AuthenticationPrincipal SignedInUser me, @PathVariable UUID id) {
-        return appointments.of(me, id);
+        return outlooks.ofAppointment(me, id);
     }
 
     @RolesAllowed({"OWNER", "MECHANIC", "READ_ONLY"})
     @GetMapping("/vehicles/{id}/outlook")
     @Refuses(404)
     VehicleOutlookResponse getVehicleOutlook(@AuthenticationPrincipal SignedInUser me, @PathVariable UUID id) {
-        return messages.ofVehicle(me, id);
+        return outlooks.ofVehicle(me, id);
     }
 
     @RolesAllowed({"OWNER", "MECHANIC", "READ_ONLY"})
     @GetMapping("/customers/{id}/reach")
     @Refuses(404)
     CustomerReachResponse getCustomerReach(@AuthenticationPrincipal SignedInUser me, @PathVariable UUID id) {
-        return messages.ofCustomer(me, id);
+        return outlooks.ofCustomer(me, id);
     }
 
     @RolesAllowed("OWNER")

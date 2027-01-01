@@ -1,9 +1,7 @@
 package com.carservice.message;
 
-import com.carservice.appointment.SmsCount;
 import com.carservice.appointment.SmsUsage;
 import com.carservice.shop.Shop;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
@@ -14,15 +12,16 @@ import org.springframework.stereotype.Component;
 @Component
 class MessageLimits {
 
-    private static final Duration NEW_SHOP = Duration.ofDays(14);
-
     private final CustomerMessageRepository messages;
-    private final SmsCount smsCount;
+    private final SmsOfMonth smsOfMonth;
+    private final SendingHours hours;
     private final MessageProperties limits;
 
-    MessageLimits(CustomerMessageRepository messages, SmsCount smsCount, MessageProperties limits) {
+    MessageLimits(
+            CustomerMessageRepository messages, SmsOfMonth smsOfMonth, SendingHours hours, MessageProperties limits) {
         this.messages = messages;
-        this.smsCount = smsCount;
+        this.smsOfMonth = smsOfMonth;
+        this.hours = hours;
         this.limits = limits;
     }
 
@@ -34,13 +33,31 @@ class MessageLimits {
         if (messages.countLeftTo(addresses, start, planned) >= limits.perCustomer()) {
             return Optional.of(MessageReason.CUSTOMER_LIMIT);
         }
-        int most = shop.isYoungerThan(NEW_SHOP, now) ? limits.perNewShop() : limits.perShop();
+        int most = shop.isYoungerThan(MessageProperties.NEW_SHOP, now) ? limits.perNewShop() : limits.perShop();
         return messages.countLeft(start, planned) >= most ? Optional.of(MessageReason.SHOP_LIMIT) : Optional.empty();
     }
 
-    /** In this month. All of its parts, or none. */
-    boolean haveRoomFor(Sms sms, Shop shop) {
-        SmsUsage usage = smsCount.usageOf(shop.getId());
+    /**
+     * All of its parts, or none. Of the shop itself, and of all shops together.
+     *
+     * @param at when it leaves, now or later: until then nobody knows what else is sent
+     */
+    boolean haveRoomFor(Sms sms, Shop shop, SmsRoom ofAll, Instant at) {
+        return ofAll.fits(sms, at) && hasRoomInShop(sms, shop, at);
+    }
+
+    /**
+     * For one that has no room. If only others have used it up, a reminder waits until there is some, which is the next morning
+     * as a rule. Not one about an appointment, because somebody has to call now, and not for the next month of the shop.
+     */
+    Optional<Instant> waitsUntil(Sms sms, Shop shop, SmsRoom ofAll, MessageKind kind, Instant at) {
+        return kind.isAboutAppointment() || !hasRoomInShop(sms, shop, at)
+                ? Optional.empty()
+                : Optional.of(hours.firstFrom(ofAll.moreAt(), shop.getTimeZone(), kind));
+    }
+
+    private boolean hasRoomInShop(Sms sms, Shop shop, Instant at) {
+        SmsUsage usage = smsOfMonth.usageAt(shop, at);
         return usage.used() + sms.parts() <= usage.limit();
     }
 }

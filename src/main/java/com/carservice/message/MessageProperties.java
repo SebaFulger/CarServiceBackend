@@ -7,6 +7,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
+import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
@@ -18,6 +19,7 @@ import org.springframework.validation.annotation.Validated;
  * @param perNewShop the same in its first 14 days
  * @param callsPerDay how many calls a shop can note in 24 hours
  * @param smsPerShop how many parts of SMS a shop sends in a month
+ * @param smsPerNewShop the same for its first 14 days together
  * @param smsPerDay the same for all shops together in 24 hours
  */
 @Validated
@@ -31,7 +33,11 @@ record MessageProperties(
         @Positive int perNewShop,
         @Positive int callsPerDay,
         @PositiveOrZero int smsPerShop,
+        @PositiveOrZero int smsPerNewShop,
         @PositiveOrZero int smsPerDay) {
+
+    /** How long a shop is new. Registering is free, so until then it cannot do much harm to the sender of all. */
+    static final Duration NEW_SHOP = Duration.ofDays(14);
 
     /** Reminders of a day leave between 10:00 and the end. */
     @AssertTrue(message = "APP_MESSAGES_TOHOUR has to be after APP_MESSAGES_FROMHOUR, and after 10")

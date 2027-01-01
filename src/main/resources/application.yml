@@ -163,6 +163,8 @@ app:
     calls-per-day: 1000
     # Of SMS, which the operator pays: parts in a month of the shop, and in 24 hours for all shops together.
     sms-per-shop: 100
+    # In its first 14 days together. Otherwise a few that somebody registers use up the SMS of all others, every day.
+    sms-per-new-shop: 10
     sms-per-day: 1000
     plan-cron: "0 */15 * * * *"
     # "-" stops all messages at once. Those that wait are looked at again before they leave.

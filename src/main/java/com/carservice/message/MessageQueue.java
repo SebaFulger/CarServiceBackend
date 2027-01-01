@@ -20,6 +20,9 @@ class MessageQueue {
 
     private static final Duration A_DAY = Duration.ofDays(1);
 
+    /** Of one SMS. */
+    private static final int MOST_PARTS = 2;
+
     private final CustomerMessageRepository messages;
     private final SendingHours hours;
     private final MessageProperties limits;
@@ -45,11 +48,38 @@ class MessageQueue {
         return due;
     }
 
-    /** How many parts of SMS all shops together may still send, so that a mistake of ours costs no more than that. */
-    int smsPartsLeft() {
-        Instant since = clock.instant().minus(A_DAY);
-        long used = TenantScope.inSystem(() -> messages.countParts(since, since.minus(ReminderWindow.LONGEST_WAIT)));
-        return Math.toIntExact(limits.smsPerDay() - used);
+    /** So that a mistake of ours, or many shops that mean harm, cost no more than that. */
+    SmsRoom smsRoom() {
+        Instant now = clock.instant();
+        Instant since = now.minus(A_DAY);
+        int left = limits.smsPerDay() - smsPartsSince(since);
+        int missing = MOST_PARTS - left;
+        if (missing <= 0) {
+            return new SmsRoom(left, now);
+        }
+        // Each has one part at least, so these are enough, unless the limit itself leaves no room.
+        List<SentSms> oldest = TenantScope.inSystem(
+                () -> messages.findSentSms(since, since.minus(ReminderWindow.LONGEST_WAIT), Limit.of(missing)));
+        int freed = 0;
+        for (SentSms sms : oldest) {
+            freed += sms.parts();
+            if (freed >= missing) {
+                return new SmsRoom(left, sms.at().plus(A_DAY).plusSeconds(1));
+            }
+        }
+        return new SmsRoom(left, now.plus(A_DAY));
+    }
+
+    /** How much of the limit of all shops is used, from 0 to 1. More than that if it was lowered. */
+    double smsShareOfDay() {
+        return limits.smsPerDay() == 0
+                ? 0
+                : (double) smsPartsSince(clock.instant().minus(A_DAY)) / limits.smsPerDay();
+    }
+
+    private int smsPartsSince(Instant since) {
+        return Math.toIntExact(
+                TenantScope.inSystem(() -> messages.countParts(since, since.minus(ReminderWindow.LONGEST_WAIT))));
     }
 
     /**

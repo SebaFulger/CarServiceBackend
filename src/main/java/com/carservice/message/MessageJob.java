@@ -81,25 +81,27 @@ class MessageJob {
         if (all.isEmpty()) {
             return;
         }
-        int smsPartsLeft = queue.smsPartsLeft();
+        SmsRoom room = queue.smsRoom();
         for (DueMessage due : all) {
-            var run = new SendingRun(pausedUntil, smsPartsLeft);
-            smsPartsLeft -= TenantScope.inShop(due.shopId(), () -> send(due, run));
+            var run = new SendingRun(pausedUntil, room);
+            if (TenantScope.inShop(due.shopId(), () -> send(due, run))) {
+                room = queue.smsRoom();
+            }
         }
     }
 
-    /** @return how many parts of SMS may be billed for it */
-    private int send(DueMessage due, SendingRun run) {
+    /** @return whether an SMS may have left, and with it some of the room for the others */
+    private boolean send(DueMessage due, SendingRun run) {
         OutgoingMessage message;
         try {
             message = outbox.take(due.shopId(), due.id(), run).orElse(null);
         } catch (RuntimeException e) {
             log.error("Could not take message {}", due.id(), e);
             outbox.postpone(due.id());
-            return 0;
+            return false;
         }
         if (message == null) {
-            return 0;
+            return false;
         }
         Delivery answer = handOver(message);
         numbers.count(message.channel(), answer);
@@ -110,7 +112,7 @@ class MessageJob {
             pausedUntil.put(message.channel(), clock.instant().plus(PAUSE));
         }
         outbox.settle(message, answer);
-        return answer.mayHaveLeft() ? message.parts() : 0;
+        return message.sms() != null && answer.mayHaveLeft();
     }
 
     private Delivery handOver(OutgoingMessage message) {

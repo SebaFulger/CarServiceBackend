@@ -17,7 +17,6 @@ import com.carservice.vehicle.VehicleSummary;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
@@ -53,6 +52,7 @@ class AppointmentOutlooks {
      * @param barrier what keeps every message from the customer, or null
      * @param reach null if there is no customer
      * @param waiting the notice that is there already, or null
+     * @param smsOfAll what all shops together may still send by SMS
      * @param lastLeft the last message about it that this customer has got, or may have, or null
      */
     private record Situation(
@@ -61,6 +61,7 @@ class AppointmentOutlooks {
             @Nullable MessageBarrier barrier,
             @Nullable Reach reach,
             @Nullable String licensePlate,
+            SmsRoom smsOfAll,
             @Nullable CustomerMessage waiting,
             @Nullable CustomerMessage lastLeft) {}
 
@@ -103,11 +104,11 @@ class AppointmentOutlooks {
 
     /** With one view of the database, or a message could leave while it is put together. */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    AppointmentOutlookResponse of(SignedInUser me, UUID appointmentId) {
+    AppointmentOutlookResponse of(SignedInUser me, UUID appointmentId, SmsRoom smsOfAll) {
         AnnouncedVisit visit =
                 announcements.find(appointmentId).orElseThrow(() -> new ApiException(ErrorCode.APPOINTMENT_NOT_FOUND));
         Shop shop = shops.findById(me.shopId()).orElseThrow();
-        Situation situation = situationOf(visit, shop, clock.instant());
+        Situation situation = situationOf(visit, shop, smsOfAll, clock.instant());
         boolean ahead = visit.startsAt().isAfter(situation.now());
         boolean requested = visit.status() == AppointmentStatus.REQUESTED;
         boolean open = requested || visit.status() == AppointmentStatus.CONFIRMED;
@@ -126,7 +127,7 @@ class AppointmentOutlooks {
                 ahead && open ? outlookOf(as(AppointmentStatus.CANCELLED, visit), false, situation) : null);
     }
 
-    private Situation situationOf(AnnouncedVisit visit, Shop shop, Instant now) {
+    private Situation situationOf(AnnouncedVisit visit, Shop shop, SmsRoom smsOfAll, Instant now) {
         var customer = Optional.ofNullable(visit.customerId())
                 .flatMap(customers::findById)
                 .orElse(null);
@@ -144,6 +145,7 @@ class AppointmentOutlooks {
                         .flatMap(vehicles::findById)
                         .map(vehicle -> VehicleSummary.from(vehicle).licensePlate())
                         .orElse(null),
+                smsOfAll,
                 messages.findWaitingNotice(visit.id()).orElse(null),
                 customer == null
                         ? null
@@ -269,9 +271,9 @@ class AppointmentOutlooks {
         Reach reach = situation.reach();
         LocalDate today = LocalDate.ofInstant(situation.now(), shop.getTimeZone());
         LocalDate day = LocalDate.ofInstant(coming.at(), shop.getTimeZone());
-        boolean thisMonth = YearMonth.from(day).equals(YearMonth.from(today));
         Way way = reach.choose(
-                coming.triedBefore(), () -> !thisMonth || limits.haveRoomFor(asSms(coming.content(), situation), shop));
+                coming.triedBefore(),
+                () -> limits.haveRoomFor(asSms(coming.content(), situation), shop, situation.smsOfAll(), coming.at()));
         boolean full = day.equals(today)
                 && limits.findReached(reach.addresses(), shop, situation.now()).isPresent();
         return way.isOpen() && !full

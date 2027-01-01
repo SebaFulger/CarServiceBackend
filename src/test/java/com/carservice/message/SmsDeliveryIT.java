@@ -5,6 +5,7 @@ import static com.carservice.support.Bodies.with;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.carservice.common.time.SqlTime;
 import com.carservice.mail.Mailer;
 import com.carservice.mail.Mailers;
 import com.carservice.shop.ShopRepository;
@@ -120,6 +121,7 @@ class SmsDeliveryIT {
                 .update();
         owner = shops.registerOwner();
         shops.tellCustomersAbout(owner, "INSPECTION", "APPOINTMENT");
+        openSince("2026-11-01T08:00:00Z");
         email = Bodies.newEmail();
         phone = Bodies.newPhone();
     }
@@ -551,8 +553,9 @@ class SmsDeliveryIT {
         assertThat(states()).extracting(state -> state.split(" ")[0]).containsExactlyInAnyOrder("SMS", "EMAIL");
         phone = Bodies.newPhone();
         addCar("CJ 14 STF", addCustomer("SMS", true, false));
+        String waits = phone;
         messenger.planAndSend(owner.shopId());
-        assertThat(states()).contains("SMS SKIPPED SHOP_LIMIT 0 0");
+        assertThat(provider.receivedFor("4" + waits)).isEmpty();
 
         // 24 hours after most of them
         clock.moveTo(Instant.parse("2027-01-12T08:31:00Z"));
@@ -560,7 +563,235 @@ class SmsDeliveryIT {
         phone = Bodies.newPhone();
         addCar("CJ 15 STF", addCustomer("SMS", true, false));
         messenger.planAndSend(owner.shopId());
-        assertThat(states()).contains("SMS SENT +4" + phone + " 1 1");
+        assertThat(states()).contains("SMS SENT +4" + phone + " 1 1", "SMS SENT +4" + waits + " 1 1");
+    }
+
+    /** Ten parts in all, and not ten in each of two months. */
+    @Test
+    void givesANewShopTenPartsForItsFirstTwoWeeks() {
+        openSince("2027-01-20T08:00:00Z");
+        use(owner.shopId(), 9, "2027-01-25T08:00:00Z");
+        clock.moveTo(Instant.parse("2027-02-02T08:00:00Z"));
+        owner = shops.signIn(owner.email(), owner.password());
+        addCar("CJ 12 STF", addCustomer("SMS", true, false), "2027-03-04");
+        messenger.planAndSend(owner.shopId());
+        assertThat(usage()).isEqualTo("{\"available\":true,\"used\":10,\"limit\":10}");
+        phone = Bodies.newPhone();
+        addCar("CJ 13 STF", addCustomer("SMS", true, false), "2027-03-04");
+        email = Bodies.newEmail();
+        phone = Bodies.newPhone();
+        addCar("CJ 14 STF", addCustomer("SMS", true, true), "2027-03-04");
+        messenger.planAndSend(owner.shopId());
+        assertThat(states()).contains("SMS SKIPPED SHOP_LIMIT 0 0", "EMAIL SENT " + email + " 1 0");
+
+        // From now on the month counts.
+        clock.moveTo(Instant.parse("2027-02-03T08:00:00Z"));
+        assertThat(usage()).isEqualTo("{\"available\":true,\"used\":1,\"limit\":100}");
+    }
+
+    /** They began to leave at 10:00 today, so there is room from 10:00 tomorrow. */
+    @Test
+    void waitsWithAReminderUntilThereIsRoomForAllShopsAgain() {
+        useUpTheDay("2027-01-12T08:00:00Z");
+        addCar("CJ 12 STF", addCustomer("SMS", true, false));
+        String late = phone;
+        phone = Bodies.newPhone();
+        // Today is the last day of the first time for reminding of it.
+        addCar("CJ 13 STF", addCustomer("SMS", true, false), "2027-01-27");
+        phone = Bodies.newPhone();
+        book(addCustomer("SMS", true, false));
+        clock.moveTo(Instant.parse("2027-01-12T08:10:00Z"));
+
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(messages("?status=WAITING")).singleElement().satisfies(each -> {
+            assertThat(each.get("channel").stringValue()).isEqualTo("SMS");
+            assertThat(each.get("dueAt").stringValue()).startsWith("2027-01-13T08:00:01");
+        });
+        assertThat(messages("?status=SKIPPED"))
+                .extracting(each -> each.get("kind").stringValue() + " "
+                        + each.get("reason").stringValue())
+                .containsExactlyInAnyOrder("INSPECTION SHOP_LIMIT", "APPOINTMENT SHOP_LIMIT");
+        clock.moveTo(Instant.parse("2027-01-13T08:00:10Z"));
+        messenger.planAndSend(owner.shopId());
+        assertThat(provider.receivedFor("4" + late)).hasSize(1);
+    }
+
+    /** Its own limit is another thing: the next month is too far away. */
+    @Test
+    void doesNotWaitForTheNextMonthOfTheShop() {
+        useUpTheDay("2027-01-12T08:00:00Z");
+        use(owner.shopId(), 100, "2027-01-04T08:00:00Z");
+        addCar("CJ 12 STF", addCustomer("SMS", true, false));
+
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(states()).containsExactly("SMS SKIPPED SHOP_LIMIT 0 0");
+    }
+
+    /** All of them go out of the way with the first, and nobody is told that something is stuck. */
+    @Test
+    void holdsUpNobodyWithWhatWaitsForRoom() {
+        useUpTheDay("2027-01-12T08:00:00Z");
+        for (int i = 10; i < 30; i++) {
+            phone = Bodies.newPhone();
+            addCar("CJ " + i + " STF", addCustomer("SMS", true, false));
+        }
+        String both = Bodies.newEmail();
+        email = both;
+        phone = Bodies.newPhone();
+        addCar("CJ 30 STF", addCustomer("SMS", true, true));
+        messenger.planFor(owner.shopId());
+        // Somebody tried one of them before.
+        jdbc.sql("""
+                        UPDATE customer_messages SET attempts = 1
+                         WHERE id = (SELECT max(id::text)::uuid FROM customer_messages WHERE shop_id = ?)""").param(owner.shopId()).update();
+
+        job.sendDue();
+
+        assertThat(jdbc.sql(
+                                "SELECT count(*) FROM customer_messages WHERE shop_id = ? AND status = 'WAITING' AND due_at > ?")
+                        .param(owner.shopId())
+                        .param(SqlTime.utc(Instant.parse("2027-01-13T07:59:00Z")))
+                        .query(Long.class)
+                        .single())
+                .isEqualTo(20);
+        messenger.send();
+        assertThat(mailbox.unopened(both)).hasSize(1);
+        clock.moveTo(Instant.parse("2027-01-12T17:00:00Z"));
+        assertThat(metrics.get("carservice.messages.waiting").gauge().value()).isZero();
+    }
+
+    /** What the audit has shown: 30 messages of two parts from each, and an honest shop could send no SMS that day. */
+    @Test
+    void leavesRoomForTheOthersWhateverSeventeenNewShopsDo() {
+        String honest = phone;
+        addCar("CJ 12 STF", addCustomer("SMS", true, false));
+        Session honestOwner = owner;
+        // One in full, and what it got through is what the other 16 get through.
+        owner = shops.registerOwner();
+        shops.tellCustomersAbout(owner, "INSPECTION");
+        for (int i = 10; i < 45; i++) {
+            phone = Bodies.newPhone();
+            addCar("CJ " + i + " STF", addCustomer("SMS", true, false));
+        }
+        messenger.planAndSend(owner.shopId());
+        int parts = api.get("/shop/settings")
+                .as(shops.signIn(owner.email(), owner.password()))
+                .send()
+                .json()
+                .get("sms")
+                .get("used")
+                .intValue();
+        assertThat(parts).isEqualTo(10);
+        for (int i = 0; i < 16; i++) {
+            use(shops.registerOwner().shopId(), parts, "2027-01-12T08:00:00Z");
+        }
+
+        owner = honestOwner;
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(provider.receivedFor("4" + honest)).hasSize(1);
+        assertThat(shareOfDay()).isEqualTo(0.171);
+    }
+
+    /**
+     * What the pages say first, and then what the jobs do. Once the ten parts of a new shop are used, and once the day of all
+     * shops, where a reminder leaves tomorrow.
+     */
+    @ParameterizedTest
+    @CsvSource(
+            nullValues = "-",
+            value = {
+                // The limit, whether emails reach them, when the inspection expires. Then what the pages say of the car
+                // and
+                // of an appointment in a week, and what becomes of the messages about both
+                "of a new shop, false, 2027-02-11, -, LIMIT, SKIPPED SHOP_LIMIT, SKIPPED SHOP_LIMIT",
+                "of a new shop, true, 2027-02-11, 2027-01-12 EMAIL, CONFIRMED EMAIL, SENT, SENT",
+                "of all shops, false, 2027-02-11, 2027-01-13 SMS, REMINDER SMS, WAITING 2027-01-13, SKIPPED SHOP_LIMIT",
+                "of all shops, true, 2027-02-11, 2027-01-12 EMAIL, CONFIRMED EMAIL, SENT, SENT",
+                "of all shops, false, 2027-01-27, -, REMINDER SMS, SKIPPED SHOP_LIMIT, SKIPPED SHOP_LIMIT",
+                "none, false, 2027-02-11, 2027-01-12 SMS, CONFIRMED SMS, SENT, SENT"
+            })
+    void doesWhatThePagesHaveSaid(
+            String limit,
+            boolean emailToo,
+            String expiresOn,
+            String saidOfTheCar,
+            String saidOfTheVisit,
+            String doneAboutTheCar,
+            String doneAboutTheVisit) {
+        switch (limit) {
+            case "of a new shop" -> {
+                openSince("2027-01-10T08:00:00Z");
+                use(owner.shopId(), 10, "2027-01-11T09:00:00Z");
+            }
+            case "of all shops" -> useUpTheDay("2027-01-12T08:00:00Z");
+            default -> openSince("2027-01-10T08:00:00Z");
+        }
+        UUID ana = addCustomer("SMS", true, emailToo);
+        UUID visit = book(ana);
+        UUID car = jdbc.sql("SELECT id FROM vehicles WHERE customer_id = ?")
+                .param(ana)
+                .query(UUID.class)
+                .single();
+        jdbc.sql("UPDATE vehicles SET inspection_expires_on = ?::date WHERE id = ?")
+                .params(expiresOn, car)
+                .update();
+        clock.moveTo(Instant.parse("2027-01-12T08:06:00Z"));
+
+        JsonNode page = outlook("/vehicles/" + car);
+        assertThat(nextInspectionOn(page)).isEqualTo(saidOfTheCar);
+        JsonNode announced = outlook("/appointments/" + visit).get("now");
+        assertThat(
+                        announced.has("barrier")
+                                ? announced.get("barrier").stringValue()
+                                : announced.get("message").get("news").stringValue() + " "
+                                        + announced
+                                                .get("message")
+                                                .get("channel")
+                                                .stringValue())
+                .isEqualTo(saidOfTheVisit);
+
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(outcomeOf("INSPECTION")).isEqualTo(doneAboutTheCar);
+        assertThat(outcomeOf("APPOINTMENT")).isEqualTo(doneAboutTheVisit);
+        if (doneAboutTheCar.startsWith("WAITING")) {
+            assertThat(outlook("/vehicles/" + car).toString())
+                    .contains("\"channel\":\"SMS\",\"status\":\"WAITING\",\"at\":\"2027-01-13T08:00:01");
+        }
+    }
+
+    private JsonNode outlook(String of) {
+        owner = shops.signIn(owner.email(), owner.password());
+        return api.get(of + "/outlook").as(owner).send().expect(200).json();
+    }
+
+    private static String nextInspectionOn(JsonNode page) {
+        for (JsonNode item : page.get("items")) {
+            if (item.get("kind").stringValue().equals("INSPECTION") && item.has("next")) {
+                return item.get("next").get("day").stringValue() + " "
+                        + item.get("next").get("channel").stringValue();
+            }
+        }
+        return null;
+    }
+
+    /** With the day on which it leaves, if it waits. */
+    private String outcomeOf(String kind) {
+        return jdbc.sql("""
+                        SELECT concat_ws(' ', status, reason, CASE WHEN status = 'WAITING' THEN left(due_at::text, 10) END)
+                          FROM customer_messages WHERE shop_id = ? AND kind = ? AND customer_id IS NOT NULL""").params(owner.shopId(), kind).query(String.class).single();
+    }
+
+    @Test
+    void saysHowMuchOfTheDayIsUsed() {
+        assertThat(shareOfDay()).isZero();
+        use(shops.registerOwner().shopId(), 800, "2027-01-11T08:30:00Z");
+        assertThat(shareOfDay()).isEqualTo(0.8);
+        clock.moveTo(Instant.parse("2027-01-12T08:31:00Z"));
+        assertThat(shareOfDay()).isZero();
     }
 
     /** What the provider has refused does not take the room of another one in the same run. */
@@ -607,7 +838,7 @@ class SmsDeliveryIT {
                 "+40 " + digits,
                 "0040" + digits,
                 "0" + digits.substring(0, 3) + " " + digits.substring(3),
-                "+4 " + phone);
+                "+40 (0)" + digits);
         for (int i = 0; i < typed.size(); i++) {
             phone = typed.get(i);
             UUID one = addCustomer("SMS", true, true);
@@ -622,13 +853,14 @@ class SmsDeliveryIT {
         assertThat(mailbox.unopened(email)).hasSize(2);
     }
 
-    @Test
-    void stopsForEverybodyWithTheSameNumber() {
+    @ParameterizedTest
+    @ValueSource(strings = {"+40 ", "+40 (0)"})
+    void stopsForEverybodyWithTheSameNumber(String code) {
         addCar("CJ 12 STF", addCustomer("SMS", true, false));
         messenger.planAndSend(owner.shopId());
         String text = provider.receivedFor("4" + phone).getFirst().text();
         String number = phone;
-        phone = "+40 " + phone.substring(1);
+        phone = code + phone.substring(1);
         email = Bodies.newEmail();
         addCar("CJ 13 STF", addCustomer("SMS", true, true));
         messenger.planFor(owner.shopId());
@@ -717,7 +949,7 @@ class SmsDeliveryIT {
         addCar("CJ 12 STF", addCustomer("SMS", true, false));
         messenger.planAndSend(owner.shopId());
         String number = phone;
-        phone = "0040 " + phone.substring(1);
+        phone = "+40 (0)" + phone.substring(1);
         addCar("CJ 13 STF", addCustomer("SMS", true, false));
         messenger.planAndSend(owner.shopId());
 
@@ -728,6 +960,7 @@ class SmsDeliveryIT {
     /** A new shop has 30 a day. */
     @Test
     void doesNotUseUpTheDayWithNumbersThatNobodyWasAskedAbout() {
+        openSince("2027-01-10T08:00:00Z");
         for (int i = 0; i < 35; i++) {
             phone = "0264 123 " + (100 + i);
             addCar("CJ " + (10 + i) + " STF", addCustomer("SMS", true, false));
@@ -827,7 +1060,7 @@ class SmsDeliveryIT {
     }
 
     private static SendingRun run() {
-        return new SendingRun(Map.of(), 1000);
+        return new SendingRun(Map.of(), new SmsRoom(1000, Instant.EPOCH));
     }
 
     /** One of its own, so that its pause ends with the test. */
@@ -851,6 +1084,25 @@ class SmsDeliveryIT {
                 .tags("channel", "SMS", "outcome", outcome)
                 .counter()
                 .count();
+    }
+
+    private double shareOfDay() {
+        return metrics.get("carservice.messages.sms.day").gauge().value();
+    }
+
+    private void openSince(String moment) {
+        jdbc.sql("UPDATE shops SET created_at = ?::timestamptz WHERE id = ?")
+                .params(moment, owner.shopId())
+                .update();
+    }
+
+    /** By another shop, in one second each. */
+    private void useUpTheDay(String from) {
+        UUID other = shops.registerOwner().shopId();
+        Instant start = Instant.parse(from);
+        for (int i = 0; i < 10; i++) {
+            use(other, 100, start.plusSeconds(i).toString());
+        }
     }
 
     /** So many parts that were handed over at this moment, and planned a week before. */

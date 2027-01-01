@@ -164,6 +164,12 @@ class CustomerMessage extends TenantOwnedEntity {
         this.channel = channel;
     }
 
+    /** What was tried before does not count any more, or it would look like something that is stuck. */
+    void startAgainAt(Instant next) {
+        this.dueAt = next;
+        this.attempts = 0;
+    }
+
     void waitUntil(Instant allowed) {
         this.dueAt = allowed;
     }

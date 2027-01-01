@@ -26,6 +26,10 @@ class MessageNumbers {
                 .description("How long the oldest message that may leave now could have left already")
                 .baseUnit("seconds")
                 .register(metrics);
+        Gauge.builder(ANSWERS + ".sms.day", queue, MessageQueue::smsShareOfDay)
+                .description("How much of the SMS that all shops together may send in 24 hours is used")
+                .baseUnit("ratio")
+                .register(metrics);
         for (ContactChannel channel : List.of(ContactChannel.EMAIL, ContactChannel.SMS)) {
             for (Delivery answer : Delivery.values()) {
                 counter(channel, answer);

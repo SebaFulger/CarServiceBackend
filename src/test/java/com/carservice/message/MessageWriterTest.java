@@ -25,7 +25,7 @@ class MessageWriterTest {
     private static final String LINK = "https://app.carservice.ro/m#abcdefghij-klmnop_1234";
 
     private final MessageWriter writer = new MessageWriter(
-            new MessageProperties("", 9, 20, 5, 300, 30, 1000, 100, 1000),
+            new MessageProperties("", 9, 20, 5, 300, 30, 1000, 100, 10, 1000),
             new SiteProperties("https://carservice.test"));
 
     @ParameterizedTest
