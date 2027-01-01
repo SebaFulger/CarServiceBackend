@@ -62,7 +62,7 @@ class AppointmentNotices {
         }
         Instant now = clock.instant();
         Shop shop = shops.findById(event.shopId()).orElseThrow();
-        if (!shop.mayWriteToCustomers()) {
+        if (!Barriers.allowMessagesOf(shop)) {
             return;
         }
         AnnouncedVisit visit = announcements.find(event.appointmentId()).orElseThrow();
@@ -90,8 +90,7 @@ class AppointmentNotices {
         }
         return customers
                 .findById(visit.customerId())
-                .filter(customer -> !customer.isArchived())
                 .map(channels::reachOf)
-                .filter(Reach::isWorthTrying);
+                .filter(reach -> !reach.archived() && reach.isWorthTrying());
     }
 }

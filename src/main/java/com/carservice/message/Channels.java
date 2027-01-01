@@ -64,6 +64,7 @@ class Channels {
         String mobile = mobileOf(phone).orElse(null);
         boolean phoneRefused = mobile != null && refused.contains(mobile);
         return new Reach(
+                customer.isArchived(),
                 refusalOf(customer),
                 customer.prefersSms(),
                 email,

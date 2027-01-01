@@ -1,6 +1,7 @@
 package com.carservice.message;
 
 import static java.util.stream.Collectors.groupingBy;
+import static java.util.stream.Collectors.toSet;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -9,6 +10,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 
 /** What customers have heard of some things that are due, as {@link PastMessages} has found it. */
 final class TellingHistory {
@@ -25,16 +28,30 @@ final class TellingHistory {
         this.workToldAt = workToldAt;
     }
 
-    /** Whether the shop can count on it. Of a message without an answer it cannot, so somebody should call. */
-    boolean knows(Topic topic) {
-        return about(topic).stream().anyMatch(PastMessage::isHeard);
+    /** Who has a message that waits. Whether it leaves depends on them. */
+    Set<UUID> customersWithWaiting() {
+        return byTopic.values().stream()
+                .flatMap(List::stream)
+                .filter(PastMessage::isWaiting)
+                .map(message -> message.topic().customerId())
+                .collect(toSet());
+    }
+
+    /**
+     * Whether the shop can count on it. Of a message without an answer it cannot, so somebody should call.
+     *
+     * @param waitingLeaves whether one that waits does. If it will be dropped, somebody should call now
+     */
+    boolean knows(Topic topic, boolean waitingLeaves) {
+        return about(topic).stream().anyMatch(message -> message.isHeard(waitingLeaves));
     }
 
     /** One that has arrived for certain comes before one that nobody knows about, and then the last one counts. */
-    Optional<ToldResponse> lastTold(Topic topic) {
+    Optional<ToldResponse> lastTold(Topic topic, boolean waitingLeaves) {
         return about(topic).stream()
-                .filter(message -> message.isHeard() || message.status() == MessageStatus.UNKNOWN)
-                .max(Comparator.comparing(PastMessage::isHeard).thenComparing(PastMessage::dueAt))
+                .filter(message -> message.isHeard(waitingLeaves) || message.status() == MessageStatus.UNKNOWN)
+                .max(Comparator.<PastMessage, Boolean>comparing(message -> message.isHeard(waitingLeaves))
+                        .thenComparing(PastMessage::dueAt))
                 .map(PastMessage::told);
     }
 

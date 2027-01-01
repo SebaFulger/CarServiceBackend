@@ -26,9 +26,13 @@ record PastMessage(UUID id, Topic topic, String occasion, ContactChannel channel
                 dueAt);
     }
 
-    /** They were told, or will be. */
-    boolean isHeard() {
-        return status == MessageStatus.SENT || status == MessageStatus.WAITING;
+    boolean isWaiting() {
+        return status == MessageStatus.WAITING;
+    }
+
+    /** @param waitingLeaves whether one that waits does, as things are now */
+    boolean isHeard(boolean waitingLeaves) {
+        return status == MessageStatus.SENT || isWaiting() && waitingLeaves;
     }
 
     boolean isCall() {

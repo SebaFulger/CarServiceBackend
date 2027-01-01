@@ -121,10 +121,6 @@ public class Shop implements Versioned {
         return status == ShopStatus.ACTIVE;
     }
 
-    public boolean mayWriteToCustomers() {
-        return isActive() && !areMessagesBlocked() && !hasPremiumNumber();
-    }
-
     public boolean areMessagesBlocked() {
         return messagesBlockedAt != null;
     }

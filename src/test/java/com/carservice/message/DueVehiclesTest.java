@@ -43,6 +43,8 @@ class DueVehiclesTest {
             new DueItems(due, mock()),
             due,
             new PastMessages(mock(), Clock.systemUTC()),
+            mock(),
+            mock(),
             shops,
             Clock.fixed(Instant.parse("2027-01-12T22:30:00Z"), ZoneOffset.UTC));
 

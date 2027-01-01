@@ -5,6 +5,7 @@ import com.carservice.appointment.Announcements;
 import com.carservice.appointment.AppointmentStatus;
 import com.carservice.appointment.MessageBarrier;
 import com.carservice.appointment.NoticeKind;
+import com.carservice.appointment.ShopSettings;
 import com.carservice.appointment.ShopSettingsRepository;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
@@ -49,19 +50,21 @@ class AppointmentOutlooks {
     /**
      * What is the same for the appointment as it is and as it could be.
      *
+     * @param held after a restore, until the next planning
      * @param barrier what keeps every message from the customer, or null
      * @param reach null if there is no customer
      * @param waiting the notice that is there already, or null
-     * @param smsOfAll what all shops together may still send by SMS
+     * @param room what the shop may still send
      * @param lastLeft the last message about it that this customer has got, or may have, or null
      */
     private record Situation(
             Shop shop,
             Instant now,
+            boolean held,
             @Nullable MessageBarrier barrier,
             @Nullable Reach reach,
             @Nullable String licensePlate,
-            SmsRoom smsOfAll,
+            RoomLeft room,
             @Nullable CustomerMessage waiting,
             @Nullable CustomerMessage lastLeft) {}
 
@@ -132,20 +135,18 @@ class AppointmentOutlooks {
                 .flatMap(customers::findById)
                 .orElse(null);
         Reach reach = customer == null ? null : channels.reachOf(customer);
-        MessageBarrier barrier = Barriers.find(shop, settings.find().orElse(null), customer, NoticeKind.APPOINTMENT);
-        if (barrier == null) {
-            barrier = reach.choose(false, () -> true).barrier();
-        }
+        ShopSettings chosen = settings.find().orElse(null);
         return new Situation(
                 shop,
                 now,
-                barrier,
+                chosen != null && chosen.areMessagesHeld(),
+                Barriers.wayOf(shop, chosen, reach, NoticeKind.APPOINTMENT).barrier(),
                 reach,
                 Optional.ofNullable(visit.vehicleId())
                         .flatMap(vehicles::findById)
                         .map(vehicle -> VehicleSummary.from(vehicle).licensePlate())
                         .orElse(null),
-                smsOfAll,
+                limits.roomOf(shop, smsOfAll, now),
                 messages.findWaitingNotice(visit.id()).orElse(null),
                 customer == null
                         ? null
@@ -251,6 +252,10 @@ class AppointmentOutlooks {
             return Optional.empty();
         }
         Instant from = known == null ? WhatToTell.remindedFrom(visit.startsAt(), shop) : known.getDueAt();
+        if (situation.held() && !from.isAfter(situation.now())) {
+            // The planning will note it, and send it to nobody.
+            return Optional.empty();
+        }
         List<VisitMessage> told = messages.findAboutVisits(List.of(visit.id()), Instant.EPOCH).stream()
                 .filter(message -> known == null || !message.id().equals(known.getId()))
                 .toList();
@@ -267,15 +272,11 @@ class AppointmentOutlooks {
 
     /** Empty if there is no room for it. What is sent until another day, or another month, nobody knows. */
     private Optional<AnnouncementOutlook.Message> messageOf(Coming coming, Situation situation) {
-        Shop shop = situation.shop();
         Reach reach = situation.reach();
-        LocalDate today = LocalDate.ofInstant(situation.now(), shop.getTimeZone());
-        LocalDate day = LocalDate.ofInstant(coming.at(), shop.getTimeZone());
         Way way = reach.choose(
-                coming.triedBefore(),
-                () -> limits.haveRoomFor(asSms(coming.content(), situation), shop, situation.smsOfAll(), coming.at()));
-        boolean full = day.equals(today)
-                && limits.findReached(reach.addresses(), shop, situation.now()).isPresent();
+                coming.triedBefore(), () -> situation.room().fits(asSms(coming.content(), situation), coming.at()));
+        boolean full =
+                situation.room().findReached(reach.addresses(), coming.at()).isPresent();
         return way.isOpen() && !full
                 ? Optional.of(new AnnouncementOutlook.Message(coming.news(), way.channel(), coming.at()))
                 : Optional.empty();

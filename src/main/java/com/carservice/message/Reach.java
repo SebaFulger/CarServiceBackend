@@ -10,6 +10,7 @@ import org.jspecify.annotations.Nullable;
  * How a customer can be written to. Which way a message goes is decided here and nowhere else, also for whoever only asks
  * (ADR 0025).
  *
+ * @param archived and so nobody writes to them
  * @param refusal why they get nothing if they agree to neither SMS nor email, or null if they agree
  * @param email that they have agreed to be written to, also if it was refused before. Null if there is none
  * @param onlyBySms could be written to, and this server sends none
@@ -19,6 +20,7 @@ import org.jspecify.annotations.Nullable;
  * @param mobile the number of that phone, or null if it cannot get an SMS or was refused before
  */
 record Reach(
+        boolean archived,
         @Nullable MessageBarrier refusal,
         boolean prefersSms,
         @Nullable String email,

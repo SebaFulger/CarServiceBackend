@@ -3,6 +3,8 @@ package com.carservice.message;
 import static java.util.stream.Collectors.groupingBy;
 
 import com.carservice.appointment.NoticeKind;
+import com.carservice.appointment.ShopSettings;
+import com.carservice.appointment.ShopSettingsRepository;
 import com.carservice.common.paging.PageResponse;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
@@ -13,8 +15,10 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
@@ -38,13 +42,24 @@ public class DueVehicles {
     private final DueItems items;
     private final DueRepository due;
     private final PastMessages pastMessages;
+    private final Channels channels;
+    private final ShopSettingsRepository settings;
     private final ShopRepository shops;
     private final Clock clock;
 
-    DueVehicles(DueItems items, DueRepository due, PastMessages pastMessages, ShopRepository shops, Clock clock) {
+    DueVehicles(
+            DueItems items,
+            DueRepository due,
+            PastMessages pastMessages,
+            Channels channels,
+            ShopSettingsRepository settings,
+            ShopRepository shops,
+            Clock clock) {
         this.items = items;
         this.due = due;
         this.pastMessages = pastMessages;
+        this.channels = channels;
+        this.settings = settings;
         this.shops = shops;
         this.clock = clock;
     }
@@ -58,7 +73,7 @@ public class DueVehicles {
     PageResponse<DueVehicleResponse> list(SignedInUser me, @Nullable Boolean told, Pageable page) {
         Map<UUID, List<DueItem>> byVehicle = findAll(me.shopId());
         if (told != null) {
-            keepOnly(told, byVehicle);
+            keepOnly(told, byVehicle, me.shopId());
         }
         List<UUID> shown = byVehicle.values().stream()
                 .map(List::getFirst)
@@ -71,8 +86,9 @@ public class DueVehicles {
                 .collect(Collectors.toMap(row -> row.vehicle().id(), Function.identity()));
         TellingHistory history = pastMessages.about(
                 shown.stream().flatMap(id -> byVehicle.get(id).stream()).toList());
+        Predicate<DueItem> waitingLeaves = waitingLeaves(history, me.shopId());
         List<DueVehicleResponse> answers = shown.stream()
-                .map(id -> DueVehicleResponse.from(rows.get(id), byVehicle.get(id), history))
+                .map(id -> DueVehicleResponse.from(rows.get(id), byVehicle.get(id), history, waitingLeaves))
                 .toList();
         return PageResponse.from(new PageImpl<>(answers, page, byVehicle.size()));
     }
@@ -81,7 +97,7 @@ public class DueVehicles {
     @Transactional(readOnly = true)
     public int countToCall(UUID shopId) {
         Map<UUID, List<DueItem>> byVehicle = findAll(shopId);
-        keepOnly(false, byVehicle);
+        keepOnly(false, byVehicle, shopId);
         return byVehicle.size();
     }
 
@@ -96,10 +112,33 @@ public class DueVehicles {
                 .toList();
     }
 
-    private void keepOnly(boolean told, Map<UUID, List<DueItem>> byVehicle) {
+    private void keepOnly(boolean told, Map<UUID, List<DueItem>> byVehicle, UUID shopId) {
         TellingHistory history = pastMessages.about(
                 byVehicle.values().stream().flatMap(List::stream).toList());
-        byVehicle.values().removeIf(needs -> told != needs.stream().allMatch(item -> history.knows(item.topic())));
+        Predicate<DueItem> waitingLeaves = waitingLeaves(history, shopId);
+        byVehicle
+                .values()
+                .removeIf(needs ->
+                        told != needs.stream().allMatch(item -> history.knows(item.topic(), waitingLeaves.test(item))));
+    }
+
+    /**
+     * Whether a message that waits about something leaves, as things are now. It waits at night and over a Sunday, and meanwhile
+     * a consent can end. Looks only at those customers for whom one waits.
+     */
+    private Predicate<DueItem> waitingLeaves(TellingHistory history, UUID shopId) {
+        Set<UUID> customers = history.customersWithWaiting();
+        if (customers.isEmpty()) {
+            return item -> false;
+        }
+        Shop shop = shops.findById(shopId).orElseThrow();
+        ShopSettings chosen = settings.find().orElse(null);
+        Map<UUID, Reach> reaches = channels.reachOf(customers);
+        return item -> {
+            Reach reach = reaches.get(item.topic().customerId());
+            return reach != null
+                    && Barriers.wayOf(shop, chosen, reach, item.kind()).isOpen();
+        };
     }
 
     /** By vehicle, the earliest first. */

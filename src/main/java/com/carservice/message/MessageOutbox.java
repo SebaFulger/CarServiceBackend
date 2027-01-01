@@ -18,7 +18,6 @@ import com.carservice.vehicle.VehicleSummary;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -125,14 +124,15 @@ class MessageOutbox {
             // The planning has to note first what may have been sent before the restore.
             return Optional.empty();
         }
-        Customer customer = customers.findById(message.getCustomerId()).orElseThrow();
+        Reach reach =
+                channels.reachOf(customers.findById(message.getCustomerId()).orElseThrow());
         MessageBarrier barrier =
-                Barriers.find(shop, chosen, customer, message.getKind().setting());
+                Barriers.find(shop, chosen, reach, message.getKind().setting());
         if (barrier != null) {
             message.skip(reasonOf(barrier));
             return Optional.empty();
         }
-        return take(message, customer, visit, shop, now, run);
+        return take(message, reach, visit, shop, now, run);
     }
 
     private static MessageReason reasonOf(MessageBarrier barrier) {
@@ -149,12 +149,11 @@ class MessageOutbox {
 
     private Optional<OutgoingMessage> take(
             CustomerMessage message,
-            Customer customer,
+            Reach reach,
             @Nullable AnnouncedVisit visit,
             Shop shop,
             Instant now,
             SendingRun run) {
-        Reach reach = channels.reachOf(customer);
         if (reach.refusal() != null) {
             message.skip(reasonOf(reach.refusal()));
             return Optional.empty();
@@ -167,20 +166,20 @@ class MessageOutbox {
         String token = LinkToken.next();
         String link = writer.linkWith(token);
         Supplier<Sms> sms = () -> writer.asSms(content.sentence(), reach.mobile(), link, shop);
-        Way way = reach.choose(message.wasHandedOver(), () -> limits.haveRoomFor(sms.get(), shop, run.sms(), now));
+        RoomLeft room = limits.roomOf(shop, run.sms(), now);
+        Way way = reach.choose(message.wasHandedOver(), () -> room.fits(sms.get(), now));
         MessageReason obstacle = way.isOpen() ? null : reasonOf(way.barrier());
         if (obstacle == MessageReason.ADDRESS_REFUSED) {
             message.refuse(way.channel(), reach.typed(way.channel()));
             return Optional.empty();
         }
-        MessageReason tooMany = limits.findReached(reach.addresses(), shop, now).orElse(null);
+        MessageReason tooMany = room.findReached(reach.addresses(), now).orElse(null);
         if (tooMany != null) {
-            skipOrWaitForTomorrow(message, tooMany, shop, now);
+            skipOrWaitForTomorrow(message, tooMany, room, now);
             return Optional.empty();
         }
         Instant later = way.barrier() == MessageBarrier.LIMIT
-                ? limits.waitsUntil(sms.get(), shop, run.sms(), message.getKind(), now)
-                        .orElse(null)
+                ? room.waitsUntil(sms.get(), message.getKind(), now).orElse(null)
                 : null;
         if (later != null) {
             waitForRoom(message, later, now);
@@ -228,15 +227,12 @@ class MessageOutbox {
      * take one after the other and hold up the others. Not an appointment: about that somebody has to call now. An address that
      * has had enough for a day gets no more of the same.
      */
-    private void skipOrWaitForTomorrow(CustomerMessage message, MessageReason tooMany, Shop shop, Instant now) {
+    private void skipOrWaitForTomorrow(CustomerMessage message, MessageReason tooMany, RoomLeft room, Instant now) {
         if (tooMany != MessageReason.SHOP_LIMIT || message.getKind().isAboutAppointment()) {
             message.skip(tooMany);
             return;
         }
-        ZoneId zone = shop.getTimeZone();
-        Instant tomorrow =
-                LocalDate.ofInstant(now, zone).plusDays(1).atStartOfDay(zone).toInstant();
-        Instant next = hours.firstFrom(tomorrow, zone, message.getKind());
+        Instant next = room.tomorrow(message.getKind());
         messages.moveReminders(now, next);
         messages.skipReminders(now, next);
     }

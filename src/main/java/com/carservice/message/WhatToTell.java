@@ -5,8 +5,10 @@ import com.carservice.shop.Shop;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -81,18 +83,23 @@ class WhatToTell {
     }
 
     /**
-     * The next reminder of something, if nothing changes until then. Asks for one day after the other what would be planned on
-     * it.
+     * The reminders of something that follow, if nothing changes until then. Asks for one day after the other what would be
+     * planned on it. Of each occasion only the first: whatever becomes of it, it does not come again.
      *
      * @param history with every message that is there already
+     * @param held after a restore. Then the planning notes what is due now and sends it to nobody
      */
-    Optional<PlannedMessage> nextReminderOf(DueItem item, TellingHistory history, Shop shop, Instant now) {
+    Stream<PlannedMessage> remindersOf(DueItem item, TellingHistory history, Shop shop, Instant now, boolean held) {
         LocalDate today = LocalDate.ofInstant(now, shop.getTimeZone());
         LocalDate first = item.dueOn().minusDays(ReminderWindow.PAPER_DAYS_AHEAD);
         LocalDate last = item.dueOn().plusDays(ReminderWindow.WORK_DAYS_OVERDUE);
+        Set<String> used = new HashSet<>();
+        if (held) {
+            remindOf(item, history, shop, now).ifPresent(noted -> used.add(noted.occasion()));
+        }
         return Stream.iterate(first.isBefore(today) ? today : first, day -> !day.isAfter(last), day -> day.plusDays(1))
                 .flatMap(day -> remindOf(item, history, shop, day.equals(today) ? now : startOf(day, shop)).stream())
-                .findFirst();
+                .filter(planned -> used.add(planned.occasion()));
     }
 
     /**

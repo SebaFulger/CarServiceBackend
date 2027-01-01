@@ -1,5 +1,6 @@
 package com.carservice;
 
+import static com.carservice.support.Bodies.with;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carservice.message.Messenger;
@@ -84,12 +85,56 @@ class QueryCountIT {
         }
     }
 
+    /**
+     * A car can need many things. For each the page says what comes next, by SMS as well, and one car with thousands of kinds of
+     * work would keep the API from all shops.
+     */
+    @Test
+    void readsTheOutlookOfAVehicleWithAsManyStatementsForManyKindsOfWorkAsForOne() {
+        Session owner = shops.registerOwner();
+        shops.tellCustomersAbout(owner, "MAINTENANCE");
+        UUID customer = api.post("/customers")
+                .as(owner)
+                .json(with(with(Bodies.newCustomer(), "phone", Bodies.newPhone()), "emailConsent", false))
+                .send()
+                .expect(201)
+                .id();
+        UUID one = shops.addVehicle(owner, customer);
+        UUID many = shops.addVehicle(owner, customer);
+        addWork(owner, one, 1);
+        addWork(owner, many, 250);
+
+        assertThat(statementsOf(owner, "/vehicles/" + many + "/outlook", "kind", 200))
+                .isEqualTo(statementsOf(owner, "/vehicles/" + one + "/outlook", "kind", 1));
+    }
+
+    /** That is due in the next days, and some of it today. */
+    private void addWork(Session owner, UUID car, int kinds) {
+        jdbc.sql("""
+                        WITH types AS (
+                          INSERT INTO job_templates (id, shop_id, name, interval_months, version, created_at, updated_at)
+                          SELECT gen_random_uuid(), :shop, i || ' pentru ' || :car, 12, 0, now(), now() FROM generate_series(1, :kinds) AS i
+                          RETURNING id, name)
+                        INSERT INTO maintenance_rules (id, shop_id, vehicle_id, job_template_id, interval_months, own_interval,
+                                                       last_done_on, version, created_at, updated_at)
+                        SELECT gen_random_uuid(), :shop, :car, id, 12, false,
+                               current_date - 365 + 14 * (split_part(name, ' ', 1)::int % 2), 0, now(), now() FROM types""")
+                .param("shop", owner.shopId())
+                .param("kinds", kinds)
+                .param("car", car)
+                .update();
+    }
+
     private long statementsOf(Session caller, String path, int rows) {
+        return statementsOf(caller, path, "id", rows);
+    }
+
+    private long statementsOf(Session caller, String path, String field, int rows) {
         Statistics statistics = database.unwrap(SessionFactory.class).getStatistics();
         statistics.clear();
         statistics.setStatisticsEnabled(true);
         try {
-            assertThat(api.get(path).as(caller).send().expect(200).items("id")).hasSize(rows);
+            assertThat(api.get(path).as(caller).send().expect(200).items(field)).hasSize(rows);
             return statistics.getPrepareStatementCount();
         } finally {
             statistics.setStatisticsEnabled(false);

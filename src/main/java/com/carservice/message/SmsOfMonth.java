@@ -43,16 +43,23 @@ class SmsOfMonth implements SmsCount {
     SmsUsage usageAt(Shop shop, Instant at) {
         ZoneId zone = shop.getTimeZone();
         boolean isNew = shop.isYoungerThan(MessageProperties.NEW_SHOP, at);
-        LocalDate month = LocalDate.ofInstant(at, zone).withDayOfMonth(1);
         Instant start = isNew
                 // Before all that it has sent, also if a month has ended since.
                 ? at.minus(MessageProperties.NEW_SHOP)
-                : month.atStartOfDay(zone).toInstant();
-        LocalDate until = isNew
-                ? LocalDate.ofInstant(shop.getCreatedAt().plus(MessageProperties.NEW_SHOP), zone)
-                : month.plusMonths(1);
+                : LocalDate.ofInstant(at, zone)
+                        .withDayOfMonth(1)
+                        .atStartOfDay(zone)
+                        .toInstant();
         int used = Math.toIntExact(messages.countParts(start, start.minus(ReminderWindow.LONGEST_WAIT)));
         int limit = isNew ? Math.min(limits.smsPerNewShop(), limits.smsPerShop()) : limits.smsPerShop();
-        return new SmsUsage(channels.haveSms(), used, limit, until);
+        return new SmsUsage(channels.haveSms(), used, limit, countedUntil(shop, at));
+    }
+
+    /** The day of the shop from which {@link #usageAt} counts anew. */
+    LocalDate countedUntil(Shop shop, Instant at) {
+        ZoneId zone = shop.getTimeZone();
+        return shop.isYoungerThan(MessageProperties.NEW_SHOP, at)
+                ? LocalDate.ofInstant(shop.getCreatedAt().plus(MessageProperties.NEW_SHOP), zone)
+                : LocalDate.ofInstant(at, zone).withDayOfMonth(1).plusMonths(1);
     }
 }

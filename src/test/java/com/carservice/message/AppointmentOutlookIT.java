@@ -233,6 +233,19 @@ class AppointmentOutlookIT {
         assertHappens(visit, "now", outlook.get("now"), "2027-01-13 15:00");
     }
 
+    /** The first planning after a restore notes what is due and sends it to nobody. What is due only later still comes. */
+    @ParameterizedTest
+    @CsvSource({"2027-01-13 15:00, NOT_TOLD", "2027-01-14 15:00, REMINDER EMAIL 2027-01-13T08:00"})
+    void promisesNoReminderThatIsDueWhileTheShopIsHeld(String start, String answer) {
+        UUID visit = bookAs("UNTOLD", start);
+        change("UPDATE shop_settings SET messages_held = true WHERE shop_id = ?", owner.shopId());
+
+        JsonNode now = outlookOf(visit).get("now");
+
+        assertThat(said(now)).isEqualTo(answer);
+        assertHappens(visit, "now", now, start);
+    }
+
     /** They may have got it. A reminder follows all the same, perhaps for the second time. */
     @Test
     void doubtsWhatNobodyHasAnswered() {

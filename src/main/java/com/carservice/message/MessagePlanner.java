@@ -72,7 +72,7 @@ class MessagePlanner {
     void plan(UUID shopId) {
         ShopSettings chosen = settings.findAndLockIfFree().orElse(null);
         Shop shop = shops.findById(shopId).filter(Shop::isActive).orElse(null);
-        if (chosen == null || shop == null || !shop.mayWriteToCustomers() && !chosen.areMessagesHeld()) {
+        if (chosen == null || shop == null || !Barriers.allowMessagesOf(shop) && !chosen.areMessagesHeld()) {
             return;
         }
         Instant now = clock.instant();

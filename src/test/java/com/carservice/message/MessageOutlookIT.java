@@ -28,6 +28,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.JsonNode;
@@ -136,6 +137,112 @@ class MessageOutlookIT {
         JsonNode called = itemsOf(car).get(0);
         assertThat(called.get("told").get("channel").stringValue()).isEqualTo("PHONE");
         assertThat(called.has("next")).isFalse();
+    }
+
+    /**
+     * It was planned in the evening for the next morning, and then something came in between. Nobody is told, so the page does not
+     * say so, and the car is on the list to call at once and not only once the message is dropped.
+     */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {"consent", "stopped by the platform", "premium number", "switched off", "no address", "refused"})
+    void countsNothingAsToldThatWaitsAndWillBeDropped(String why) {
+        UUID car = addCar(Map.of("inspectionExpiresOn", "2027-02-05"));
+        clock.moveTo(Instant.parse("2027-01-12T19:00:00Z"));
+        messenger.planFor(owner.shopId());
+        owner = shops.signIn(owner.email(), owner.password());
+        assertThat(itemsOf(car).get(0).get("told").get("status").stringValue()).isEqualTo("WAITING");
+        assertThat(toCall()).isZero();
+        assertThat(listed("?told=true")).contains("\"told\":{\"channel\":\"EMAIL\",\"status\":\"WAITING\"");
+
+        switch (why) {
+            case "consent" -> change("UPDATE customers SET email_consent_at = NULL WHERE shop_id = ?");
+            case "stopped by the platform" -> change("UPDATE shops SET messages_blocked_at = now() WHERE id = ?");
+            case "premium number" -> change("UPDATE shops SET phone = '0900 123 456' WHERE id = ?");
+            case "switched off" -> shops.tellCustomersAbout(owner, "MAINTENANCE");
+            case "no address" -> change("UPDATE customers SET email = NULL WHERE shop_id = ?");
+            default -> refuse(car);
+        }
+
+        assertThat(itemsOf(car)).isEmpty();
+        assertThat(toCall()).isOne();
+        assertThat(listed("?told=true")).contains("\"totalItems\":0");
+        assertThat(listed("?told=false")).contains(car.toString()).doesNotContain("WAITING");
+        clock.moveTo(Instant.parse("2027-01-13T08:01:00Z"));
+        messenger.send();
+        assertThat(mailbox.unopened(email)).isEmpty();
+    }
+
+    /** They were told of the day a week ago, or perhaps, and that still shows when the message that waits will be dropped. */
+    @Test
+    void showsWhatHasLeftInsteadOfWhatWillBeDropped() {
+        UUID car = addCar(Map.of("inspectionExpiresOn", "2027-01-20"));
+        jdbc.sql("""
+                        INSERT INTO customer_messages (id, shop_id, customer_id, vehicle_id, kind, subject_id, occasion, about_on,
+                            channel, recipient, status, due_at, expires_at, attempts, parts, created_at)
+                        VALUES (gen_random_uuid(), ?, ?, ?, 'INSPECTION', ?, '2027-01-20/30', '2027-01-20', 'EMAIL', ?, 'UNKNOWN',
+                                '2026-12-28T09:00:00Z', '2027-01-05', 1, 0, '2026-12-28')""").params(owner.shopId(), ana, car, car, email).update();
+        clock.moveTo(Instant.parse("2027-01-13T05:00:00Z"));
+        messenger.planFor(owner.shopId());
+        owner = shops.signIn(owner.email(), owner.password());
+        assertThat(itemsOf(car).get(0).get("told").get("status").stringValue()).isEqualTo("WAITING");
+
+        change("UPDATE customers SET email_consent_at = NULL WHERE shop_id = ?");
+
+        assertThat(itemsOf(car).get(0).get("told").get("status").stringValue()).isEqualTo("UNKNOWN");
+    }
+
+    /** Five have gone to this address today, so this one is dropped. The next one is a week before. */
+    @Test
+    void doesNotPromiseASixthMessageToday() {
+        for (int i = 20; i < 25; i++) {
+            addCar(Map.of("inspectionExpiresOn", "2027-02-03", "licensePlate", "CJ " + i + " ABC"));
+        }
+        messenger.planAndSend(owner.shopId());
+        assertThat(mailbox.unopened(email)).hasSize(5);
+        UUID car = addCar(Map.of("inspectionExpiresOn", "2027-02-05"));
+
+        assertThat(itemsOf(car).get(0).get("next").get("day").stringValue()).isEqualTo("2027-01-29");
+        assertThat(firstSentTo(car)).isEqualTo("2027-01-29");
+    }
+
+    /** What the shop has no room for today leaves tomorrow, unless that is too late. */
+    @ParameterizedTest
+    @CsvSource(
+            nullValues = "-",
+            value = {"2027-02-05, 2027-01-13", "2027-01-12, -"})
+    void movesAReminderToTomorrowIfTheShopHasSentEnough(String expiresOn, @Nullable String day) {
+        jdbc.sql("""
+                        INSERT INTO customer_messages (id, shop_id, kind, channel, status, due_at, expires_at, attempts, parts, created_at)
+                        SELECT gen_random_uuid(), ?, 'INSPECTION', 'EMAIL', 'SENT', at, at, 1, 0, at
+                          FROM (SELECT '2027-01-12T08:30:00Z'::timestamptz AS at) AS moment, generate_series(1, 30)""").param(owner.shopId()).update();
+        UUID car = addCar(Map.of("inspectionExpiresOn", expiresOn));
+
+        JsonNode items = itemsOf(car);
+
+        assertThat(items).hasSize(day == null ? 0 : 1);
+        if (day != null) {
+            assertThat(items.get(0).get("next").get("day").stringValue()).isEqualTo(day);
+        }
+        assertThat(firstSentTo(car)).isEqualTo(day);
+    }
+
+    /** Until the first planning, which notes what is due and sends it to nobody. What is due only later still comes. */
+    @ParameterizedTest
+    @CsvSource(
+            nullValues = "-",
+            value = {"2027-02-05, 2027-01-29", "2027-01-17, -", "2027-03-05, 2027-02-03"})
+    void promisesNothingThatIsDueWhileTheShopIsHeld(String expiresOn, @Nullable String day) {
+        UUID car = addCar(Map.of("inspectionExpiresOn", expiresOn));
+        change("UPDATE shop_settings SET messages_held = true WHERE shop_id = ?");
+
+        JsonNode items = itemsOf(car);
+
+        assertThat(items).hasSize(day == null ? 0 : 1);
+        if (day != null) {
+            assertThat(items.get(0).get("next").get("day").stringValue()).isEqualTo(day);
+        }
+        assertThat(firstSentTo(car)).isEqualTo(day);
     }
 
     /** Sixty days after the last message about the same work, and as long as it is not a month overdue. */
@@ -355,6 +462,29 @@ class MessageOutlookIT {
         assertThat(examples.get("items").get(4).get("sms").stringValue())
                 .isEqualTo("Auto Popescu: ITP-ul masinii B123ABC expira pe 11.02.2027. Tel 0700000100. Stop: "
                         + "https://carservice.test/m#" + "x".repeat(22));
+    }
+
+    /** About something else, some time ago. */
+    private void refuse(UUID car) {
+        jdbc.sql("""
+                        INSERT INTO customer_messages (id, shop_id, customer_id, vehicle_id, kind, subject_id, occasion, about_on,
+                            channel, recipient, status, reason, due_at, expires_at, attempts, parts, created_at)
+                        VALUES (gen_random_uuid(), ?, ?, ?, 'INSPECTION', ?, '2026-01-01/7', '2026-01-01', 'EMAIL', ?, 'FAILED',
+                                'ADDRESS_REFUSED', '2026-01-01', '2026-01-01', 1, 0, '2026-01-01')""").params(owner.shopId(), ana, car, car, email).update();
+    }
+
+    private int toCall() {
+        return api.get("/today")
+                .as(owner)
+                .send()
+                .expect(200)
+                .json()
+                .get("vehiclesToCall")
+                .intValue();
+    }
+
+    private String listed(String filter) {
+        return api.get("/reminders" + filter).as(owner).send().expect(200).text();
     }
 
     private void assertBarrier(String barrier) {

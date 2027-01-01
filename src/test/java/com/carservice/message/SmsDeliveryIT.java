@@ -722,11 +722,11 @@ class SmsDeliveryIT {
                 // The limit, whether emails reach them, when the inspection expires. Then what the pages say of the car
                 // and
                 // of an appointment in a week, and what becomes of the messages about both
-                "of a new shop, false, 2027-02-11, -, LIMIT, SKIPPED SHOP_LIMIT, SKIPPED SHOP_LIMIT",
+                "of a new shop, false, 2027-02-11, 2027-02-04 SMS, LIMIT, SKIPPED SHOP_LIMIT, SKIPPED SHOP_LIMIT",
                 "of a new shop, true, 2027-02-11, 2027-01-12 EMAIL, CONFIRMED EMAIL, SENT, SENT",
                 "of all shops, false, 2027-02-11, 2027-01-13 SMS, REMINDER SMS, WAITING 2027-01-13, SKIPPED SHOP_LIMIT",
                 "of all shops, true, 2027-02-11, 2027-01-12 EMAIL, CONFIRMED EMAIL, SENT, SENT",
-                "of all shops, false, 2027-01-27, -, REMINDER SMS, SKIPPED SHOP_LIMIT, SKIPPED SHOP_LIMIT",
+                "of all shops, false, 2027-01-27, 2027-01-20 SMS, REMINDER SMS, SKIPPED SHOP_LIMIT, SKIPPED SHOP_LIMIT",
                 "none, false, 2027-02-11, 2027-01-12 SMS, CONFIRMED SMS, SENT, SENT"
             })
     void doesWhatThePagesHaveSaid(
@@ -776,6 +776,11 @@ class SmsDeliveryIT {
         if (doneAboutTheCar.startsWith("WAITING")) {
             assertThat(outlook("/vehicles/" + car).toString())
                     .contains("\"channel\":\"SMS\",\"status\":\"WAITING\",\"at\":\"2027-01-13T08:00:01");
+        } else if (doneAboutTheCar.startsWith("SKIPPED")) {
+            // The first one is dropped, so the page has named the second.
+            clock.moveTo(Instant.parse(saidOfTheCar.substring(0, 10) + "T08:01:00Z"));
+            messenger.planAndSend(owner.shopId());
+            assertThat(provider.receivedFor("4" + phone)).hasSize(1);
         }
     }
 

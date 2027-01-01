@@ -86,10 +86,10 @@ class GrowingDataIT {
             PUT /shop/settings                   | seven days
             GET /shop/settings/messages          | twelve sentences
             GET /appointments/{id}/outlook       | what has left about one appointment, which the limits of a day bound, and 20 former customers
-            GET /vehicles/{id}/outlook           | 5,000 due days of each kind at most, and 61 days for each
+            GET /vehicles/{id}/outlook           | 200 kinds of work at most, and 61 days for each. Every number of the limits is read once
             GET /customers/{id}/reach            | the database finds the last stop
             GET /reminders                       | a page, of 5,000 due days of each kind at most. Of what was said three messages for each
-            POST /vehicles/{id}/told             | what is due for one vehicle, and its messages that wait. 1,000 calls in a day
+            POST /vehicles/{id}/told             | 200 kinds of work of one vehicle at most, and its messages that wait. 1,000 calls in a day
             GET /messages                        | a page
             POST /messages/link/lookup           | a fixed few rows
             POST /messages/link/stop             | 200 customers with the same address at a time. Messages that wait change in one statement
