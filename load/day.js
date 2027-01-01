@@ -112,6 +112,7 @@ let me;
 let shop;
 let session;
 let copyTag;
+let renewBefore;
 
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const today = new Date().toISOString().slice(0, 10);
@@ -163,10 +164,12 @@ function signIn() {
   shop ??= shops[isLarge ? 0 : index + 1];
   me ??= shop.people[(isLarge ? index - SMALL_SHOPS + round * (ADDRESSES - SMALL_SHOPS) : round) % shop.people.length];
   exec.vu.metrics.tags.shop = isLarge ? 'large' : 'usual';
+  renewBefore = Date.now() + 840_000;
   session = send('POST', 'sign in', '/auth/mobile/login', { email: me.email, password: PASSWORD });
 }
 
 function refresh() {
+  renewBefore = Date.now() + 840_000;
   session = send('POST', 'refresh', '/auth/mobile/refresh', { refreshToken: session.refreshToken });
 }
 
@@ -366,7 +369,7 @@ export function openScreen(admin) {
   if (!session) {
     signIn();
     if (!session) return;
-  } else if (Math.random() < 0.2) {
+  } else if (Math.random() < 0.2 || Date.now() > renewBefore) {
     // An access token lives 15 minutes and a person opens a screen every three, so every fifth one begins with this.
     refresh();
     if (!session) return;
