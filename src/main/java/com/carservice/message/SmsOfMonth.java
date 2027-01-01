@@ -7,6 +7,7 @@ import com.carservice.shop.ShopRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
@@ -40,16 +41,18 @@ class SmsOfMonth implements SmsCount {
 
     /** @param at now, or later: then what is used by now, as far as it still counts */
     SmsUsage usageAt(Shop shop, Instant at) {
+        ZoneId zone = shop.getTimeZone();
         boolean isNew = shop.isYoungerThan(MessageProperties.NEW_SHOP, at);
+        LocalDate month = LocalDate.ofInstant(at, zone).withDayOfMonth(1);
         Instant start = isNew
                 // Before all that it has sent, also if a month has ended since.
                 ? at.minus(MessageProperties.NEW_SHOP)
-                : LocalDate.ofInstant(at, shop.getTimeZone())
-                        .withDayOfMonth(1)
-                        .atStartOfDay(shop.getTimeZone())
-                        .toInstant();
+                : month.atStartOfDay(zone).toInstant();
+        LocalDate until = isNew
+                ? LocalDate.ofInstant(shop.getCreatedAt().plus(MessageProperties.NEW_SHOP), zone)
+                : month.plusMonths(1);
         int used = Math.toIntExact(messages.countParts(start, start.minus(ReminderWindow.LONGEST_WAIT)));
         int limit = isNew ? Math.min(limits.smsPerNewShop(), limits.smsPerShop()) : limits.smsPerShop();
-        return new SmsUsage(channels.haveSms(), used, limit);
+        return new SmsUsage(channels.haveSms(), used, limit, until);
     }
 }

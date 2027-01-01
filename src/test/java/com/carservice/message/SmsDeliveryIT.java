@@ -146,7 +146,7 @@ class SmsDeliveryIT {
         assertThat(token).matches("[A-Za-z0-9_-]{22}");
         assertThat(mailbox.unopened(email)).isEmpty();
         assertThat(states()).containsExactly("SMS SENT +4" + phone + " 1 1");
-        assertThat(usage()).isEqualTo("{\"available\":true,\"used\":1,\"limit\":100}");
+        assertThat(usage()).isEqualTo("{\"available\":true,\"used\":1,\"limit\":100,\"countedUntil\":\"2027-02-01\"}");
         JsonNode shown = messages("").getFirst();
         assertThat(shown.get("channel").stringValue()).isEqualTo("SMS");
         assertThat(shown.get("recipient").stringValue()).isEqualTo("+4" + phone);
@@ -575,7 +575,7 @@ class SmsDeliveryIT {
         owner = shops.signIn(owner.email(), owner.password());
         addCar("CJ 12 STF", addCustomer("SMS", true, false), "2027-03-04");
         messenger.planAndSend(owner.shopId());
-        assertThat(usage()).isEqualTo("{\"available\":true,\"used\":10,\"limit\":10}");
+        assertThat(usage()).isEqualTo("{\"available\":true,\"used\":10,\"limit\":10,\"countedUntil\":\"2027-02-03\"}");
         phone = Bodies.newPhone();
         addCar("CJ 13 STF", addCustomer("SMS", true, false), "2027-03-04");
         email = Bodies.newEmail();
@@ -586,7 +586,23 @@ class SmsDeliveryIT {
 
         // From now on the month counts.
         clock.moveTo(Instant.parse("2027-02-03T08:00:00Z"));
-        assertThat(usage()).isEqualTo("{\"available\":true,\"used\":1,\"limit\":100}");
+        assertThat(usage()).isEqualTo("{\"available\":true,\"used\":1,\"limit\":100,\"countedUntil\":\"2027-03-01\"}");
+    }
+
+    /** Opened on the 21st, half an hour after midnight on the clock of the shop, which in UTC is the day before. */
+    @Test
+    void saysOnWhichDayOfTheShopTheNumbersBeginAnew() {
+        openSince("2027-01-20T22:30:00Z");
+        clock.moveTo(Instant.parse("2027-02-03T22:29:00Z"));
+        assertThat(usage()).endsWith("\"limit\":10,\"countedUntil\":\"2027-02-04\"}");
+        clock.moveTo(Instant.parse("2027-02-03T22:31:00Z"));
+        assertThat(usage()).endsWith("\"limit\":100,\"countedUntil\":\"2027-03-01\"}");
+
+        // Midnight of the last day of a year, and the month is another one.
+        clock.moveTo(Instant.parse("2027-12-31T21:59:00Z"));
+        assertThat(usage()).endsWith("\"countedUntil\":\"2028-01-01\"}");
+        clock.moveTo(Instant.parse("2027-12-31T22:01:00Z"));
+        assertThat(usage()).endsWith("\"countedUntil\":\"2028-02-01\"}");
     }
 
     /** They began to leave at 10:00 today, so there is room from 10:00 tomorrow. */

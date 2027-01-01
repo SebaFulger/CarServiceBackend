@@ -12,6 +12,8 @@ import com.carservice.support.Race;
 import com.carservice.support.Session;
 import com.carservice.support.ShopRows;
 import com.carservice.support.TestShops;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -23,18 +25,21 @@ import org.springframework.beans.factory.annotation.Autowired;
 @IntegrationTest
 class ShopSettingsIT {
 
+    private static final LocalDate AFTER_TWO_WEEKS =
+            LocalDate.now(ZoneId.of("Europe/Bucharest")).plusDays(14);
+
     private static final String UNTIL_SOMEBODY_CHANGES_THEM = """
             {"openingHours":[{"weekday":"MONDAY","opens":"08:00","closes":"17:00"},\
             {"weekday":"TUESDAY","opens":"08:00","closes":"17:00"},\
             {"weekday":"WEDNESDAY","opens":"08:00","closes":"17:00"},\
             {"weekday":"THURSDAY","opens":"08:00","closes":"17:00"},\
             {"weekday":"FRIDAY","opens":"08:00","closes":"17:00"}],\
-            "notices":[],"sms":{"available":true,"used":0,"limit":10},"version":-1}""";
+            "notices":[],"sms":{"available":true,"used":0,"limit":10,"countedUntil":"%s"},"version":-1}""".formatted(AFTER_TWO_WEEKS);
 
     private static final String SAVED = """
             {"openingHours":[{"weekday":"MONDAY","opens":"08:30","closes":"18:00"},\
             {"weekday":"SATURDAY","opens":"09:00","closes":"13:00"}],\
-            "notices":[],"sms":{"available":true,"used":0,"limit":10},"version":0}""";
+            "notices":[],"sms":{"available":true,"used":0,"limit":10,"countedUntil":"%s"},"version":0}""".formatted(AFTER_TWO_WEEKS);
 
     @Autowired
     private ApiClient api;

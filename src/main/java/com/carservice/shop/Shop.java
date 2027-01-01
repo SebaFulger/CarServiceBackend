@@ -181,6 +181,10 @@ public class Shop implements Versioned {
         return logoKey;
     }
 
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
     public Instant getUpdatedAt() {
         return updatedAt;
     }

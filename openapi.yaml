@@ -3513,14 +3513,20 @@ components:
       type: object
       description: |
         `used` and `limit` are the true numbers also if `available` is false. From `used` equal to `limit` on, customers who
-        agreed to email get that, and the others nothing until the first of the next month.
+        agreed to email get that, and the others nothing until `countedUntil`.
 
         A shop has fewer for its first 14 days together, and both numbers are about those days until they are over.
-      required: [available, used, limit]
+      required: [available, used, limit, countedUntil]
       properties:
         available: { type: boolean, description: False if the server has no SMS provider. }
         used: { type: integer, format: int32, description: "Parts this month, on the calendar of the shop." }
         limit: { type: integer, format: int32, description: Parts a month. A message has one or two. }
+        countedUntil:
+          type: string
+          format: date
+          description: |
+            The day from which both numbers are about a new time, on the calendar of the shop: the first of the next month, or for a new
+            shop the day on which its first 14 days are over. From then on they are about the month that this day is in.
 
     ShopSettings:
       type: object
@@ -4281,7 +4287,9 @@ components:
         customersStoppedLast30Days:
           type: integer
           format: int64
-          description: Who used the link in a message. From the log, so a consent that is ticked again does not hide it.
+          description: |
+            How many customers the link in a message has stopped. It counts stops and not people: whoever is noted three times with the
+            same address counts as three. From the log, so a consent that is ticked again does not hide it.
         messagesBlockedAt:
           type: string
           format: date-time

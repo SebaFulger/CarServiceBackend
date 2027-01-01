@@ -130,7 +130,7 @@ class SmsWithoutProviderIT {
                         VALUES (gen_random_uuid(), ?, 'INSPECTION', 'SMS', 'SENT', '2027-01-05', '2027-01-05', 1, 2, '2027-01-05')""").param(owner.shopId()).update();
 
         assertThat(api.get("/shop/settings").as(owner).send().expect(200).text())
-                .contains("\"sms\":{\"available\":false,\"used\":2,\"limit\":10}");
+                .contains("\"sms\":{\"available\":false,\"used\":2,\"limit\":10,");
     }
 
     private long states() {
