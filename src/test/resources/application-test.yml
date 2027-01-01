@@ -23,6 +23,12 @@ app:
     # Messenger plans and sends them when a test wants it.
     plan-cron: "-"
     send-cron: "-"
+  sms:
+    # SmsServer answers. What it does not say within the time is no answer.
+    provider: smsapi
+    token: sms-token-of-the-tests
+    sender: CarService
+    timeout: 1s
   invitations:
     per-day: 1000
   email-changes:

@@ -81,6 +81,7 @@ class ArchitectureTest {
             Set.of("customer"),
             Set.of("user"),
             Set.of("shop"),
+            Set.of("sms"),
             Set.of("mail", "storage", "audit", "requestkey"),
             Set.of("tenancy"),
             Set.of("common"));

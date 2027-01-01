@@ -51,7 +51,11 @@ public class Mailer {
             server.send(message -> {
                 var mail = new MimeMessageHelper(message, StandardCharsets.UTF_8.name());
                 String from = email.from().isBlank() ? settings.from() : email.from();
-                mail.setFrom(new InternetAddress(from).getAddress(), email.senderName());
+                if (email.senderName() == null) {
+                    mail.setFrom(from);
+                } else {
+                    mail.setFrom(new InternetAddress(from).getAddress(), email.senderName());
+                }
                 mail.setTo(email.recipient());
                 if (email.answersTo() != null) {
                     mail.setReplyTo(email.answersTo());

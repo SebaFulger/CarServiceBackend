@@ -31,6 +31,9 @@ app:
   messages:
     from-hour: 0
     to-hour: 24
+  sms:
+    # An SMS arrives as an email to <number>@sms.invalid.
+    provider: mail
   site:
     # Where npm start serves the web app.
     url: http://localhost:4200

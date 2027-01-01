@@ -65,6 +65,16 @@ class TestEnvironment {
     }
 
     @Bean
+    SmsServer smsServer() {
+        return new SmsServer();
+    }
+
+    @Bean
+    DynamicPropertyRegistrar smsServerAddress(SmsServer server) {
+        return registry -> registry.add("app.sms.url", server::url);
+    }
+
+    @Bean
     ApiClient apiClient(Environment environment) {
         return new ApiClient(
                 () -> environment.getRequiredProperty("local.server.port", Integer.class),
