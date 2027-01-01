@@ -57,6 +57,10 @@ class UpgradeIT {
         vehiclesWithACustomerBefore = vehiclesWithACustomer("customer_name IS NOT NULL OR customer_phone IS NOT NULL");
         totalsBefore = totals();
 
+        Flyway.configure().dataSource(dataSource).target("19").load().migrate();
+        addTimeOff("2026-08-03", "Concediu", false);
+        addTimeOff("2026-09-07", "Operație", true);
+
         Flyway.configure().dataSource(dataSource).load().migrate();
         totalsAfter = totals();
     }
@@ -117,6 +121,15 @@ class UpgradeIT {
         assertThat(totalsThatAreNoSum()).isEmpty();
     }
 
+    /** Before V20 it was only marked. */
+    @Test
+    void forgetsTimeOffThatWasDeletedBefore() {
+        assertThat(database.sql("SELECT notes FROM appointments")
+                        .query(String.class)
+                        .list())
+                .containsExactly("Concediu");
+    }
+
     /** Whatever lets people in asks for an active shop, and knows nothing of closed ones. */
     @Test
     void refusesAShopThatIsClosedAndStillActive() {
@@ -159,6 +172,14 @@ class UpgradeIT {
                         FROM vehicles WHERE shop_id = ? AND license_plate = ?""")
                 .params(day, mileageKm, description, total, shop, plate)
                 .update();
+    }
+
+    private static void addTimeOff(String day, String notes, boolean deleted) {
+        database.sql("""
+                        INSERT INTO appointments (id, shop_id, kind, status, starts_at, ends_at, mechanic_id, notes, version, created_at,
+                                                  updated_at, deleted_at)
+                        SELECT gen_random_uuid(), ?, 'TIME_OFF', 'CONFIRMED', ?::timestamptz, ?::timestamptz + interval '1 day', ?, ?, 0, now(),
+                               now(), CASE WHEN ? THEN now() END""").params(SHOP, day, day, SHOP, notes, deleted).update();
     }
 
     private static List<String> linesOf(String plate, String day) {

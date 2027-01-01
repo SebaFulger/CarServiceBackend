@@ -86,14 +86,9 @@ class ManyMessagesIT {
     }
 
     private static boolean isPlanned(RunningJar jar, UUID car) {
-        return jar.jdbc()
-                        .sql("""
+        return jar.jdbc().sql("""
                                 SELECT count(*) FROM customer_messages
-                                 WHERE vehicle_id = ? AND kind = 'INSPECTION' AND status = 'WAITING'""")
-                        .param(car)
-                        .query(Long.class)
-                        .single()
-                == 1;
+                                 WHERE vehicle_id = ? AND kind = 'INSPECTION' AND status = 'WAITING'""").param(car).query(Long.class).single() == 1;
     }
 
     private static void insert(RunningJar jar, String statement, Session owner, UUID customer, UUID car) {

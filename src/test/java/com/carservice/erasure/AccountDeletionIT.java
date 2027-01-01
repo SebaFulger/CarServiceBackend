@@ -138,6 +138,24 @@ class AccountDeletionIT {
         assertThat(SharedPostgres.dump()).doesNotContain("Zenobia");
     }
 
+    /** The function does it on its own, whoever calls it and whatever was marked as deleted by an older release. */
+    @Test
+    void takesTheTimeOffAlongInTheDatabase() {
+        Session leaver = shops.addColleague(owner, "MECHANIC");
+        UUID away = addTimeOff(leaver, LocalDate.now().plusDays(20), "Operație");
+
+        jdbc.sql("SELECT erase_user(?, ?, 'Cont șters', now())")
+                .params(owner.shopId(), leaver.userId())
+                .query((row, number) -> true)
+                .single();
+
+        assertThat(jdbc.sql("SELECT count(*) FROM appointments WHERE id = ?")
+                        .param(away)
+                        .query(Long.class)
+                        .single())
+                .isZero();
+    }
+
     private UUID addTimeOff(Session colleague, LocalDate day, String notes) {
         return api.post("/time-off")
                 .as(owner)
