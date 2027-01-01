@@ -1234,6 +1234,12 @@ A new major version comes alone, and for PostgreSQL, Java and Node it does not c
 The weekly run fails when one of our libraries or a package of Alpine has a known serious vulnerability. If there is no
 fix yet, `.trivyignore.yaml` can accept it for up to 90 days, with a reason.
 
+**`Scan the images of others` looks at PostgreSQL, Prometheus and the rest of `deploy/compose.yaml`,** every week and when a
+pull request changes one of them. It fails for what is High or Critical and has a repair, and holds up nothing else. First look
+for a newer patch release, which Dependabot brings by itself. If there is none yet, read what the vulnerability needs. If that
+cannot happen here, write it down in `ci/services.trivyignore.yaml`, for up to 90 days. If it can, switch the service off until
+there is a repair: shops can work without Prometheus and Grafana. The same on your own machine: `ci/scan.sh services`.
+
 **It does not see nginx itself and the Java runtime.** The only sign that one of them has an update is the pull request
 of Dependabot for the base image, in the web repository for nginx and in the API's for Java. Merge it within days, then
 deploy. What a new nginx fixes is on https://nginx.org/en/security_advisories.html.

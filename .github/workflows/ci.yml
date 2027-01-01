@@ -125,6 +125,21 @@ jobs:
       - name: Scan the web app
         run: '"CarService l/ci/scan.sh" source "car-service-frontend l"'
 
+  # PostgreSQL, Prometheus and Grafana, every week, and when a pull request brings other versions or builds of them. No other
+  # job waits for this one: what their makers have not repaired yet must not stop a change or a release of ours.
+  services:
+    name: Scan the images of others
+    if: github.event_name == 'schedule' || github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout-api
+      - name: Scan them
+        # GitHub tests a pull request as a merge, and the first parent is the branch it goes into.
+        env:
+          BEFORE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+        run: '"CarService l/ci/scan.sh" services "$BEFORE"'
+
   stack:
     name: Full stack
     needs: [web-commit, api, web, scan]
