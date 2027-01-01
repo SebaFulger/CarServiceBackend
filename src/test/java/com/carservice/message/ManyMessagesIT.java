@@ -33,6 +33,8 @@ class ManyMessagesIT {
                 "many_messages",
                 Map.of(
                         "JDK_JAVA_OPTIONS", "-Xmx512m -XX:+ExitOnOutOfMemoryError",
+                        // This is about memory. On a slow machine whoever waits for a connection may wait for long.
+                        "SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT", "60000",
                         "APP_MESSAGES_PLANCRON", "*/5 * * * * *",
                         "APP_MESSAGES_SENDCRON", "-"))) {
             Session owner = jar.shops().registerOwner();
