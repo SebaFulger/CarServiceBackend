@@ -2817,11 +2817,11 @@ components:
     UpdateCustomerRequest:
       type: object
       description: |
+        Same field rules as `CreateCustomerRequest`.
         **A consent belongs to the address that was there.** With another `email` or another `phone` the one for it ends, unless this
         request has it as true: then it was given again, for the new address, and its time is that of this request. So a client takes
         the tick away when somebody changes the address, and the person ticks it again. A phone that is only written in another way
         is the same one.
-      description: Same field rules as `CreateCustomerRequest`.
       required: [name, version]
       properties:
         name: { type: string, minLength: 1, maxLength: 120 }
