@@ -36,6 +36,7 @@ public class CustomerMessageService {
 
     private final CustomerMessageRepository messages;
     private final DueVehicles dueVehicles;
+    private final PastMessages pastMessages;
     private final VehicleRepository vehicles;
     private final ShopSettingsRepository settings;
     private final CustomerConsents consents;
@@ -46,6 +47,7 @@ public class CustomerMessageService {
     CustomerMessageService(
             CustomerMessageRepository messages,
             DueVehicles dueVehicles,
+            PastMessages pastMessages,
             VehicleRepository vehicles,
             ShopSettingsRepository settings,
             CustomerConsents consents,
@@ -54,6 +56,7 @@ public class CustomerMessageService {
             Clock clock) {
         this.messages = messages;
         this.dueVehicles = dueVehicles;
+        this.pastMessages = pastMessages;
         this.vehicles = vehicles;
         this.settings = settings;
         this.consents = consents;
@@ -106,8 +109,9 @@ public class CustomerMessageService {
         Shop shop = shops.findById(me.shopId()).orElseThrow();
         Instant now = clock.instant();
         List<DueItem> toldAbout = dueVehicles.findOf(shop, vehicleId);
+        TellingHistory history = pastMessages.about(toldAbout);
         List<CustomerMessage> calls = toldAbout.stream()
-                .filter(item -> !isNoted(item.topic()))
+                .filter(item -> !history.wasCalledAbout(item.topic()))
                 .map(item -> CustomerMessage.called(
                         PlannedMessage.about(item.topic(), item.topic().occasionOfCall(), item.dueOn(), now, now),
                         me.userId(),
@@ -121,11 +125,6 @@ public class CustomerMessageService {
         messages.findAndLockWaitingRemindersOf(vehicleId).stream()
                 .filter(message -> topics.contains(message.topic()))
                 .forEach(message -> message.skip(MessageReason.CHANGED));
-    }
-
-    private boolean isNoted(Topic topic) {
-        return messages.exists(
-                topic.customerId(), topic.vehicleId(), topic.kind(), topic.subjectId(), topic.occasionOfCall());
     }
 
     /** Nobody speaks to that many people. Each call stays for two years on the disk that all shops share. */

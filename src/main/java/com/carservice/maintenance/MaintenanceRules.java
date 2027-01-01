@@ -32,7 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class MaintenanceRules {
 
     /** No vehicle needs that many. With more, those that a change is not about keep their estimate. */
-    static final int MOST_OF_A_VEHICLE = 200;
+    public static final int MOST_OF_A_VEHICLE = 200;
 
     private final MaintenanceRuleRepository rules;
     private final WorkTypeRepository types;
