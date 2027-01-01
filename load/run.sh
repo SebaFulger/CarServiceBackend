@@ -109,13 +109,20 @@ watch_server() {
   done
 }
 
+# How much PostgreSQL has read from the disk so far, in MB and in reads. Plenty means that it has too little memory.
+disk_reads() {
+  compose exec -T db cat /sys/fs/cgroup/io.stat \
+    | awk '{ for (i = 2; i <= NF; i++) { split($i, n, "="); if (n[1] == "rbytes") mb += n[2] / 1e6; if (n[1] == "rios") reads += n[2] } } END { printf "%d %d", mb, reads }'
+}
+
 press() {
   copy_scripts
   psql --file /load/people.sql >"$WORK/results/people.json"
   watch_server >"$WORK/results/server.txt" &
-  local watcher=$! status=0 run saved stored
+  local watcher=$! status=0 run saved stored before after
   disown
   run=$(date +%s)
+  before=$(disk_reads)
   PROFILE=$1 RUN=$run compose run --rm --no-TTY k6 2> >(tee "$WORK/results/messages" >&2) &
   local people=$!
   "during_$1"
@@ -123,6 +130,8 @@ press() {
   kill "$watcher"
   echo "The most that each container used at once, in percent of one processor, and of memory. Then connections to the database."
   sort -k2,2 -k3,3gr "$WORK/results/server.txt" | awk '!seen[$2]++ { $1 = ""; print " " $0 }'
+  after=$(disk_reads)
+  echo "PostgreSQL read $(((${after% *} - ${before% *}) / 1000)) GB from the disk, in $((${after#* } - ${before#* })) reads."
   saved=$(cat "$WORK/results/jobs")
   stored=$(psql --tuples-only --no-align --command \
     "SELECT count(*) || ' ' || count(DISTINCT description) FROM service_records WHERE description LIKE '%(load $run %' AND created_at > now() - interval '1 day'")
