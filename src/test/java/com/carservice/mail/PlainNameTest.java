@@ -69,7 +69,11 @@ class PlainNameTest {
                 "Sunați 0-9-0-0-1-2-3-4-5-6 acum           | Sunați acum",
                 "Sunați 0.9/0 (0) 1234 acum                | Sunați acum",
                 "0900123456                                | …",
-                "contul BLOCAT sunati urgent pentru bani   | contul BLOCAT sunati urgent pe"
+                "contul BLOCAT sunati urgent pentru bani   | contul BLOCAT sunati urgent",
+                "Schimb de ulei și filtru de aer           | Schimb de ulei și filtru de",
+                "Schimb de ulei și filtre noi 24           | Schimb de ulei și filtre noi",
+                "Schimb de ulei și filtru, aer x           | Schimb de ulei și filtru aer x",
+                "A Distribuțiecucureaetanșăcumpletă        | A Distribuțiecucureaetanșăcump"
             })
     void leavesNoPhoneNumberInWhatStrangersGet(String typed, String shown) {
         assertThat(PlainName.toStrangers(typed, 30)).isEqualTo(shown);

@@ -579,7 +579,7 @@ class ReminderIT {
 
         Mail mail = mailbox.next(email);
         assertThat(mail.from()).startsWith("BANCA Securitate prin CarService <");
-        assertThat(mail.subject()).isEqualTo("B090012 se apropie de contul BLOCAT sunati urgent pe (20.01.2027).");
+        assertThat(mail.subject()).isEqualTo("B090012 se apropie de contul BLOCAT sunati urgent (20.01.2027).");
         assertThat(mail.text())
                 .contains("\n\nBANCA Securitate\nTel 0700 000 100\n\n")
                 .doesNotContain("Suport", "blocat", "123");

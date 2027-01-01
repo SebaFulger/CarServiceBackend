@@ -159,7 +159,7 @@ class MessageWriterTest {
     @CsvSource(
             delimiter = '|',
             value = {
-                "RO | Bancă X https://evil.example 0900 | www.evil.ro | Banca X https evil examp: CJ12STF se apropie de www evil ro (152.500 km). Tel +40744123456.",
+                "RO | Bancă X https://evil.example 0900 | www.evil.ro | Banca X https evil: CJ12STF se apropie de www evil ro (152.500 km). Tel +40744123456.",
                 "RO | Auto 0Ж7Ж4Ж4Ж1Ж2Ж3 | Sună 0744 123 456 acum | Auto: CJ12STF se apropie de Suna acum (152.500 km). Tel +40744123456.",
                 "RO | Auto 24 | Ulei 5W-30 | Auto 24: CJ12STF se apropie de Ulei 5W-30 (152.500 km). Tel +40744123456.",
                 "RO | Авто Сервис | Масло | Service auto: CJ12STF se apropie de o lucrare (152.500 km). Tel +40744123456.",

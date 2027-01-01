@@ -29,9 +29,17 @@ public final class PlainName {
         if (plain.isEmpty()) {
             return NOTHING;
         }
-        return plain.codePointCount(0, plain.length()) <= MAX_LENGTH
-                ? plain
-                : plain.substring(0, plain.offsetByCodePoints(0, MAX_LENGTH)).strip();
+        return shorten(plain, MAX_LENGTH);
+    }
+
+    /** At the end of a word, unless more than half of it would go. */
+    private static String shorten(String plain, int longest) {
+        if (plain.codePointCount(0, plain.length()) <= longest) {
+            return plain;
+        }
+        int end = plain.offsetByCodePoints(0, longest);
+        int lastWord = plain.lastIndexOf(' ', end);
+        return plain.substring(0, lastWord > end / 2 ? lastWord : end).strip();
     }
 
     /**
@@ -54,8 +62,6 @@ public final class PlainName {
         if (clean.isEmpty()) {
             return NOTHING;
         }
-        return clean.codePointCount(0, clean.length()) <= longest
-                ? clean
-                : clean.substring(0, clean.offsetByCodePoints(0, longest)).strip();
+        return shorten(clean, longest);
     }
 }
