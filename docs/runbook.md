@@ -157,7 +157,7 @@ You need a machine with an **x86-64** processor, 8 GB of memory and 80 GB of dis
 [Docker from its own packages](https://docs.docker.com/engine/install/). The images are built for x86-64 only and do not
 run on ARM.
 
-All containers together may take 4.4 GB, and the rest is for the system. The database has 1.5 GB of that: with less, a million
+All containers together may take 4.9 GB, and the rest is for the system. The database has 1.5 GB of that: with less, a million
 jobs do not fit into its cache, and a slow disk then makes a fifth of all requests fail. With a million jobs a backup has 500 MB,
 and there are about 60 of them. **A server with 4 GB is enough to try it or for a handful of shops,** but when every container
 takes all it may, the system ends one of them, and `MemoryOfServer` can be true in normal work.
@@ -1363,7 +1363,7 @@ or without `APP_SCANNER`, an upload is refused and everything else works. **Not 
    browser names `img-src`, this is the setting that is wrong.
 4. Decide about viruses. `APP_SCANNER=clamav` needs a clamd that the API can reach, at `APP_SCANNER_HOST`. In our
    test it took 1.1 GB, and 2.2 GB while it loaded new signatures, which it does every day. With a limit of 2 GB it was
-   killed, so give it 3. The rest of the stack may take 4.4, so a server with 8 is too small and it needs 16. Our stack does not have a
+   killed, so give it 3. The rest of the stack may take 4.9, so a server with 8 is too small and it needs 16. Our stack does not have a
    clamd yet.
    `APP_SCANNER=none` stores files without a scan. The owner has to agree to that in writing.
 5. Deploy, and attach a photo to a vehicle.

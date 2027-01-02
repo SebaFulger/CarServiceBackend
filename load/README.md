@@ -11,6 +11,8 @@ load/run.sh flood    # somebody fills the memory of nginx, from 5 and from 20 ad
 load/run.sh down     # removes all of it
 ```
 
+It can only reach its own stack: the people and the attacker are in a network without a way out, and no setting names another address. `up` takes only an empty folder, and `down` deletes only one that `up` has made. `volume.sql` stops in a database that has a shop or an admin, because the password in it is public.
+
 `up` a second time keeps the data and changes the server: `SERVER=large` has four processors, `DB_MEMORY=1536m` more memory for PostgreSQL, `DISK_READS=5000` a disk with so many reads in a second.
 
 ## On a server
@@ -65,11 +67,16 @@ On 2027-01-02 in Docker on a Mac with an Apple processor: two of its ten process
 
 The processor went first, and PostgreSQL had it: 1.75 of the two. Then 190 requests waited for the ten connections to the database. The last row is why PostgreSQL has 1.5 GB now: with 512 MB it read 25 GB from the disk in eight minutes, and now 3.
 
-**The attack,** while 50 people work and nothing has swap, on the same state:
+**The attack** for two minutes, while 50 people work and nothing has swap. Measured on 57a0d86 and web app 90b1436, the first two rows before:
 
-| | People notice | nginx |
-|---|---|---|
-| 5 addresses for 90 s | Nothing: p95 26 ms, no errors | Not killed |
-| 20 addresses for 2 minutes | In the first 25 s about a third of the requests fail. Then p95 is as before | Started again by Docker five times |
+| Addresses | Memory of nginx | People notice | nginx |
+|---|---|---|---|
+| 20 | 512 MB | 106 requests fail in 25 s | Started again by Docker five times |
+| 20 | 512 MB | 8 requests fail in 7 s | Ended twice |
+| 20 | 512 MB | 1 request fails | Two workers killed |
+| **20** | **1 GB, as it is now** | **Nothing,** p95 32 and 28 ms | **Not killed, twice tried. 970 MB at most** |
+| 25, 40 | 1 GB | 300 questions in a minute, all answered | Two workers killed each time |
 
-The API and the database did not notice, and the site came back while the attack went on. The same attack some hours before ended nginx twice, with 7 s of trouble: how long it takes is a matter of luck. Whoever has more addresses can do more, and only the provider of the server can stop that.
+5 addresses are not noticed with either. The API and the database never noticed anything.
+
+One address costs 48 MB in this attack, so 1 GB is enough for 20 and not for 22. One that does it better costs up to 110 MB (ADR 0006), and then nine are enough. What happens once the memory is gone is a matter of luck, as the first three rows show. **More memory moves the limit, and only the provider of the server can stop a flood.**

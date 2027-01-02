@@ -1,6 +1,7 @@
 package com.carservice;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.carservice.support.SharedPostgres;
 import java.nio.file.Path;
@@ -34,7 +35,7 @@ class VolumeIT {
     static void loadASmallOne() {
         var dataSource = SharedPostgres.createDatabase("volume");
         Flyway.configure().dataSource(dataSource).load().migrate();
-        SharedPostgres.runFile("volume", Path.of("load/volume.sql"), "shops=5", "cars=100");
+        load("volume");
         database = JdbcClient.create(dataSource);
     }
 
@@ -70,6 +71,32 @@ class VolumeIT {
     void namesPeopleAndCarsOfEveryShopForTheScript() {
         String people = SharedPostgres.runFile("volume", Path.of("load/people.sql"));
         assertThat(people).contains("p1@s1.load.test", "p50@s1.load.test", "p5@s5.load.test");
+    }
+
+    /** Everybody in it has a password that is public. */
+    @Test
+    void stopsInADatabaseThatSomebodyUses() {
+        assertThatThrownBy(() -> load("volume")).hasMessageContaining("This database is in use");
+        assertThat(count("SELECT count(*) FROM shops")).isEqualTo(5);
+
+        var dataSource = SharedPostgres.createDatabase("volume_with_an_admin");
+        Flyway.configure().dataSource(dataSource).load().migrate();
+        var other = JdbcClient.create(dataSource);
+        other.sql(
+                        "INSERT INTO platform_admins (id, email, password_hash, created_at) VALUES (gen_random_uuid(), 'a@b.test', '-', now())")
+                .update();
+        assertThatThrownBy(() -> load("volume_with_an_admin")).hasMessageContaining("This database is in use");
+        assertThat(other.sql("SELECT count(*) FROM shops").query(Long.class).single())
+                .isZero();
+    }
+
+    @Test
+    void makesNoAdminWithAPublicPassword() {
+        assertThat(count("SELECT count(*) FROM platform_admins")).isZero();
+    }
+
+    private static void load(String name) {
+        SharedPostgres.runFile(name, Path.of("load/volume.sql"), "shops=5", "cars=100");
     }
 
     private static long count(String question) {
