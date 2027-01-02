@@ -12,9 +12,9 @@ RELEASE=r1-1 docker compose --env-file "$server/.env" --file "$server/releases/r
 expect_on_server() {
   [[ $(grep -cx -- "$2" "$server/config.yaml") == "$1" ]] || fail "on a server, a service has lost:$2"
 }
-expect_on_server 4 '    read_only: true'
-expect_on_server 4 '      - ALL'
-expect_on_server 4 '      - no-new-privileges:true'
+expect_on_server 7 '    read_only: true'
+expect_on_server 7 '      - ALL'
+expect_on_server 7 '      - no-new-privileges:true'
 expect_on_server 1 '      SERVER_FORWARDHEADERSSTRATEGY: native'
 expect_on_server 1 '      - log_error_verbosity=terse'
 expect_on_server 1 '      - log_min_error_statement=panic'

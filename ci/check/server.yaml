@@ -1,8 +1,23 @@
 # What the check changes in deploy/compose.yaml: the image it has just built, a mail server, hours that pass quickly, and
 # only the part of the stack that needs no domain. The proxy of a server is in compose.yaml next to this file.
 services:
+  # Only so that blackbox-exporter has somebody to ask, and Alertmanager somebody who hears the heartbeat.
   web:
-    profiles: [not here]
+    image: nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    entrypoint: [nginx, -c, /site.conf, -g, "daemon off;"]
+    user: "101"
+    networks: [front, watch]
+    ports: !reset []
+    volumes: !override
+      - ${REPOSITORY}/ci/check/site.conf:/site.conf:ro
+      - ${ANSWERS}/server/site.pem:/site.pem:ro
+      - ${ANSWERS}/server/site.key:/site.key:ro
+  blackbox-exporter:
+    environment: { SSL_CERT_FILE: /site.pem }
+    volumes: ["${ANSWERS}/server/site.pem:/site.pem:ro"]
+  alertmanager:
+    environment: { SSL_CERT_FILE: /mail.pem }
+    volumes: ["${ANSWERS}/server/mail.pem:/mail.pem:ro"]
   api:
     image: ${PROJECT}-api
     volumes: ["${ANSWERS}/server/cacerts:/opt/java/openjdk/lib/security/cacerts:ro"]
@@ -22,7 +37,10 @@ services:
     image: ${PROJECT}-backups
     volumes: ["${ANSWERS}/sleep:/usr/local/bin/sleep:ro"]
   prometheus:
-    volumes: ["${REPOSITORY}/ci/check/alerts.test.yml:/alerts.test.yml:ro"]
+    volumes:
+      - ${REPOSITORY}/ci/check/alerts.test.yml:/alerts.test.yml:ro
+      # The rules as they are. Those that run here are true sooner.
+      - ${REPOSITORY}/deploy/alerts.yml:/alerts.yml:ro
   grafana:
     profiles: [not here]
 
@@ -40,7 +58,7 @@ services:
   # Like the mail server of a provider, it wants TLS first and then a password.
   mail:
     extends: { file: "${REPOSITORY}/compose.yaml", service: mail }
-    networks: !override [front]
+    networks: !override [front, watch]
     ports: !reset []
     environment:
       MP_SMTP_BIND_ADDR: 0.0.0.0:587

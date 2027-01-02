@@ -11,6 +11,7 @@ GitHub builds them, tests them together and publishes them. A server is one mach
 | `.env`, `api.env` | Settings and secrets |
 | `releases/<tag>/` | The files of each release: `compose.yaml`, `deploy.sh`, monitoring, and `deploy.log` of its last deploy |
 | `backups/` | The database of every night for 30 days, of every four hours for 3, and from before each of the last deploys |
+| `metrics/` | When the last backup and the last copy were made, for the alerts |
 | `outgoing/` | The next copy for the bucket elsewhere, encrypted. Usually empty but for two notes |
 | `releases.log` | What was deployed when, and whether it worked |
 | `removed-admins` | Ids of accounts of the platform that were removed, so that no restore brings one back |
@@ -43,6 +44,7 @@ Nothing of this can be in the repository. The steps are in the two sections afte
 | If they should get them by SMS too, an account at SMSAPI, and a decision about what it may cost: 44 EUR a day at most, as it is set | `APP_SMS_...` in `api.env` |
 | For photos and documents, storage in the EU, see [Files](#files) | `APP_STORAGE_...`, `APP_SCANNER` in `api.env`, `WEB_FILES_ORIGIN` in `.env` |
 | **A bucket for copies of the backups,** at another company than the server, and a pair of keys, see [Copies elsewhere](#copies-elsewhere) | `BACKUP_PUBLIC_KEY`, `COPIES_...` in `.env`. The private key goes in the password manager and on paper, and never on a server |
+| **Emails about alerts,** a mail server for them, and a service outside that notices when the whole server is gone, see [Alerts](#alerts) | `ALERTS_...` in `.env` |
 | If wanted, two Sentry projects | `API_SENTRY_DSN`, `WEB_SENTRY_DSN` in `.env` |
 | For the phone apps, accounts at Apple and Google and three keys, see [The phone apps](#the-phone-apps) | Secrets in the environment `apps` and variables in the API's repository, `WEB_APP_ID`, `WEB_APPLE_TEAM`, `WEB_ANDROID_CERTIFICATE` in `.env` |
 | If the apps should get notifications, one more key from each of the two, see [Notifications](#notifications) | `APP_PUSH_...` in `api.env` |
@@ -594,6 +596,7 @@ Change the file, then deploy the release that is running once more. Only what us
 | `POSTGRES_PASSWORD` | The same with `\password postgres` |
 | `BACKUP_PASSWORD` | The same with `\password backup`. PostgreSQL starts again too |
 | `GRAFANA_PASSWORD` | Nothing |
+| `ALERTS_SMTP_PASSWORD`, `ALERTS_HEARTBEAT_URL` | Make a new one at the provider. Remove the old one after the deploy, and try it as in [Alerts](#alerts) |
 | `COPIES_ACCESS_KEY`, `COPIES_SECRET_KEY` | Make a second key at the provider. Remove the old one after the deploy |
 | `BACKUP_PUBLIC_KEY` | Nothing, see [Copies elsewhere](#copies-elsewhere). **If the private key has leaked,** whoever has it can read every copy that they can get: delete the copies for the old one in the bucket after the first new one has arrived |
 | `SPRING_MAIL_PASSWORD` | Make a second password at the provider. Remove the old one after the deploy. An email that could not be sent is tried again for a day |
@@ -1301,17 +1304,58 @@ ssh -N -L 8430:127.0.0.1:8430 deploy@<server>
 
 ### Alerts
 
-Every morning the workflow Backups asks each server for a night without a backup and for alerts since the day before. If there
-is one, or the server does not answer, it fails and GitHub sends an email, see [Back up and restore](#back-up-and-restore).
-**So you hear of an alert up to a day later.** For everything else someone has to look. To ask now, which prints nothing if
-all is well:
+Prometheus looks at 18 rules all the time. Alertmanager writes an email as soon as one is true, and another one when it is over.
+What is under "now" comes again every 4 hours, the rest once a day (ADR 0029). **Without `ALERTS_TO` nobody is written to,** and
+every deploy says so. Not tried yet with a real mail provider or a real service outside.
+
+1. **The mail server.** `ALERTS_SMTP_HOST` has the port, such as `smtp.example:587`. It can be the provider from [Email](#email),
+   with a password of its own. `ALERTS_TO` is an address that somebody reads on a phone, and not one that depends on our domain.
+2. **The service outside.** It tells of what no email from the server can: that the server is gone, or the mail provider. The owner
+   chooses one and makes the account. It has to do three things:
+   - ask `https://<domain>/api/v1/health` every few minutes, and expect 204,
+   - expect the heartbeat, a request to an address that it gives you, every 5 minutes, and warn after 15 without one. That
+     address is `ALERTS_HEARTBEAT_URL`. It is a secret: whoever knows it can keep the service quiet,
+   - warn by SMS, by a call or by its own app, and not through our mail provider.
+
+   It learns the domain and when it was down, and nothing else.
+3. Deploy. **Then try it once, on staging first, and wait for the emails and the call:**
+
+   ```bash
+   docker stop carservice-api-1       # SiteDown and ApiDown within 5 minutes
+   docker start carservice-api-1      # over, 2 minutes later
+   docker stop carservice-alertmanager-1    # the service outside warns after 15 minutes
+   docker start carservice-alertmanager-1
+   ```
+
+**The heartbeat stops on purpose** when an email about an alert could not be sent, and when emails about accounts have waited for
+30 minutes. So if the service outside says that the heartbeat is missing although the site answers, look at the mail provider
+first, and then with the next command for what else is true.
+
+Every morning the workflow Backups asks as well, and GitHub sends an email if there was an alert since the day before. To ask
+now, which prints nothing but the heartbeat if all is well:
 
 ```bash
 docker exec carservice-prometheus-1 promtool query instant http://127.0.0.1:9090 'ALERTS{alertstate="firing"}'
 ```
 
+**A restore sets off `SiteDown` and `ApiDown`** if it takes more than 3 minutes. A deploy does not.
+
 | Alert | What it means | What to do |
 |---|---|---|
+| `SiteDown` | For 3 minutes the site has not answered over HTTPS | With `ApiDown` it is the API. Alone it is nginx or its certificate: `docker ps --all`, `docker logs --tail 50 carservice-web-1`, then [Certificates](#certificates). If `curl -I https://<domain>` works from your computer, `blackbox-exporter` is the trouble |
+| `ApiDown` | For 3 minutes the API has not answered | `docker logs --tail 100 carservice-api-1`. Did a deploy or a restore stop half way? Then run it again. If the database is the trouble, `docker logs --tail 50 carservice-db-1` and `df -h /` |
+| `ApiRestarts` | It has started more than 3 times in an hour. Docker starts it again when it ends | `docker logs carservice-api-1 2>&1 \| grep -B 20 'OutOfMemory\|APPLICATION FAILED'`. After a deploy, [go back](#go-back-to-an-earlier-release) |
+| `ManyErrors` | More than 2 of 100 answers in 5 minutes are an error of ours, and at least 10 | [Find a request](#find-a-request) has the errors. After a deploy, go back |
+| `ErrorsInLog` | More than 20 errors in the log in 15 minutes, also from jobs that nobody waits for | `docker logs --since 20m carservice-api-1 \| grep '"level":"ERROR"'`. Often a provider for email, SMS or files does not answer |
+| `SlowAnswers` | For 20 minutes more than 5 of 100 answers took longer than 300 ms. Files, PDF, CSV, signing in and `/admin` do not count | In Grafana, which page it is, and the processor. During a backup at 09 or 13 UTC it may be that. Otherwise the server may be too small |
+| `ConnectionsUsedUp` | For 2 minutes requests have waited for a connection to the database | Something is slow: `docker exec carservice-db-1 psql -U postgres -c "SELECT pid, now() - query_start AS since, wait_event_type, left(query, 80) FROM pg_stat_activity WHERE state <> 'idle' ORDER BY since DESC"`. Starting the API again ends all of it |
+| `MemoryOfApi` | After cleaning up, its memory is still over 85 of 100 parts full | It stops by itself when nothing is left, and starts again. Look what has grown in Grafana, and start it again at night |
+| `MemoryOfServer` | Less than a tenth is free | `docker stats --no-stream`, and `ps aux --sort -rss \| head` for what is not ours. Grafana can be stopped first: no alert needs it |
+| `DiskNearlyFull` | Less than 15 of 100 parts are free | `df -h /`, `docker system df`, `du -sh /opt/carservice/*`. Old images of ours go with every deploy. **Never `docker system prune --volumes`:** the database is a volume |
+| `CertificateExpires` | It ends in less than 10 days, and nginx should have renewed it | [Certificates](#certificates) |
+| `BackupMissing` | There is none of the last 6 hours, or nobody knows | [Back up and restore](#back-up-and-restore) |
+| `CopyMissing` | None of the last 6 hours is elsewhere. Only if copies are set up | The same, and [Copies elsewhere](#copies-elsewhere) |
+| `EmailsWait` | An email about an account could have left 15 minutes ago. Nobody gets a new password | The mail provider: `docker logs --since 1h carservice-api-1 \| grep -i mail`, then [Email](#email). Nothing is lost for a day |
 | `MessagesWait` | A message to a customer could have left more than an hour ago, and is still here | Were they stopped on purpose, with `APP_MESSAGES_SENDCRON`? Otherwise the mail server or SMSAPI refuses, or the job stands still: `docker logs --since 2h carservice-api-1`, then the account of the provider. For SMS the most likely cause is that no money is left, see [SMS do not arrive](#sms-do-not-arrive). Nothing is lost for a day |
 | `MessagesWithoutAnswer` | In a day more than one message in a hundred got no clear answer, and at least three | The provider hangs, or the connection to it breaks. Look at `UNKNOWN` in [Messages to customers](#messages-to-customers), by channel, and for SMS at [SMS do not arrive](#sms-do-not-arrive). Nothing is sent again, so the shops have to call. If it goes on, stop the messages until the provider answers |
 | `SmsNearlyUsedUp` | All shops together have used 80 of 100 SMS that they may send in 24 hours | See who sends them, with the first list in [A shop sends nonsense](#a-shop-sends-nonsense). If one shop sends most of it, look at it there. If it is many and the owner of the platform agrees to the cost, raise `APP_MESSAGES_SMSPERDAY`: each 1,000 are 44 EUR more a day at most |

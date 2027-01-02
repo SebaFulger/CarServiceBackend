@@ -43,7 +43,7 @@ clean_up() {
 trap clean_up EXIT
 
 # The folders of a server, with passwords that die with them.
-mkdir -p "$server/releases/$RELEASE" "$server/db" "$server/backups" "$server/outgoing" "$server/bin"
+mkdir -p "$server/releases/$RELEASE" "$server/db" "$server/backups" "$server/outgoing" "$server/metrics" "$server/bin"
 cp -R deploy/. "$server/releases/$RELEASE"
 cp deploy/db/create-role.sh "$server/db"
 # The role that makes the tables reads this file inside of the container, and not as the user of here.

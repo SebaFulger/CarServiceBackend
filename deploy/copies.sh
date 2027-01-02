@@ -12,7 +12,17 @@ if [[ ${1-} == check ]]; then
   exit
 fi
 
+# For the alert CopyMissing: when the backup was made that arrived last, and 0 before the first.
+note() {
+  local last seconds=0
+  last=$(cat /outgoing/sent 2>/dev/null) || true
+  if [[ -n $last ]]; then seconds=$(date -u -D %Y%m%dT%H%M%SZ -d "$last" +%s); fi
+  echo "carservice_copy_last_seconds $seconds" >/metrics/copies.unfinished && mv /metrics/copies.unfinished /metrics/copies.prom
+}
+
 if [[ -z ${COPIES_BUCKET-} ]]; then
+  # Without this number there is no alert.
+  rm -f /metrics/copies.prom
   echo "There are no copies of the backups elsewhere, see docs/runbook.md."
   while :; do sleep 3600; done
 fi
@@ -51,5 +61,6 @@ while :; do
       pause=900
     fi
   done
+  note || echo "The time of the last copy cannot be written down, so there will be an alert." >&2
   sleep "$pause"
 done

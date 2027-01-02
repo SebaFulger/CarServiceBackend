@@ -9,6 +9,14 @@ now() { date +%s; }
 # newest <kind>: from the names, because a file that was copied back to this server looks new.
 newest() { find /backups -maxdepth 1 -name "*Z-$1.dump" | sort | tail -n 1 | sed 's|.*/||'; }
 newest_of_both() { { newest nightly; newest between; } | sort | tail -n 1; }
+# For the alert BackupMissing: when the newest one was made.
+note() {
+  local last
+  last=$(newest_of_both)
+  if [[ -z $last ]]; then return; fi
+  echo "carservice_backup_last_seconds $(date -u -D %Y%m%dT%H%M%SZ -d "${last%%-*}" +%s)" >/metrics/backups.unfinished \
+    && mv /metrics/backups.unfinished /metrics/backups.prom
+}
 
 if [[ ${1-} == check ]]; then
   # Four hours, and two in which it could be tried again.
@@ -59,6 +67,7 @@ while :; do
   if [[ -n $kind ]]; then
     save "$kind" || echo "The database is not saved. The next try is in 15 minutes." >&2
   fi
+  note || echo "The time of the last backup cannot be written down, so there will be an alert." >&2
 
   if [[ -n ${BACKUP_PUBLIC_KEY-} ]]; then
     encrypt || echo "There is no encrypted copy of the last backup. The next try is in 15 minutes." >&2

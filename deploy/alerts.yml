@@ -1,12 +1,109 @@
-# What somebody has to look at. Prometheus only remembers that a rule was true: ci/look-at-alerts.sh asks every morning, and
-# docs/runbook.md says what to do. The numbers are in ci/check/alerts.test.yml too.
+# What somebody has to look at. Alertmanager writes an email, with the sentence of the rule and nothing about a shop or a person
+# (ADR 0029), and docs/runbook.md says what to do. Under "now" shops cannot work or data is in danger: the email comes again
+# every 4 hours. Under "soon" once a day. The numbers are in ci/check/alerts.test.yml too.
+#
+# "or vector(0)" stands for a number that nobody knows, because that is as bad as a wrong one.
 groups:
-  - name: messages to customers
+  - name: site
     rules:
+      - alert: SiteDown
+        expr: (max(probe_success{job="site"}) or vector(0)) < 1
+        for: 3m
+        labels: { severity: now }
+        annotations: { summary: "The site does not answer, or not over HTTPS." }
+      - alert: ApiDown
+        expr: (max(up{job="api"}) or vector(0)) < 1
+        for: 3m
+        labels: { severity: now }
+        annotations: { summary: "The API does not answer." }
+      - alert: ApiRestarts
+        expr: max(changes(process_start_time_seconds{job="api"}[1h])) > 3
+        labels: { severity: now }
+        annotations: { summary: "The API has started more than 3 times in an hour." }
+      # Without uploads: a storage that is switched off answers with 503 as well (ADR 0030). ErrorsInLog sees one that fails.
+      - alert: ManyErrors
+        expr: >
+          sum(increase(http_server_requests_seconds_count{job="api",status=~"5..",uri!~"/actuator.*|.*/uploads/.*"}[5m]))
+            / sum(increase(http_server_requests_seconds_count{job="api",uri!~"/actuator.*|.*/uploads/.*"}[5m])) > 0.02
+          and
+          sum(increase(http_server_requests_seconds_count{job="api",status=~"5..",uri!~"/actuator.*|.*/uploads/.*"}[5m])) >= 10
+        for: 5m
+        labels: { severity: now }
+        annotations: { summary: "More than 2 of 100 requests end with an error of ours." }
+      # Jobs that fail have no answer with a status.
+      - alert: ErrorsInLog
+        expr: sum(increase(logback_events_total{job="api",level="error"}[15m])) > 20
+        labels: { severity: soon }
+        annotations: { summary: "The API has written more than 20 errors into its log in 15 minutes." }
+      # Without what takes longer by nature: files, PDF, CSV, hashing of passwords, and the list of all shops.
+      - alert: SlowAnswers
+        expr: >
+          1 - sum(increase(http_server_requests_seconds_bucket{job="api",le="0.3",uri!~"/actuator.*|.*/(uploads|exports|auth|admin)/.*|.*[.]pdf|.*/export"}[10m]))
+            / sum(increase(http_server_requests_seconds_count{job="api",uri!~"/actuator.*|.*/(uploads|exports|auth|admin)/.*|.*[.]pdf|.*/export"}[10m])) > 0.05
+          and
+          sum(increase(http_server_requests_seconds_count{job="api",uri!~"/actuator.*|.*/(uploads|exports|auth|admin)/.*|.*[.]pdf|.*/export"}[10m])) >= 100
+        for: 10m
+        labels: { severity: soon }
+        annotations: { summary: "More than 5 of 100 answers take longer than 300 ms." }
+
+  - name: what it runs on
+    rules:
+      - alert: ConnectionsUsedUp
+        expr: max(hikaricp_connections_pending{job="api"}) > 0
+        for: 2m
+        labels: { severity: now }
+        annotations: { summary: "Requests wait for a connection to the database." }
+      - alert: MemoryOfApi
+        expr: max(jvm_memory_usage_after_gc{job="api"}) > 0.85
+        for: 10m
+        labels: { severity: soon }
+        annotations: { summary: "The API has nearly used up its memory." }
+      - alert: MemoryOfServer
+        expr: min(node_memory_MemAvailable_bytes{job="server"} / node_memory_MemTotal_bytes{job="server"}) < 0.1
+        for: 10m
+        labels: { severity: now }
+        annotations: { summary: "Less than a tenth of the memory of the server is free." }
+      # The disk with the folder of the backups. The database is on the same one, unless Docker has a disk of its own.
+      - alert: DiskNearlyFull
+        expr: min(node_filesystem_avail_bytes{job="server",mountpoint="/metrics"} / node_filesystem_size_bytes{job="server",mountpoint="/metrics"}) < 0.15
+        for: 10m
+        labels: { severity: now }
+        annotations: { summary: "Less than 15 of 100 parts of the disk are free." }
+      # nginx renews it long before. So this means that it cannot.
+      - alert: CertificateExpires
+        expr: min(probe_ssl_earliest_cert_expiry{job="site"}) - time() < 10 * 86400
+        for: 1h
+        labels: { severity: soon }
+        annotations: { summary: "The certificate of the site ends in less than 10 days, and should have been renewed." }
+
+  - name: backups
+    rules:
+      - alert: BackupMissing
+        expr: time() - (max(carservice_backup_last_seconds{job="server"}) or vector(0)) > 6 * 3600
+        for: 10m
+        labels: { severity: now }
+        annotations: { summary: "The last backup of the database is older than 6 hours, or nobody knows." }
+      # Only a server with the settings for copies has this number, and 0 until the first one has arrived.
+      - alert: CopyMissing
+        expr: time() - max(carservice_copy_last_seconds{job="server"}) > 6 * 3600
+        for: 10m
+        labels: { severity: soon }
+        annotations: { summary: "The last copy of a backup elsewhere is older than 6 hours." }
+
+  - name: messages
+    rules:
+      # About accounts: whoever waits for a new password cannot work.
+      - alert: EmailsWait
+        expr: max(carservice_emails_waiting_seconds{job="api"}) > 900
+        for: 5m
+        labels: { severity: now }
+        annotations: { summary: "An email about an account could have left 15 minutes ago and is still here." }
       # Only counts while messages may leave, so a night does not set it off.
       - alert: MessagesWait
         expr: max(carservice_messages_waiting_seconds{job="api"}) > 3600
         for: 5m
+        labels: { severity: soon }
+        annotations: { summary: "A message to a customer could have left an hour ago and is still here." }
       # Of a day. One or two alone say nothing: a small shop sends ten messages, and one is already more than a hundredth.
       - alert: MessagesWithoutAnswer
         expr: >
@@ -15,8 +112,25 @@ groups:
           sum(increase(carservice_messages_total{job="api",outcome="unknown"}[1d]))
             / sum(increase(carservice_messages_total{job="api"}[1d])) > 0.01
         for: 5m
+        labels: { severity: soon }
+        annotations: { summary: "Of the messages to customers of a day, more than 1 of 100 got no clear answer from the provider." }
       # Of all shops together, in 24 hours. At the limit only emails leave. Either the platform has grown, or somebody sends
       # too much at our cost.
       - alert: SmsNearlyUsedUp
         expr: max(carservice_messages_sms_day_ratio{job="api"}) >= 0.8
         for: 5m
+        labels: { severity: soon }
+        annotations: { summary: "All shops together have used 80 of 100 SMS that they may send in 24 hours." }
+
+  - name: heartbeat
+    rules:
+      # Always true, and Alertmanager sends it to a service outside every 5 minutes. It stops with the server and with Prometheus,
+      # and on purpose when an alert could not be sent, or when emails about accounts have waited for 30 minutes: then the
+      # mail server is the trouble, and an email would not say so.
+      - alert: Heartbeat
+        expr: >
+          vector(1)
+          unless on() (sum(increase(alertmanager_notifications_failed_total{job="alertmanager",integration="email"}[15m])) > 0)
+          unless on() (max(carservice_emails_waiting_seconds{job="api"}) > 1800)
+        labels: { severity: none }
+        annotations: { summary: "Alerts work." }
