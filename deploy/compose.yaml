@@ -3,6 +3,8 @@
 # under the same version: Dependabot then brings another hash.
 name: carservice
 
+# memswap_limit is the same as mem_limit everywhere: no swap. Otherwise a server with swap hides that a limit was reached, and a
+# flood makes it slow instead of ending one container (ADR 0006).
 x-service: &service
   restart: unless-stopped
   logging:
@@ -36,6 +38,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 512m
+    memswap_limit: 512m
 
   api:
     <<: *service
@@ -59,6 +62,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 1g
+    memswap_limit: 1g
     # Spring takes up to 20 seconds to finish the requests it has.
     stop_grace_period: 30s
 
@@ -84,6 +88,7 @@ services:
       start_period: 60s
       start_interval: 1s
     mem_limit: 512m
+    memswap_limit: 512m
     stop_grace_period: 60s
 
   # Saves the database every four hours, and deletes each backup after 30 days, also one made by hand (ADR 0011). With a key it
@@ -121,6 +126,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 128m
+    memswap_limit: 128m
     stop_grace_period: 1s
 
   # Sends those copies to a bucket elsewhere (ADR 0028). It reaches the internet, and so it has no way to the database, no
@@ -147,6 +153,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 64m
+    memswap_limit: 64m
     stop_grace_period: 1s
 
   # Everything from here to the end watches. The networks keep it away from the API, but for Prometheus, which reads its numbers,
@@ -160,6 +167,7 @@ services:
       - ./alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus:/prometheus
     mem_limit: 512m
+    memswap_limit: 512m
 
   # Writes the emails about alerts, and sends the heartbeat to a service outside (ADR 0029).
   alertmanager:
@@ -183,6 +191,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 64m
+    memswap_limit: 64m
 
   # Disk and memory of the server, and the times of the last backup and copy, which their scripts write into this folder. It
   # sees nothing else of the server: the free space of the disk shows through the folder as well.
@@ -202,6 +211,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 64m
+    memswap_limit: 64m
 
   blackbox-exporter:
     <<: *service
@@ -219,6 +229,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 64m
+    memswap_limit: 64m
 
   grafana:
     <<: *service
@@ -237,6 +248,7 @@ services:
       - ./grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/carservice.yml:ro
       - ./grafana/carservice.json:/etc/grafana/provisioning/dashboards/carservice.json:ro
     mem_limit: 512m
+    memswap_limit: 512m
 
 networks:
   front:
