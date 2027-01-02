@@ -12,6 +12,12 @@ on_server() {
     COMPOSE_FILE=$ANSWERS/server/releases/r1-1/compose.yaml:$PWD/ci/check/server.yaml "$@"
 }
 server() { RELEASE=r1-1 on_server docker compose --env-file "$ANSWERS/server/.env" "$@"; }
+# elsewhere <access key> <secret> <argument of curl>...: asks the storage for copies, and prints the answer and its status.
+elsewhere() {
+  server run --rm --no-deps --no-TTY --entrypoint curl --volume "$ANSWERS:/answers:ro" copies --silent --max-time 20 \
+    --aws-sigv4 aws:amz:us-east-1:s3 --user "$1:$2" --write-out '%{http_code}' "${@:3}" 2>/dev/null
+}
+as_owner() { elsewhere owner "$COPIES_KEY-of-the-owner" "$@"; }
 ok() { echo "ok      $1"; }
 fail() { echo "FAILED  $1" >&2; exit 1; }
 

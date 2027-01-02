@@ -3,14 +3,15 @@
 How to run CarService on a server: set it up, deploy, go back, restore, and find out what is wrong. To run it on your
 own machine, see `README.md`.
 
-A release is a pair of images with one tag, such as `r42-1`: the API, and nginx with the web app. GitHub builds both,
-tests them together and publishes them. A server is one machine with Docker. Everything about it is in `/opt/carservice`:
+A release is three images with one tag, such as `r42-1`: the API, nginx with the web app, and the one that makes the backups.
+GitHub builds them, tests them together and publishes them. A server is one machine with Docker. Everything about it is in `/opt/carservice`:
 
 | Path | What it is |
 |---|---|
 | `.env`, `api.env` | Settings and secrets |
 | `releases/<tag>/` | The files of each release: `compose.yaml`, `deploy.sh`, monitoring, and `deploy.log` of its last deploy |
-| `backups/` | The database of every night, and from before each of the last deploys, for 30 days |
+| `backups/` | The database of every night for 30 days, of every four hours for 3, and from before each of the last deploys |
+| `outgoing/` | The next copy for the bucket elsewhere, encrypted. Usually empty but for two notes |
 | `releases.log` | What was deployed when, and whether it worked |
 | `removed-admins` | Ids of accounts of the platform that were removed, so that no restore brings one back |
 | `db/` | A script that PostgreSQL runs once, on an empty database |
@@ -18,7 +19,7 @@ tests them together and publishes them. A server is one machine with Docker. Eve
 **Tried on a test server on 2026-12-29:** deploying, going back, backups, restoring, replacing the signing key and the
 database passwords, renewing certificates, and Prometheus with Grafana, but these two by themselves and not as part of a
 deploy. **Not tried yet,** because it needs accounts or a real server: everything on GitHub, the stores of Apple and
-Google, `docker login`, Let's Encrypt itself, and the tunnel to Grafana. `ci/check.sh` tries the nightly backup, `restore.sh`,
+Google, `docker login`, Let's Encrypt itself, and the tunnel to Grafana. `ci/check.sh` tries the backups and their copies, `restore.sh`,
 `discard-unknown-files.sh`, `create-admin.sh`, the alerts, the deletion of old backups and emails over TLS in every run, but they
 have not run on a server yet.
 
@@ -31,8 +32,9 @@ Nothing of this can be in the repository. The steps are in the two sections afte
 | A server with an x86-64 processor for staging, and one for production | |
 | A domain for each, with an A record and **no AAAA record** | `SITE_DOMAIN` in `.env` on the server |
 | Two deploy keys, so that each repository can read the other one | `WEB_REPO_KEY` in the API's repository, `API_REPO_KEY` in the web repository, each under Actions **and** under Dependabot |
-| An SSH key for each server | Secrets `STAGING_SSH_KEY`, `PRODUCTION_SSH_KEY` in the API's repository |
-| The addresses and host keys of the servers | Variables `STAGING_HOST`, `STAGING_KNOWN_HOSTS`, `PRODUCTION_HOST`, `PRODUCTION_KNOWN_HOSTS` in the API's repository |
+| Protection of `main` and three environments on GitHub, see [Once: GitHub](#once-github) | Settings of both repositories |
+| An SSH key for each server | Secret `SSH_KEY` in the environments `staging` and `production` of the API's repository |
+| The address and the host key of each server | Variables `HOST` and `KNOWN_HOSTS` in the same environment |
 | A personal access token (classic) with only `read:packages` | `docker login` on each server |
 | Passwords and a signing key | `.env` and `api.env` on each server |
 | An account with an email provider in the EU, see [Email](#email) | `SPRING_MAIL_...`, `APP_MAIL_FROM` in `api.env` |
@@ -40,15 +42,15 @@ Nothing of this can be in the repository. The steps are in the two sections afte
 | If customers should get messages, a lawyer's yes to their words, and an address for them at the provider above, see [Messages to customers](#messages-to-customers) | `APP_MESSAGES_FROM` in `api.env` |
 | If they should get them by SMS too, an account at SMSAPI, and a decision about what it may cost: 44 EUR a day at most, as it is set | `APP_SMS_...` in `api.env` |
 | For photos and documents, storage in the EU, see [Files](#files) | `APP_STORAGE_...`, `APP_SCANNER` in `api.env`, `WEB_FILES_ORIGIN` in `.env` |
+| **A bucket for copies of the backups,** at another company than the server, and a pair of keys, see [Copies elsewhere](#copies-elsewhere) | `BACKUP_PUBLIC_KEY`, `COPIES_...` in `.env`. The private key goes in the password manager and on paper, and never on a server |
 | If wanted, two Sentry projects | `API_SENTRY_DSN`, `WEB_SENTRY_DSN` in `.env` |
-| For the phone apps, accounts at Apple and Google and three keys, see [The phone apps](#the-phone-apps) | Secrets and variables in the API's repository, `WEB_APP_ID`, `WEB_APPLE_TEAM`, `WEB_ANDROID_CERTIFICATE` in `.env` |
+| For the phone apps, accounts at Apple and Google and three keys, see [The phone apps](#the-phone-apps) | Secrets in the environment `apps` and variables in the API's repository, `WEB_APP_ID`, `WEB_APPLE_TEAM`, `WEB_ANDROID_CERTIFICATE` in `.env` |
 | If the apps should get notifications, one more key from each of the two, see [Notifications](#notifications) | `APP_PUSH_...` in `api.env` |
 
-Without `STAGING_HOST`, a release is published and a notice says that it was not deployed. Without a mail server nothing
+Without `HOST` in the environment `staging`, a release is published and a notice says that it was not deployed. Without a mail server nothing
 can be deployed. Without a storage everything works except uploads.
 
-**The owner's GitHub account needs a second factor.** Whoever can write to the API's repository can deploy to production
-and read the SSH keys.
+**The owner's GitHub account needs a second factor.** Whoever can write to the API's repository can deploy to production.
 
 ## Once: GitHub
 
@@ -67,9 +69,64 @@ ssh-keygen -t ed25519 -N '' -C 'CarService CI, reads the API repository' -f api_
 A pull request from Dependabot sees only the secrets under Dependabot. Without the key its checks fail in the first
 step. Delete the four files afterwards.
 
+### Protect `main` and the keys
+
+**Before the first merge to `main`, and before any key of a server or a store is on GitHub.** A push to `main` publishes a
+release, and a workflow on any branch can read the secrets of the repository. Not tried yet: only the owner can change these
+settings.
+
+1. **`main`, in both repositories.** Settings, Rules, Rulesets, New ruleset, New branch ruleset:
+
+   | Field | Value |
+   |---|---|
+   | Ruleset name, Enforcement status | `main`, **Active** (it is Disabled at first) |
+   | Bypass list | Empty |
+   | Target branches | Add target, Include default branch |
+   | Restrict deletions, Block force pushes | On |
+   | Require a pull request before merging | On, with 0 approvals: nobody can approve their own |
+   | Require status checks to pass | On. Add each name below. They can be found once they have run |
+
+   | Repository | Checks |
+   |---|---|
+   | API | `Choose the web commit`, `API`, `Web app`, `Scan`, `Full stack`, `Months in two shops` |
+   | Web | `Choose the API commit`, `Web app`, `Scan`, `Full stack`, `Months in two shops`, `Android` |
+
+   **Add all of them, not only the last ones.** If one fails, GitHub skips those that wait for it, and takes a check that was
+   skipped for one that passed. Leave out `Scan the images of others`: it fails for what only their makers can repair.
+2. **Environments, in the API's repository only.** Settings, Environments, New environment, three times: `staging`,
+   `production` and `apps`. If one is there already, a workflow has made it, **without any rule:** open it. In each, under
+   Deployment branches and tags, choose "Selected branches and tags", then Add deployment branch or tag rule, Ref type
+   Branch, `main`. Take away "Allow administrators to bypass configured protection rules". **No required reviewers:** the
+   workflow Backups uses `staging` and `production` every morning and would wait for them.
+
+   | Environment | Secrets | Variables |
+   |---|---|---|
+   | `staging`, `production` | `SSH_KEY` | `HOST`, `KNOWN_HOSTS`, see [Once: a server](#once-a-server) |
+   | `apps` | `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD`, `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, see [The phone apps](#the-phone-apps) | |
+
+   Put none of these under Secrets and variables of the repository, where every branch could read them. `WEB_REPO_KEY` and
+   `GOOGLE_SERVICES_JSON` stay there: the first only reads what is public and is needed in pull requests, and everybody finds
+   the second in the app.
+3. **People from outside, in both repositories.** Settings, Actions, General, under "Approval for running fork pull request
+   workflows from contributors": "Require approval for all external contributors", and Save. Under Workflow permissions:
+   "Read repository contents and packages permissions".
+4. **Look at the result,** signed in to `gh` as the owner. Each environment has to say `main`, and the rules have to be
+   `deletion`, `non_fast_forward`, `pull_request` and `required_status_checks`:
+
+   ```bash
+   for name in staging production apps; do
+     gh api "repos/<owner>/<repository of the API>/environments/$name/deployment-branch-policies" --jq '.branch_policies[].name'
+   done
+   gh api repos/<owner>/<repository>/rules/branches/main --jq '.[].type'    # for both
+   ```
+
+**Both repositories have to stay public,** or the account needs GitHub Pro. On the free plan GitHub ignores environments and
+these rules in a private repository, and the workflows stop without their keys. Logs and the files of a run are public too.
+
 ## Once: a server
 
-You need a machine with an **x86-64** processor, 4 GB of memory and 40 GB of disk, with Ubuntu or Debian and
+You need a machine with an **x86-64** processor, 4 GB of memory and 40 GB of disk (80 GB for 500 shops: with a million jobs
+each backup has 500 MB, and there are about 60 of them), with Ubuntu or Debian and
 [Docker from its own packages](https://docs.docker.com/engine/install/). The images are built for x86-64 only and do not
 run on ARM.
 
@@ -83,7 +140,7 @@ run on ARM.
    sudo install -d -o deploy -g deploy -m 750 /opt/carservice
    ```
 
-4. Make a key for the deploys. Its private half goes in `STAGING_SSH_KEY`, or `PRODUCTION_SSH_KEY`. `STAGING_HOST` is
+4. Make a key for the deploys. Its private half is `SSH_KEY` in the environment `staging` or `production`. `HOST` is
    `deploy@` and the address of the server.
 
    ```bash
@@ -97,7 +154,7 @@ run on ARM.
    restrict ssh-ed25519 AAAA... CarService CI, deploys
    ```
 
-5. Put the line that this prints in `STAGING_KNOWN_HOSTS`. Compare its fingerprint with the one the server shows on the
+5. Put the line that this prints in `KNOWN_HOSTS`. Compare its fingerprint with the one the server shows on the
    console of the provider, so that nobody can stand in between.
 
    ```bash
@@ -129,8 +186,12 @@ run on ARM.
 **Staging** gets every release by itself: after a merge to `main`, and after "Run workflow" of CI on `main`. Press that
 after a merge in the web repository, because it does not start a release. The weekly run only tests and scans.
 
-**Production:** in the API's repository open Actions, Production, Run workflow, and type the tag twice. The tag is on the
-summary page of the CI run.
+**Production:** first give the release a version. In `CHANGELOG.md` of the API's repository turn `## Unreleased` into a number
+and the day, such as `## 1.4.0 - 2027-03-01`, and merge that. The first number rises when people have to do something, such as
+an update of the apps that is enforced, the second with something new, the third with repairs. Then open Actions, Production,
+Run workflow, and type the tag of the release that this merge has made, twice. The tag and its version are on the summary page
+of the CI run. **A release that is still "Unreleased" is refused.** Whoever changes something next puts a new `## Unreleased`
+on top.
 
 **By hand,** on the server, if its files are already in `releases/`:
 
@@ -191,12 +252,13 @@ deploy. Restoring it loses everything that was entered since. Ask the owner firs
 
 ## Back up and restore
 
-The container `carservice-backups-1` saves the database every night, a little after 01:00 UTC. Every deploy saves it too,
-just before it changes anything. The names have the time in UTC:
+The container `carservice-backups-1` saves the database every four hours, a little after 01, 05, 09, 13, 17 and 21 UTC. Every
+deploy saves it too, just before it changes anything. The names have the time in UTC:
 
 | File | When | Kept |
 |---|---|---|
-| `<time>-nightly.dump` | Every night, and as soon as a new server starts | 30 days |
+| `<time>-nightly.dump` | The first one after 01:00, and as soon as a new server starts | 30 days |
+| `<time>-between.dump` | The others | 3 days |
 | `<time>-before-r42-1.dump` | `r42-1` arrives, also when it comes back after another release. The one from the first deploy of a server is empty, and `restore.sh` refuses it | The last five |
 | `<time>-again-r42-1.dump` | `r42-1` is deployed again right after itself, for example after a failure | The last five |
 | `<time>-restore.dump` | A restore, see below | The last five |
@@ -210,31 +272,22 @@ cd /opt/carservice &&
   docker exec carservice-db-1 pg_dump -U postgres -Fc carservice > "backups/$(date -u +%Y%m%dT%H%M%SZ)-by-hand.dump"
 ```
 
-**If a night has no backup,** the container tries again every hour. After 26 hours without a new one it becomes
-`unhealthy`. Every morning the workflow Backups on GitHub asks each server for this and for [alerts](#alerts), and fails if
-the container is unhealthy, stopped or does not answer. **GitHub then sends an email** to the person who last changed the
-schedule in `.github/workflows/backups.yml`. That person has to have emails switched on in GitHub under Settings,
-Notifications, Actions. Not tried yet, because nothing is on GitHub. To look by yourself:
+**If a backup fails,** the container tries again every 15 minutes. After 6 hours without a new one it becomes `unhealthy`.
+Every morning the workflow Backups on GitHub asks each server for this, for the last copy elsewhere and for [alerts](#alerts),
+and fails if one is missing or the server does not answer. **GitHub then sends an email** to the
+person who last changed the schedule in `.github/workflows/backups.yml`. That person has to have emails switched on in GitHub
+under Settings, Notifications, Actions. Not tried yet. To look by yourself:
 
 ```bash
-docker ps --all --filter name=carservice-backups-1 && docker logs --tail 20 carservice-backups-1
+docker ps --all --filter name=carservice-backups-1 --filter name=carservice-copies-1
+docker logs --tail 20 carservice-backups-1; docker logs --tail 20 carservice-copies-1
 ```
 
 Usually the disk is full, or PostgreSQL has another password than `BACKUP_PASSWORD` in `.env`, see
 [Replace a secret](#replace-a-secret). After the repair, `docker restart carservice-backups-1` makes the backup at once.
-It is also stopped while a restore runs, and stays stopped until one has finished.
-
-**All backups are on the same disk as the database.** They help after a mistake, a bad release or a damaged table. They do
-**not** help if the disk breaks, the server is deleted, the account at the provider is lost, or someone breaks in: then the
-database and every backup are gone together. So copy the newest one to another place, at least once a week. On your own
-computer, with a key of your own:
-
-```bash
-newest=$(ssh deploy@<server> 'ls /opt/carservice/backups/*-nightly.dump | tail -n 1') && scp "deploy@<server>:$newest" .
-```
-
-The file has names, phones and plates of all shops: keep it on an encrypted disk, and delete it 30 days after the time in
-its name. Nothing here can do that for you. Photos and documents are not in it, see [Files](#files).
+It is also stopped while a restore runs, and stays stopped until one has finished. If only the copies are missing, the log says
+what the storage has answered: `403` is the key or the policy of the bucket, `404` the name of the bucket, `no answer` the
+address or the network. After the repair, `docker restart carservice-copies-1` sends the file that waits.
 
 **To restore,** choose the file by its time. Find the deploy that did the damage in the first list, and take the newest
 file from before it in the second. That is the one this deploy has made itself:
@@ -267,7 +320,7 @@ or `ck_erasures_kind` is violated, deploy a newer release and run it again. In t
 
 **Shops keep the state they had last.** One that was closed or suspended after the backup is so again, with the same day on
 which everything is deleted, and one that was opened again stays open. The same goes for
-messages that we have stopped or allowed again. The script says how many it has changed. If it says
+messages that we have stopped or allowed again, and for features that were switched off in `/admin`. The script says how many it has changed. If it says
 that the backup is from before shops could be closed, look at them yourself in `/admin`.
 
 **Photos and documents stay as they are.** Files that the backup does not know, because they were sent after it, are deleted
@@ -315,6 +368,60 @@ same way.
 this has a line, because without it the API does not start: `SELECT * FROM pg_available_extensions WHERE name = 'btree_gist'`.
 After a restore this extension and `unaccent` belong to `postgres` and no longer to `carservice`. The API does not notice.
 Migrations never alter or drop an extension; if that is ever needed, do it by hand as `postgres`.
+
+### Copies elsewhere
+
+The files above are on the same disk as the database. They help after a mistake, a bad release or a damaged table. They do
+**not** help if the disk breaks, the server is deleted, the account at the provider is lost, or someone breaks in. So each
+backup is also encrypted and sent to a bucket elsewhere (ADR 0028). **Without the six settings there are no copies,** and every
+deploy says so. At most four hours of work are lost then, and those since the last copy.
+
+**Not tried yet with a real provider,** only with a storage of our own that speaks the same language.
+
+1. **The pair of keys, on your own computer** and not on a server. `age` is on [github.com/FiloSottile/age](https://github.com/FiloSottile/age)
+   and in the packages of most systems:
+
+   ```bash
+   age-keygen -o carservice-copies.key
+   ```
+
+   The line `age1...` that it prints is `BACKUP_PUBLIC_KEY`. Put the whole file in the password manager **and print it on paper,**
+   then delete it. Without it all copies are worth nothing, and nobody can make it again.
+2. **A bucket only for copies,** in the EU, private, with versioning off, and at another company than the server. Not the one
+   for photos. It needs a contract for personal data too.
+3. **A rule that deletes** (lifecycle): everything under `nightly/` after **29 days,** everything under `between/` after **3.**
+   The server cannot delete anything there, so without this rule erased people stay in it for good. A storage counts from the
+   next midnight, so 29 days are never more than 30.
+4. **A key for the server that may only write.** In the words of S3, with the name of the bucket and of the user:
+
+   ```json
+   {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": {"AWS": ["<user>"]},
+     "Action": ["s3:PutObject"], "Resource": ["arn:aws:s3:::<bucket>/*"]}]}
+   ```
+
+   Some providers have a tick for "write only" instead. **If one has neither, take another provider:** whoever breaks into the
+   server could delete all copies.
+5. Fill in all six in `.env` and deploy. `COPIES_ENDPOINT` is `https://` and the name of the storage, without the bucket. Within
+   some minutes the log of `carservice-copies-1` says that a backup is elsewhere too. Then look into the bucket.
+6. Run the drill below. Only after that there are copies.
+
+**Another pair of keys:** change `BACKUP_PUBLIC_KEY` and deploy. The newest backup is sent once more, for the new key. Keep the
+old private key for 30 days, because the older copies need it.
+
+### The drill
+
+**Once a quarter, and before the first shop.** It is the only proof that the key in the drawer is the right one. It needs a
+computer with Docker, a clone of the API's repository at the release that runs, the newest copy, downloaded from the bucket at
+the provider, and the private key:
+
+```bash
+ci/drill.sh 20270105T010012Z-9f2c0a7d5e3b1f84.dump.age carservice-copies.key
+```
+
+It starts an empty stack that nothing can leave, decrypts the copy, restores it as on a server, compares the numbers of shops,
+vehicles and jobs and the last change with those in the file, looks that nobody is there who was erased, and removes everything.
+At the end it prints a line for `docs/restore-drills.md`. Commit it. Then look into the bucket: nothing under `nightly/` may be
+older than 30 days, and nothing under `between/` older than 4. Delete the copy and the key from the computer.
 
 ### If the old database cannot be read
 
@@ -395,8 +502,8 @@ Write down whom you gave the role and what proved it. The log of the shop does n
 
 ### The server and its database are both lost
 
-What is left is the newest backup that someone has copied elsewhere, the two files with settings in the password manager,
-and the bucket.
+What is left is the newest [copy elsewhere](#copies-elsewhere), its private key, the two files with settings in the password
+manager, and the bucket with the photos.
 
 1. Set up a new server, see [Once: a server](#once-a-server), with the old `.env` and `api.env`. **Before the first deploy
    add these lines to `api.env`.** They hold the job that erases every night at 00:30 UTC, and all messages to customers,
@@ -408,7 +515,16 @@ and the bucket.
    ```
 
    Then deploy the release that ran last.
-2. Copy the backup to `/opt/carservice/backups/` and restore it as above.
+2. Download the newest copy from the bucket, `between/` or `nightly/`, and decrypt it on your own computer, so that the private
+   key never comes to a server. Then copy it there and restore it as above:
+
+   ```bash
+   age --decrypt --identity carservice-copies.key <time>-<letters>.dump.age >"$(date -u +%Y%m%dT%H%M%SZ)-copy.dump"
+   scp *-copy.dump deploy@<server>:/opt/carservice/backups/
+   ```
+
+   The name has the time of now, because a file that says it is older than 30 days is deleted within minutes. Delete the one on
+   your computer.
 3. **People who were erased after this backup are back, and nothing here knows who they were.** Ask each owner whom they
    have erased since then, and have them do it again. Whoever has deleted their own account since then has it again, with
    the old password, and has to delete it once more: ask the owners who that was. **Colleagues who were removed since then are
@@ -478,13 +594,15 @@ Change the file, then deploy the release that is running once more. Only what us
 | `POSTGRES_PASSWORD` | The same with `\password postgres` |
 | `BACKUP_PASSWORD` | The same with `\password backup`. PostgreSQL starts again too |
 | `GRAFANA_PASSWORD` | Nothing |
+| `COPIES_ACCESS_KEY`, `COPIES_SECRET_KEY` | Make a second key at the provider. Remove the old one after the deploy |
+| `BACKUP_PUBLIC_KEY` | Nothing, see [Copies elsewhere](#copies-elsewhere). **If the private key has leaked,** whoever has it can read every copy that they can get: delete the copies for the old one in the bucket after the first new one has arrived |
 | `SPRING_MAIL_PASSWORD` | Make a second password at the provider. Remove the old one after the deploy. An email that could not be sent is tried again for a day |
 | `APP_STORAGE_ACCESS_KEY`, `APP_STORAGE_SECRET_KEY` | Make a second key at the provider. Remove the old one after the deploy, but not in the first five minutes: addresses of files that were given out before stop working with it |
 | `APP_SMS_TOKEN` | Make a second token at SMSAPI. Remove the old one there after the deploy. **If it has leaked,** remove it first, because whoever has it sends at our cost: until the deploy no SMS leaves, and each is tried again for a day |
 | `APP_PUSH_APNS_KEY`, `APP_PUSH_FCM_CREDENTIALS` | Make a second key as in [Notifications](#notifications), for Apple with its new `APP_PUSH_APNS_KEY_ID`. Remove the old one at Apple or Google after the deploy. **If it has leaked,** remove it first: until the deploy phones get no notifications, and nothing else is missing |
 | `ANDROID_KEYSTORE`, `APPLE_API_KEY` | No deploy, see [If a key of the apps is lost or leaked](#if-a-key-of-the-apps-is-lost-or-leaked) |
 | The password of a platform admin | No deploy, see [Accounts for the platform](#accounts-for-the-platform) |
-| Deploy keys, SSH keys | Make the new one as above, replace the secret, then remove the old public half |
+| Deploy keys, SSH keys | Make the new one as above, replace the secret, for a server `SSH_KEY` in its environment, then remove the old public half |
 
 ## Certificates
 
@@ -711,9 +829,9 @@ building and signing the iPhone app takes about fifteen: close to one dollar for
 | What | Where to get it | Where it goes in the API's repository |
 |---|---|---|
 | Addresses of the server | `https://` and `SITE_DOMAIN`, and `WEB_FILES_ORIGIN`, from its `.env` | Variables `STAGING_ORIGIN`, `STAGING_FILES_ORIGIN`, `PRODUCTION_ORIGIN`, `PRODUCTION_FILES_ORIGIN` |
-| Key for uploads to Google Play | Made below | Secrets `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD` |
-| Team ID of Apple | [developer.apple.com](https://developer.apple.com/account), Membership details | Variable `APPLE_TEAM` |
-| Key for App Store Connect, with the role Admin | App Store Connect, Users and Access, Integrations, Team Keys. The file can be downloaded once | Secrets `APPLE_API_KEY` (the whole text of the file), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` |
+| Key for uploads to Google Play | Made below | Environment `apps`, secrets `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD` |
+| Team ID of Apple | [developer.apple.com](https://developer.apple.com/account), Membership details | Variable `APPLE_TEAM` of the repository, not of the environment |
+| Key for App Store Connect, with the role Admin | App Store Connect, Users and Access, Integrations, Team Keys. The file can be downloaded once | Environment `apps`, secrets `APPLE_API_KEY` (the whole text of the file), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` |
 | If Android should get notifications, `google-services.json` | Firebase, project settings, with an app for `ro.carservice.app` and one for `ro.carservice.app.staging` | Secret `GOOGLE_SERVICES_JSON` (the whole text) |
 | If wanted, a Sentry project for the apps | | Variable `APP_SENTRY_DSN` |
 | The number of the app in the App Store, once it has one | App Store Connect, App Information, Apple ID | Variable `APP_STORE_ID`. Only the app for production gets it |
@@ -740,7 +858,7 @@ Then add the app by hand at both. For staging it is an app of its own, with `.st
 
 1. Deploy a release to production. The workflow asks the server which one runs, and stops if it is another.
 2. In the API's repository open Actions, Apps, Run workflow. Give it the tag of that release, the new version, such as
-   `1.4.0`, and the server.
+   `1.4.0`, and the server. The version is the one of that release.
 3. The files are at the bottom of the page of the run, for 14 days. The free plan keeps 500 MB for everything, and a run
    takes a good part of it. If a job says that the storage is full, delete the files of older runs on their pages:
 
@@ -1110,8 +1228,9 @@ docker exec carservice-db-1 psql -U postgres carservice -c "SELECT email, create
 ```
 
 **Remove one only with this command.** It notes the id in `/opt/carservice/removed-admins`, and only so a restore knows that the
-account must not come back. If the server was lost, this file is lost too. **Then look at the list after the restore:** accounts
-that were removed after the backup are back, and passwords are the ones from then.
+account must not come back. `restore.sh` takes only ids from this file, and says how many other lines it has found, or that there is
+no file. If the server was lost, this file is lost too. **Then look at the list after the restore:** accounts that were removed
+after the backup are back, and passwords are the ones from then.
 
 ## Files
 
@@ -1232,6 +1351,12 @@ A new major version comes alone, and for PostgreSQL, Java and Node it does not c
 
 The weekly run fails when one of our libraries or a package of Alpine has a known serious vulnerability. If there is no
 fix yet, `.trivyignore.yaml` can accept it for up to 90 days, with a reason.
+
+**`Scan the images of others` looks at PostgreSQL, Prometheus and the rest of `deploy/compose.yaml`,** every week and when a
+pull request changes one of them. It fails for what is High or Critical and has a repair, and holds up nothing else. First look
+for a newer patch release, which Dependabot brings by itself. If there is none yet, read what the vulnerability needs. If that
+cannot happen here, write it down in `ci/services.trivyignore.yaml`, for up to 90 days. If it can, switch the service off until
+there is a repair: shops can work without Prometheus and Grafana. The same on your own machine: `ci/scan.sh services`.
 
 **It does not see nginx itself and the Java runtime.** The only sign that one of them has an update is the pull request
 of Dependabot for the base image, in the web repository for nginx and in the API's for Java. Merge it within days, then

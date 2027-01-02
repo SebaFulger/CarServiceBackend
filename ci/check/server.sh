@@ -12,9 +12,9 @@ RELEASE=r1-1 docker compose --env-file "$server/.env" --file "$server/releases/r
 expect_on_server() {
   [[ $(grep -cx -- "$2" "$server/config.yaml") == "$1" ]] || fail "on a server, a service has lost:$2"
 }
-expect_on_server 3 '    read_only: true'
-expect_on_server 3 '      - ALL'
-expect_on_server 3 '      - no-new-privileges:true'
+expect_on_server 4 '    read_only: true'
+expect_on_server 4 '      - ALL'
+expect_on_server 4 '      - no-new-privileges:true'
 expect_on_server 1 '      SERVER_FORWARDHEADERSSTRATEGY: native'
 expect_on_server 1 '      - log_error_verbosity=terse'
 expect_on_server 1 '      - log_min_error_statement=panic'
@@ -26,6 +26,12 @@ ports=$(awk '$1 == "host_ip:" { ip = $2 } $1 == "target:" { target = $2 } $1 == 
   "$server/config.yaml" | sort | paste -s -d ' ' -)
 [[ $ports == "0.0.0.0:443:8443 0.0.0.0:80:8080 127.0.0.1:8430:3000" ]] || fail "a server opens other ports: $ports"
 ok "the compose file for servers loads and has its protections"
+
+for image in "$PROJECT-api" "$PROJECT-web" "$PROJECT-backups"; do
+  found=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")
+  [[ -n $found && $found == "$VERSION" ]] || fail "$image says that it is version '$found' instead of $VERSION"
+done
+ok "the images know that they are version $VERSION"
 
 # Whoever has the token of the SMS provider can send at our cost.
 for container in $(docker ps --all --quiet --filter "label=com.docker.compose.project=$PROJECT-server") $(compose ps --all --quiet); do

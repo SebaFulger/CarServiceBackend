@@ -10,7 +10,7 @@ services:
   web:
     build:
       context: "../car-service-frontend l"
-      labels: ["org.opencontainers.image.revision=${WEB_REVISION:-}"]
+      labels: ["org.opencontainers.image.revision=${WEB_REVISION:-}", "org.opencontainers.image.version=${VERSION:-}"]
     depends_on:
       api: { condition: service_healthy }
     networks: [front]
@@ -27,8 +27,8 @@ services:
   api:
     build:
       context: .
-      # The commit. A deploy takes the files next to the image from there.
-      labels: ["org.opencontainers.image.revision=${API_REVISION:-}"]
+      # The commit, and the number of the product. A deploy takes the files next to the image from that commit.
+      labels: ["org.opencontainers.image.revision=${API_REVISION:-}", "org.opencontainers.image.version=${VERSION:-}"]
     depends_on:
       db: { condition: service_healthy }
     networks: [front, data, services, monitoring]

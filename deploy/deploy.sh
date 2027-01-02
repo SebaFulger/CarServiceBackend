@@ -56,6 +56,19 @@ sed -n 's/^\([A-Z0-9_]*\)=.*/\1/p' api.env.example | while read -r name; do
     exit 1
   fi
 done
+# Copies elsewhere need all of these, and half of them would look as if there were some.
+missing=
+given=
+for name in BACKUP_PUBLIC_KEY COPIES_ENDPOINT COPIES_REGION COPIES_BUCKET COPIES_ACCESS_KEY COPIES_SECRET_KEY; do
+  if [[ -n $(setting "$name") ]]; then given+=" $name"; else missing+=" $name"; fi
+done
+if [[ -n $given && -n $missing ]]; then
+  echo "For copies of the backups elsewhere these are missing in $home/.env:$missing. All six, or none." >&2
+  exit 1
+elif [[ -n $given && ! "$(setting BACKUP_PUBLIC_KEY) $(setting COPIES_ENDPOINT)" =~ ^age1[0-9a-z]+\ https://[^/]+/?$ ]]; then
+  echo "BACKUP_PUBLIC_KEY in $home/.env has to begin with age1, and COPIES_ENDPOINT has to be https:// and a name." >&2
+  exit 1
+fi
 domain=$(setting SITE_DOMAIN)
 images=$(setting IMAGES)
 directory=$(setting ACME_DIRECTORY)
@@ -65,7 +78,7 @@ compose pull --quiet --policy missing
 
 changed=yes
 # Outside of the release, because Docker would replace the database container if this path changed.
-mkdir -p "$home/db" "$home/backups"
+mkdir -p "$home/db" "$home/backups" "$home/outgoing"
 install -m 755 db/create-role.sh "$home/db/create-role.sh"
 # On the first deploy this makes an empty database, and after a failed one it brings the database back.
 if [[ -z $(compose ps --quiet --status running db) ]]; then
@@ -97,9 +110,13 @@ for path in / /api/v1/auth/csrf; do
     --retry 12 --retry-delay 5 --retry-all-errors "https://$domain$path"
 done
 
-record deployed
+version=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$images/carservice-api:$tag")
+record "deployed ${version:-unknown}"
 trap - EXIT
-echo "$tag is running."
+echo "$tag is running, version ${version:-unknown}."
+if [[ -z $given ]]; then
+  echo "There are no copies of the backups elsewhere. If this server is lost, so are they. See docs/runbook.md."
+fi
 
 # Clean up, now that the release works. The last five backups of each kind stay, for 30 days at most. restore.sh makes
 # the third kind, and backups.sh looks after its own. Of the images, the last two releases stay: an older one is

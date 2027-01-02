@@ -9,7 +9,7 @@ if [[ ! ${2-} =~ ^r[0-9]+-[0-9]+$ ]]; then
   exit 2
 fi
 of=${3:-api}
-for app in api web; do
+for app in api web backups; do
   if ! docker buildx imagetools inspect "$1/carservice-$app:$2" >/dev/null; then
     echo "The release $2 does not exist: carservice-$app is missing." >&2
     exit 1
