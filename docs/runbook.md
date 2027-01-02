@@ -9,7 +9,7 @@ GitHub builds them, tests them together and publishes them. A server is one mach
 | Path | What it is |
 |---|---|
 | `.env`, `api.env` | Settings and secrets |
-| `releases/<tag>/` | The files of each release: `compose.yaml`, `deploy.sh`, monitoring, and `deploy.log` of its last deploy |
+| `releases/<tag>/` | The files of each release: `compose.yaml`, `deploy.sh`, monitoring, and `deploy.log` of the last deploy of all |
 | `backups/` | The database of every night for 30 days, of every four hours for 3, and from before each of the last deploys |
 | `metrics/` | When the last backup and the last copy were made, for the alerts |
 | `outgoing/` | The next copy for the bucket elsewhere, encrypted. Usually empty but for two notes |
@@ -214,13 +214,17 @@ revision=$(ci/release-revision.sh ghcr.io/<owner> r42-1) &&
   SSH_TARGET=deploy@<server> SSH_KEY="$(cat deploy_key)" SSH_KNOWN_HOSTS="$(cat known_hosts)" ci/deploy-over-ssh.sh r42-1
 ```
 
-A deploy downloads the images, saves the database, replaces the API and then nginx, and asks the site for a page and for
-an answer of the API. While the API starts again, requests get a 502: 8 seconds in the test. PostgreSQL keeps running,
+A deploy downloads the images, saves the database, replaces the API and then nginx, and asks the site for a page and
+whether the API reaches its database. While the API starts again, requests get a 502: 8 seconds in the test. PostgreSQL keeps running,
 unless the release brings a newer one or other settings for it, such as more memory. Then its container is made anew as well, and
 the site is away for 30 to 40 seconds with a million jobs in our test, perhaps twice as long on a small server. The data
-is in a volume and stays. The pages are slower for some minutes, until the cache is full again. Do that in the evening. If the download fails, or the release needs a setting that `api.env` does not
-have, nothing has changed. After any other failure it stops, shows the last lines of the logs and prints the command that
-goes back. Running it again is always safe.
+is in a volume and stays. The pages are slower for some minutes, until the cache is full again. Do that in the evening.
+
+If the download fails, the release needs a setting that `api.env` does not have, or Alertmanager does not take the `ALERTS_...`,
+nothing has changed. After any other failure it stops, shows which containers run, and prints the commands that show the logs and
+that go back. The logs themselves are not in its output, because everybody can read that on GitHub. Running it again is always safe.
+It waits for the API and nginx only. If another container does not keep running, the last lines say which. A backup that is missing
+does not stop a deploy, because that may be the deploy that repairs it.
 
 ## Go back to an earlier release
 

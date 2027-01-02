@@ -9,13 +9,31 @@ home=$ANSWERS/deploys
 release=$home/releases/r1-1
 mkdir -p "$release" "$home/bin"
 cp -R deploy/. "$release"
+# Compose waits for the containers that it is told, or for all, and here there is no backup of the last hours and never will be.
 cat >"$home/bin/docker" <<SCRIPT
 #!/usr/bin/env bash
-if [[ " \$* " == *" config "* ]]; then exec "$(type -P docker)" "\$@"; fi
+case " \$* " in
+  *" config "* | *" run "*" alertmanager check "*) exec "$(type -P docker)" "\$@" ;;
+  *State.Health.Status*) cat "$home/health" ;;
+  *RestartCount*) cat "$home/states" ;;
+  *" logs "*) echo "the plate CJ12ABC" ;;
+  *" ps "*" --quiet "*) echo some-id ;;
+esac
 echo "docker \$*" >>"$home/started"
+if [[ " \$* " == *" --wait "* && " \$* " != *" db api " && " \$* " != *" db " ]]; then
+  echo "container carservice-backups-1 is unhealthy" >&2
+  exit 1
+fi
 SCRIPT
 printf '#!/bin/sh\n' >"$home/bin/curl"
 chmod +x "$home/bin/docker" "$home/bin/curl"
+
+export COMPOSE_PROJECT_NAME=$PROJECT-deploys
+# The one container that is real leaves a network and a volume.
+trap 'cd "$release" && RELEASE=r1-1 docker compose --env-file "$ANSWERS/server/.env" down --volumes >/dev/null 2>&1' EXIT
+running='/carservice-web-1 running 0 2999-01-01T00:00:00Z'
+echo healthy >"$home/health"
+echo "$running" >"$home/states"
 
 # deploys <setting>=<value>...: a server with these besides what every server needs. Of a name that is there twice the last counts.
 deploys() {
@@ -61,3 +79,42 @@ refuses APP_LEGAL_BACKUPS "${no_copies[@]}" 'APP_LEGAL_BACKUPS=Copii SRL, German
 refuses APP_LEGAL_ERRORREPORTS "${no_copies[@]}" "$sentry"
 hints '' 'APP_LEGAL_BACKUPS=Copii SRL, Germania' "$sentry" 'APP_LEGAL_ERRORREPORTS=Sentry, Germania' APP_LEGAL_APPROVED=2027-02-01
 ok "once the texts are approved it refuses that, before it changes anything"
+
+# --- What it waits for, and what it only tells ---
+
+named='APP_LEGAL_BACKUPS=Copii SRL, Germania'
+stops_early() {
+  if deploys "$named" "$2"; then fail "deploy.sh deploys with $2, and nobody would get an alert"; fi
+  grep -qF "$1" "$home/says" || fail "deploy.sh does not say what is wrong with $2: $(cat "$home/says")"
+  if grep -q ' up ' "$home/started" || ! grep -q 'before it changed anything' "$home/says"; then fail "deploy.sh finds out too late about $2: $(cat "$home/says")"; fi
+  if grep -q geheim "$home/says"; then fail "deploy.sh shows the address of the heartbeat, which is a secret"; fi
+}
+stops_early 'missing port' ALERTS_SMTP_HOST=smtp.example
+stops_early 'ALERTS_HEARTBEAT_URL has to be' ALERTS_HEARTBEAT_URL=beat.example/geheim
+stops_early 'ALERTS_HEARTBEAT_URL has to be' 'ALERTS_HEARTBEAT_URL=https://beat .example/geheim'
+ok "deploy.sh stops before it changes anything if Alertmanager does not take its settings"
+
+hints '' "$named"
+grep -q ' up .*--remove-orphans' "$home/started" || fail "deploy.sh does not start the other containers, so this says nothing"
+if grep 'does not keep running' "$home/says"; then fail "deploy.sh says that containers end, and none does"; fi
+ok "a backup that is missing does not make a deploy fail"
+
+# One that waits to start again, one that runs for a moment in between, and one that ended once long ago.
+cat >"$home/states" <<STATES
+$running
+/carservice-prometheus-1 restarting 4 2999-01-01T00:00:00Z
+/carservice-grafana-1 running 3 2999-01-01T00:00:00Z
+/carservice-db-1 running 1 2026-01-01T00:00:00Z
+STATES
+hints '' "$named"
+found=$(sed -n 's/ does not keep running.*//p' "$home/says" | paste -s -d ' ' -)
+[[ $found == 'carservice-prometheus-1 carservice-grafana-1' ]] || fail "two containers end again and again, and deploy.sh names: $found"
+echo "$running" >"$home/states"
+echo starting >"$home/health"
+if deploys "$named"; then fail "deploy.sh goes on with an API that is not healthy, because Compose says that all is well"; fi
+if grep -q ' up .*--remove-orphans' "$home/started"; then fail "deploy.sh starts the new web app in front of an API that is not healthy"; fi
+ok "deploy.sh names what does not keep running, and looks for itself whether the API is healthy"
+
+if grep -q CJ12ABC "$home/says"; then fail "after a failure deploy.sh prints logs, and a workflow shows them to everybody"; fi
+grep -q 'docker logs --tail 50 carservice-api-1' "$home/says" || fail "after a failure deploy.sh does not say where the logs are: $(cat "$home/says")"
+ok "after a failure no line of a log is in what deploy.sh prints"

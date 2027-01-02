@@ -16,5 +16,5 @@ folder=/opt/carservice/releases/$tag
 
 tar --create --gzip --directory "$files" . \
   | remote "mkdir -p $folder && tar --extract --gzip --preserve-permissions --directory $folder"
-# The output goes through a file, so that a lost connection does not stop the deploy half way.
-remote "cd $folder; ./deploy.sh $tag </dev/null >deploy.log 2>&1; status=\$?; cat deploy.log; exit \$status"
+# The output goes through a file, so that a lost connection does not stop the deploy half way. It stays until the next one.
+remote "rm -f /opt/carservice/releases/*/deploy.log; cd $folder; ./deploy.sh $tag </dev/null >deploy.log 2>&1; status=\$?; cat deploy.log; exit \$status"
