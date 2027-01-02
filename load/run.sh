@@ -147,7 +147,7 @@ press() {
   after=$(disk_reads)
   echo "PostgreSQL read $(((${after% *} - ${before% *}) / 1000)) GB from the disk, in $((${after#* } - ${before#* })) reads."
   alerts_of "$(($(date +%s) - run))"
-  if [[ ($1 == day || $1 == long) && -s $WORK/results/alerts ]]; then
+  if [[ ($1 == day || $1 == long) && $(cat "$WORK/results/alerts") == *alertname* ]]; then
     echo "An alert fired in the busiest hour." >&2
     status=1
   fi
