@@ -26,7 +26,7 @@ class LegalFilesTest {
             terms.en 2027-02-01 ebb9ab4b9d58284e0d6c0e438f21f5563df0906396a2e2a43bf9ceecdee33a13
             privacy.ro 2027-02-01 f9089d23a33307e40732365229f8a6ce0ebe9cff81e510d224b442d2a235d024
             privacy.en 2027-02-01 f28e6cf54f9499eb1aa45429890cdf130bd11fbdc32a4560755b08d99cd00f8d
-            data-processing.ro 2027-02-01 5e778e7a4b010cddd6fea8a1bb1a8891a5cd889ebcc16d7323238faba326c11e
+            data-processing.ro 2027-02-01 da1793cb56c20a3ae74a7290f1fedee338f1f57ed1bd68afa64a0ea2fdc1ebc7
             data-processing.en 2027-02-01 88fdf6c85ff229a0e3ae8aa101edf33776dfc4df19321d4d25c816fb2dea3d3b
             cookies.ro 2027-02-01 a92bcb66787360f5810d09f154b0994747bd07d021a4c5793cabd74442501e6e
             cookies.en 2027-02-01 f9d5211dd54d31784aed37e19be997c0c8aebca2641cfe32b3f0da5d24642b05

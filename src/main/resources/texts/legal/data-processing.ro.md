@@ -35,7 +35,7 @@ La date ajung doar oamenii care îngrijesc platforma, și numai când trebuie. E
 
 ### Cu măsuri de siguranță
 
-Ținem măsurile din Anexa 3. Le putem schimba, dar nu în mai puțin sigur.
+Ținem măsurile din Anexa 3. Le putem schimba, dar nu cu unele mai slabe.
 
 ### Cu alte firme
 
@@ -66,7 +66,7 @@ Dacă datele unui service au fost pierdute, furate sau văzute de cine nu trebui
 
 ### Ajutor și verificare
 
-Îl ajutăm pe service cu informații, dacă trebuie să evalueze riscurile sau să vorbească cu autoritatea. Îi dăm la cerere ce este nevoie ca să vadă că respectăm acest acord și acceptăm o verificare, făcută de el sau de cineva ales de el care păstrează secretul. Datele altor service-uri nu se văd la o verificare.
+Ajutăm service-ul cu informații, dacă trebuie să evalueze riscurile sau să vorbească cu autoritatea. Îi dăm la cerere ce este nevoie ca să vadă că respectăm acest acord și acceptăm o verificare, făcută de el sau de cineva ales de el care păstrează secretul. Datele altor service-uri nu se văd la o verificare.
 
 [De verificat: cât de des, cu cât timp înainte și pe banii cui se face o verificare.]
 
