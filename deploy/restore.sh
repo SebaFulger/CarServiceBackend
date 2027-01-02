@@ -437,6 +437,11 @@ if [[ $had_switch == t ]]; then keep_switch; fi
 echo "Starting the API"
 # Not with "start --wait", which an older version of Compose does not have.
 compose up --detach --no-deps --no-recreate --wait --wait-timeout 180 api
+# Compose has been seen to succeed although the time was over, and the next steps need the tables that the API makes.
+if [[ $(docker inspect --format '{{.State.Health.Status}}' "$(compose ps --quiet api)") != healthy ]]; then
+  echo "The API is not healthy after three minutes." >&2
+  exit 1
+fi
 # For a backup from before there were messages. That is in time, because every shop has them switched off then.
 if [[ $had_messages == f ]]; then
   has_messages=$(has_messages)

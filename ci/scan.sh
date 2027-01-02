@@ -3,7 +3,7 @@
 #   scan.sh source <repository>   its commits, dependencies, scripts and workflows
 #   scan.sh image <image>         everything inside an image
 #   scan.sh services [<commit>]   the images on a server that others make. With a commit only those that it does not have
-# Exceptions are in .gitleaksignore and .trivyignore.yaml of the repository, and for both images in the ones here. Those for the
+# Exceptions are in .gitleaksignore and .trivyignore.yaml of the repository, and for our three images in the ones here. Those for the
 # images of others are in ci/services.trivyignore.yaml, so that they never hide something in ours.
 set -euo pipefail
 
