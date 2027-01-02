@@ -108,6 +108,7 @@ services:
       - ./backups.sh:/backups.sh:ro
       - ../../backups:/backups
       - ../../outgoing:/outgoing
+      - ../../metrics:/metrics
     healthcheck:
       test: [CMD, /backups.sh, check]
       interval: 1m
@@ -139,6 +140,7 @@ services:
     volumes:
       - ./copies.sh:/copies.sh:ro
       - ../../outgoing:/outgoing
+      - ../../metrics:/metrics
     # No healthcheck: a deploy waits for those, and must not fail because a storage elsewhere does. ci/look-at-backups.sh asks.
     read_only: true
     tmpfs: [/var/lib/postgresql/data]
@@ -147,20 +149,81 @@ services:
     mem_limit: 64m
     stop_grace_period: 1s
 
+  # Everything from here to the end watches. The networks keep it away from the API, but for Prometheus, which reads its numbers,
+  # and blackbox-exporter, which asks nginx like somebody from outside.
   prometheus:
     <<: *service
     image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
-    networks: [monitoring]
+    networks: [monitoring, watch]
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus:/prometheus
     mem_limit: 512m
 
+  # Writes the emails about alerts, and sends the heartbeat to a service outside (ADR 0029).
+  alertmanager:
+    <<: *service
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
+    entrypoint: [/alertmanager.sh]
+    networks: [watch]
+    environment:
+      ALERTS_TO: ${ALERTS_TO:-}
+      ALERTS_FROM: ${ALERTS_FROM:-}
+      ALERTS_SMTP_HOST: ${ALERTS_SMTP_HOST:-}
+      ALERTS_SMTP_USERNAME: ${ALERTS_SMTP_USERNAME:-}
+      ALERTS_SMTP_PASSWORD: ${ALERTS_SMTP_PASSWORD:-}
+      ALERTS_HEARTBEAT_URL: ${ALERTS_HEARTBEAT_URL:-}
+      ALERTS_SERVER: ${SENTRY_ENVIRONMENT}
+    volumes:
+      - ./alertmanager.sh:/alertmanager.sh:ro
+      - alertmanager:/alertmanager
+    read_only: true
+    tmpfs: ["/tmp:uid=65534,mode=700"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+
+  # Disk and memory of the server, and the times of the last backup and copy, which their scripts write into this folder. It
+  # sees nothing else of the server: the free space of the disk shows through the folder as well.
+  node-exporter:
+    <<: *service
+    image: prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe
+    command:
+      - --collector.disable-defaults
+      - --collector.meminfo
+      - --collector.filesystem
+      - --collector.textfile
+      - --collector.textfile.directory=/metrics
+    user: ${DEPLOY_USER}
+    networks: [watch]
+    volumes: ["../../metrics:/metrics:ro"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+
+  blackbox-exporter:
+    <<: *service
+    image: prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
+    entrypoint: [/blackbox.sh]
+    # As root it could open raw sockets, and it only asks over HTTPS.
+    user: "65534"
+    networks: [watch, front]
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN}
+      ACME_DIRECTORY: ${ACME_DIRECTORY:-}
+    volumes: ["./blackbox.sh:/blackbox.sh:ro"]
+    read_only: true
+    tmpfs: ["/tmp:uid=65534,mode=700"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+
   grafana:
     <<: *service
     image: grafana/grafana:13.1.13@sha256:b70c572c5b5b7459672882971ad23481f4c35b4992332be77d1558858ef12645
-    networks: [monitoring]
+    networks: [watch]
     # Reached through an SSH tunnel, see the runbook.
     ports: ["127.0.0.1:8430:3000"]
     environment:
@@ -180,8 +243,10 @@ networks:
   data: { internal: true }
   copies:
   monitoring:
+  watch:
 
 volumes:
+  alertmanager:
   certificates:
   db:
   prometheus:

@@ -37,3 +37,6 @@ vulnerabilities:
   - id: CVE-2026-97053
     statement: "Needs a proxy for outgoing requests. Neither Prometheus nor Grafana has one."
     expired_at: 2027-03-31
+  - id: CVE-2026-78661
+    statement: "HTML that means harm costs time. Alertmanager gets nothing but the alerts of Prometheus, which are our own sentences."
+    expired_at: 2027-03-31

@@ -8,6 +8,12 @@ services:
     profiles: [not here]
   grafana:
     profiles: [not here]
+  alertmanager:
+    profiles: [not here]
+  node-exporter:
+    profiles: [not here]
+  blackbox-exporter:
+    profiles: [not here]
   api:
     image: carservice-drill-api
     build: ${REPOSITORY}

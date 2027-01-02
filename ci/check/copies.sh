@@ -77,7 +77,7 @@ ok "the key of the server can neither list, read nor delete, and nothing on the 
 inside=$(server ps --quiet copies)
 if docker inspect "$inside" --format '{{.Config.Env}}' | grep -E 'PGPASSWORD|BACKUP_PASSWORD|DB_PASSWORD'; then fail "the container for copies has a password of the database"; fi
 mounts=$(docker inspect "$inside" --format '{{range .Mounts}}{{.Destination}} {{end}}' | tr ' ' '\n' | grep . | sort | paste -s -d ' ' -)
-[[ $mounts == "/copies.sh /outgoing /usr/local/bin/sleep" ]] || fail "the container for copies sees: $mounts"
+[[ $mounts == "/copies.sh /metrics /outgoing /usr/local/bin/sleep" ]] || fail "the container for copies sees: $mounts"
 if server exec -T copies pg_isready --host db --timeout 3 >/dev/null; then fail "the container for copies reaches the database"; fi
 server exec -T backups pg_isready --host db --timeout 3 >/dev/null || fail "pg_isready does not find the database, so this says nothing"
 if server exec -T backups curl --silent --max-time 5 --output /dev/null http://elsewhere:7070/; then fail "the container that saves the database has a way out"; fi
@@ -116,7 +116,7 @@ for name in BACKUP_PUBLIC_KEY COPIES_SECRET_KEY; do
   if on_server "$ANSWERS/server/releases/r1-1/deploy.sh" r1-1 >"$ANSWERS/deploy" 2>&1; then status=0; else status=$?; fi
   cp "$ANSWERS/env" "$ANSWERS/server/.env"
   [[ $status != 0 ]] || fail "deploy.sh deploys without $name: $(cat "$ANSWERS/deploy")"
-  grep -q "missing in .*: $name. All six, or none" "$ANSWERS/deploy" \
+  grep -q "missing in .*: $name. All of them, or none" "$ANSWERS/deploy" \
     || fail "deploy.sh takes half of the settings for copies: $(cat "$ANSWERS/deploy")"
   grep -q 'before it changed anything' "$ANSWERS/deploy" || fail "deploy.sh looks at the settings for copies too late"
 done
