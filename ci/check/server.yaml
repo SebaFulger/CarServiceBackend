@@ -9,12 +9,33 @@ services:
     # What is due is looked for and sent every two seconds.
     environment: { APP_MESSAGES_PLANCRON: "*/2 * * * * *", APP_MESSAGES_SENDCRON: "*/2 * * * * *" }
   backups:
-    volumes: ["${ANSWERS}/sleep:/usr/local/bin/sleep:ro"]
+    image: ${PROJECT}-backups
+    build:
+      context: ${REPOSITORY}/deploy/backups
+      labels: ["org.opencontainers.image.revision=${API_REVISION:-}", "org.opencontainers.image.version=${VERSION:-}"]
+    volumes:
+      - ${ANSWERS}/sleep:/usr/local/bin/sleep:ro
+      - ${ANSWERS}/date:/usr/local/bin/date:ro
+      - ${ANSWERS}/ahead:/ahead:ro
     healthcheck: { interval: 1s, start_period: 1s }
+  copies:
+    image: ${PROJECT}-backups
+    volumes: ["${ANSWERS}/sleep:/usr/local/bin/sleep:ro"]
   prometheus:
     volumes: ["${REPOSITORY}/ci/check/alerts.test.yml:/alerts.test.yml:ro"]
   grafana:
     profiles: [not here]
+
+  # A storage at another company. elsewhere.sh makes the bucket, and a key that may only write.
+  elsewhere:
+    image: versity/versitygw:v1.12.0
+    entrypoint: [sh, -c, "mkdir -p /data /iam && exec versitygw --iam-dir /iam posix /data"]
+    networks: [copies]
+    environment: { ROOT_ACCESS_KEY: owner, ROOT_SECRET_KEY: "${COPIES_KEY}-of-the-owner", VGW_HEALTH: /health }
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:7070/health"]
+      interval: 1s
+    mem_limit: 256m
 
   # Like the mail server of a provider, it wants TLS first and then a password.
   mail:

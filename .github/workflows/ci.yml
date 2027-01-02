@@ -184,11 +184,13 @@ jobs:
         run: '"CarService l/ci/scan.sh" image carservice-check-api'
       - name: Scan the image of the web app
         run: '"CarService l/ci/scan.sh" image carservice-check-web'
+      - name: Scan the image that makes the backups
+        run: '"CarService l/ci/scan.sh" image carservice-check-backups'
       - name: Hand over the images for a release
         id: images
         if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
         run: |
-          docker image save --output images.tar carservice-check-api carservice-check-web
+          docker image save --output images.tar carservice-check-api carservice-check-web carservice-check-backups
           echo "sha256=$(sha256sum images.tar | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
       - name: Keep them for the next job
         if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'

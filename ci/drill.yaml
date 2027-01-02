@@ -1,0 +1,21 @@
+# What ci/drill.sh changes in deploy/compose.yaml: images of this commit, and no way out of the stack for anything.
+services:
+  web:
+    profiles: [not here]
+  copies:
+    profiles: [not here]
+  prometheus:
+    profiles: [not here]
+  grafana:
+    profiles: [not here]
+  api:
+    image: carservice-drill-api
+    build: ${REPOSITORY}
+  backups:
+    image: carservice-drill-backups
+    build: ${REPOSITORY}/deploy/backups
+
+# The data is that of real people: no message may leave, and nobody may come in.
+networks:
+  front: { internal: true }
+  monitoring: { internal: true }
