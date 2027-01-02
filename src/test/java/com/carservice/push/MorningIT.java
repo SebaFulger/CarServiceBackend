@@ -8,6 +8,7 @@ import static com.carservice.support.Bodies.with;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carservice.appointment.WorkingDays;
+import com.carservice.feature.Feature;
 import com.carservice.feature.FeatureSwitches;
 import com.carservice.message.DueVehicles;
 import com.carservice.shop.ShopRepository;
@@ -112,6 +113,7 @@ class MorningIT {
     @AfterEach
     void resetClock() {
         clock.reset();
+        switches.change(Feature.PHONE_NOTIFICATIONS, true, "Gata", UUID.randomUUID());
     }
 
     /** The mechanic has it, the owner sees all of the shop, and the third has nothing. */
@@ -400,6 +402,22 @@ class MorningIT {
         }
 
         assertThat(phones.saidOn(phoneOfIoana)).isEmpty();
+    }
+
+    /** Somebody has switched it off at eight, and on again at ten. Then it is no morning any more. */
+    @Test
+    void tellsNobodyWhileItIsSwitchedOffNorAfterwards() {
+        book("2027-01-12", "CONFIRMED", ioana);
+        switches.change(Feature.PHONE_NOTIFICATIONS, false, "Trimite prea mult", UUID.randomUUID());
+        job.tellEverybody();
+
+        clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
+        switches.change(Feature.PHONE_NOTIFICATIONS, true, "S-a reparat", UUID.randomUUID());
+        tellEverybody();
+
+        assertThat(phones.saidOn(phoneOfIoana)).isEmpty();
+        assertThat(phones.saidOn(phoneOfOwner)).isEmpty();
+        assertThat(movedOn(ioana)).isFalse();
     }
 
     @Test

@@ -5,6 +5,7 @@ import static com.carservice.support.Bodies.with;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carservice.common.Delivery;
+import com.carservice.feature.Feature;
 import com.carservice.feature.FeatureSwitches;
 import com.carservice.mail.Mailers;
 import com.carservice.shop.ShopRepository;
@@ -115,6 +116,7 @@ class MessageDeliveryIT {
     @AfterEach
     void resetClock() {
         clock.reset();
+        switches.change(Feature.CUSTOMER_MESSAGES, true, "Gata", UUID.randomUUID());
     }
 
     @Test
@@ -173,6 +175,28 @@ class MessageDeliveryIT {
 
         assertThat(state()).isEqualTo("FAILED GAVE_UP 1");
         server.takeAgain(email);
+    }
+
+    /** Of a run that had begun before. What waits may not be dropped, because it leaves once messages are on again. */
+    @Test
+    void leavesAMessageWaitingThatItFindsWhileMessagesAreSwitchedOff() {
+        messenger.planFor(owner.shopId());
+        List<DueMessage> due = queue.findDue();
+        switches.change(Feature.CUSTOMER_MESSAGES, false, "Furnizorul are probleme", UUID.randomUUID());
+
+        assertThat(due)
+                .filteredOn(message -> message.shopId().equals(owner.shopId()))
+                .singleElement()
+                .satisfies(message -> assertThat(TenantScope.inShop(
+                                message.shopId(),
+                                () -> outbox.take(
+                                        message.shopId(), message.id(), new SendingRun(Map.of(), queue.smsRoom()))))
+                        .isEmpty());
+        assertThat(state()).isEqualTo("WAITING 0");
+
+        switches.change(Feature.CUSTOMER_MESSAGES, true, "S-a reparat", UUID.randomUUID());
+        messenger.send();
+        assertThat(state()).isEqualTo("SENT 1");
     }
 
     @ParameterizedTest
