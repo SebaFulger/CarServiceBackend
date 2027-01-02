@@ -75,6 +75,27 @@ if [[ -n $copies && ! "$(setting BACKUP_PUBLIC_KEY) $(setting COPIES_ENDPOINT)" 
   echo "BACKUP_PUBLIC_KEY in $home/.env has to begin with age1, and COPIES_ENDPOINT has to be https:// and a name." >&2
   exit 1
 fi
+# The legal texts name who has the data (ADR 0031). The API knows its own settings, but neither of copies nor of Sentry in the web
+# app. Read by Compose, which knows about quotes.
+named() {
+  local value
+  value=$(compose config | sed -n "s/^      $1: //p")
+  [[ -n $value && $value != '""' ]]
+}
+wrong=()
+if [[ -n $copies ]] && ! named APP_LEGAL_BACKUPS; then
+  wrong+=("The legal texts do not say who has the copies of the backups. Set APP_LEGAL_BACKUPS in $home/api.env.")
+elif [[ -z $copies ]] && named APP_LEGAL_BACKUPS; then
+  wrong+=("The legal texts say who has copies of the backups, and there are none. Empty APP_LEGAL_BACKUPS in $home/api.env.")
+fi
+if [[ -n $(setting WEB_SENTRY_DSN) ]] && ! named APP_LEGAL_ERRORREPORTS; then
+  wrong+=("The legal texts do not say who gets the error reports of the web app. Set APP_LEGAL_ERRORREPORTS in $home/api.env.")
+fi
+# From then on real people read them.
+if [[ ${#wrong[@]} -gt 0 ]] && named APP_LEGAL_APPROVED; then
+  printf '%s\n' "${wrong[@]}" >&2
+  exit 1
+fi
 domain=$(setting SITE_DOMAIN)
 images=$(setting IMAGES)
 directory=$(setting ACME_DIRECTORY)
@@ -106,10 +127,10 @@ compose up --detach --wait --wait-timeout 60 --remove-orphans
 
 # The first certificate takes a moment, so this is patient.
 echo "Asking https://$domain"
-trust=()
+trust=(--proto '=https')
 if [[ $directory == https://acme-staging-v02.api.letsencrypt.org[:/]* ]]; then
   echo "The certificate is not checked: it comes from the test address of Let's Encrypt, and no browser trusts it."
-  trust=(--insecure)
+  trust+=(--insecure)
 fi
 for path in / /api/v1/auth/csrf; do
   curl "${trust[@]}" --fail --silent --show-error --output /dev/null --max-time 10 \
@@ -125,6 +146,7 @@ if [[ -z $copies ]]; then
 fi
 if [[ -z $alerts ]]; then echo "Nobody gets an email about an alert. See docs/runbook.md."; fi
 if [[ -z $(setting ALERTS_HEARTBEAT_URL) ]]; then echo "Nobody notices if this whole server is gone. See docs/runbook.md."; fi
+if [[ ${#wrong[@]} -gt 0 ]]; then printf '%s\n' "${wrong[@]}"; fi
 
 # Clean up, now that the release works. The last five backups of each kind stay, for 30 days at most. restore.sh makes
 # the third kind, and backups.sh looks after its own. Of the images, the last two releases stay: an older one is

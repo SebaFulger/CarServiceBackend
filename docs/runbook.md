@@ -252,7 +252,9 @@ any more, and the bucket has to be emptied by hand. The one of migration 16 forg
 next restore would bring them back. The one of migration 17 deletes which types of work every job was, the intervals of the
 templates and what each vehicle needs next. The one of migration 18 deletes the calendar of every shop, days off, opening
 hours and settings. The one of migration 19 deletes what customers were told, so after going forward again they would be told
-once more, unless every shop is held as `restore.sh` does it. If there is ever no other way, save the database first and ask the
+once more, unless every shop is held as `restore.sh` does it. The one of migration 25 switches on again everything that was switched
+off in `/admin`. The one of migration 26 deletes who has accepted the terms and when, which is the proof of the contract: save
+`terms_acceptances` first. If there is ever no other way, save the database first and ask the
 owner.
 
 **Going back further than one release, or after a migration that damaged data,** may need the backup from before the
@@ -1246,9 +1248,11 @@ page what is off, and since when.
 |---|---|
 | New shops | Nobody can register. Links that were sent work again afterwards, if their 48 hours are not over |
 | Messages to customers | None leaves and none is planned. What waits leaves afterwards |
-| SMS | Customers who agreed to email get that |
+| SMS | Customers who agreed to email get that. For those who agreed only to SMS the message is dropped and does not come later, and their shops see whom to call |
 | New photos and documents | What is there can be read. The phone apps keep new photos and try again |
 | Phone notifications | None is sent, and none is made up for later |
+
+**Right after messages are switched on again, `MessagesWait` can be true for a few minutes,** until what has waited is gone.
 
 The reason is kept for good, so write no name of a customer into it. A restore keeps the switches as they were last.
 
@@ -1259,6 +1263,10 @@ everything in `APP_LEGAL_...` is filled in, no text has a mark `[De verificat` a
 that a lawyer has approved. What is missing is in the log: `docker logs carservice-api-1 2>&1 | grep -i legal`. Until then no owner
 is asked to accept them, and **no real shop should use the platform.** Another company for hosting, email, files, copies or error
 reports has to be changed in `api.env` too, because the texts name it.
+
+The API cannot know of the copies of the backups and of Sentry in the web app, so `deploy.sh` compares these two with
+`APP_LEGAL_BACKUPS` and `APP_LEGAL_ERRORREPORTS`. While the texts are a draft it only says at the end what does not fit. **Once
+`APP_LEGAL_APPROVED` is set it refuses to deploy,** because then real people read the wrong names.
 
 ## Files
 
@@ -1381,8 +1389,8 @@ docker exec carservice-prometheus-1 promtool query instant http://127.0.0.1:9090
 | `CertificateExpires` | It ends in less than 10 days, and nginx should have renewed it | [Certificates](#certificates) |
 | `BackupMissing` | There is none of the last 6 hours, or nobody knows | [Back up and restore](#back-up-and-restore) |
 | `CopyMissing` | None of the last 6 hours is elsewhere. Only if copies are set up | The same, and [Copies elsewhere](#copies-elsewhere) |
-| `EmailsWait` | An email about an account could have left 15 minutes ago. Nobody gets a new password | The mail provider: `docker logs --since 1h carservice-api-1 \| grep -i mail`, then [Email](#email). Nothing is lost for a day |
-| `MessagesWait` | A message to a customer could have left more than an hour ago, and is still here | Were they stopped on purpose, with `APP_MESSAGES_SENDCRON`? The switch in `/admin` does not set this off. Otherwise the mail server or SMSAPI refuses, or the job stands still: `docker logs --since 2h carservice-api-1`, then the account of the provider. For SMS the most likely cause is that no money is left, see [SMS do not arrive](#sms-do-not-arrive). Nothing is lost for a day |
+| `EmailsWait` | An email about an account could have left 15 minutes ago. Nobody gets a new password | The mail provider: `docker logs --since 1h carservice-api-1 \| grep -i mail`, then [Email](#email). Nothing is lost for a day. **One mistyped address can do this too:** if the provider refuses it at once, that email is tried for a day, and the heartbeat stops for as long. Then the log names a refusal and other emails arrive |
+| `MessagesWait` | A message to a customer could have left more than an hour ago, and is still here | Were they stopped on purpose, with `APP_MESSAGES_SENDCRON`? The switch in `/admin` does not set this off, but for a few minutes after messages are on again it can be true. Otherwise the mail server or SMSAPI refuses, or the job stands still: `docker logs --since 2h carservice-api-1`, then the account of the provider. For SMS the most likely cause is that no money is left, see [SMS do not arrive](#sms-do-not-arrive). Nothing is lost for a day |
 | `MessagesWithoutAnswer` | In a day more than one message in a hundred got no clear answer, and at least three | The provider hangs, or the connection to it breaks. Look at `UNKNOWN` in [Messages to customers](#messages-to-customers), by channel, and for SMS at [SMS do not arrive](#sms-do-not-arrive). Nothing is sent again, so the shops have to call. If it goes on, stop the messages until the provider answers |
 | `SmsNearlyUsedUp` | All shops together have used 80 of 100 SMS that they may send in 24 hours | See who sends them, with the first list in [A shop sends nonsense](#a-shop-sends-nonsense). If one shop sends most of it, look at it there. If it is many and the owner of the platform agrees to the cost, raise `APP_MESSAGES_SMSPERDAY`: each 1,000 are 44 EUR more a day at most |
 
