@@ -127,10 +127,14 @@ these rules in a private repository, and the workflows stop without their keys. 
 
 ## Once: a server
 
-You need a machine with an **x86-64** processor, 4 GB of memory and 40 GB of disk (80 GB for 500 shops: with a million jobs
-each backup has 500 MB, and there are about 60 of them), with Ubuntu or Debian and
+You need a machine with an **x86-64** processor, 8 GB of memory and 80 GB of disk, with Ubuntu or Debian and
 [Docker from its own packages](https://docs.docker.com/engine/install/). The images are built for x86-64 only and do not
 run on ARM.
+
+All containers together may take 4.4 GB, and the rest is for the system. The database has 1.5 GB of that: with less, a million
+jobs do not fit into its cache, and a slow disk then makes a fifth of all requests fail. With a million jobs a backup has 500 MB,
+and there are about 60 of them. **A server with 4 GB is enough to try it or for a handful of shops,** but when every container
+takes all it may, the system ends one of them, and `MemoryOfServer` can be true in normal work.
 
 1. Point the domain to the server with an A record. **No AAAA record:** over IPv6 Docker hides the address of the
    client, and everyone would share one limit.
@@ -212,7 +216,9 @@ revision=$(ci/release-revision.sh ghcr.io/<owner> r42-1) &&
 
 A deploy downloads the images, saves the database, replaces the API and then nginx, and asks the site for a page and for
 an answer of the API. While the API starts again, requests get a 502: 8 seconds in the test. PostgreSQL keeps running,
-unless the release brings a newer one. If the download fails, or the release needs a setting that `api.env` does not
+unless the release brings a newer one or other settings for it, such as more memory. Then its container is made anew as well, and
+the site is away for 30 to 40 seconds with a million jobs in our test, perhaps twice as long on a small server. The data
+is in a volume and stays. The pages are slower for some minutes, until the cache is full again. Do that in the evening. If the download fails, or the release needs a setting that `api.env` does not
 have, nothing has changed. After any other failure it stops, shows the last lines of the logs and prints the command that
 goes back. Running it again is always safe.
 
@@ -1266,7 +1272,8 @@ or without `APP_SCANNER`, an upload is refused and everything else works. **Not 
    browser names `img-src`, this is the setting that is wrong.
 4. Decide about viruses. `APP_SCANNER=clamav` needs a clamd that the API can reach, at `APP_SCANNER_HOST`. In our
    test it took 1.1 GB, and 2.2 GB while it loaded new signatures, which it does every day. With a limit of 2 GB it was
-   killed, so give it 3. The rest of the stack may take 3.2, so the server needs 8. Our stack does not have a clamd yet.
+   killed, so give it 3. The rest of the stack may take 4.4, so a server with 8 is too small and it needs 16. Our stack does not have a
+   clamd yet.
    `APP_SCANNER=none` stores files without a scan. The owner has to agree to that in writing.
 5. Deploy, and attach a photo to a vehicle.
 
@@ -1292,7 +1299,7 @@ df -h /
 | The connection is closed at once, but only from one place | That address has 100 connections open, the most that nginx allows. The log of nginx says so, once a minute for each address, with the network it is in. Count them as below |
 | 429 | One address sent too much. Many people behind one address share its limits. The log of nginx has the status |
 | 500 | The log of the API has the cause, under the id of the request. All requests, after 5 seconds: the database is gone |
-| Everything is slow | Grafana: which route, whether requests wait for a database connection, whether the memory is full |
+| Everything is slow | Grafana: which route, whether requests wait for a database connection, whether the memory is full. If `docker stats --no-stream` shows the database at its limit and the disk is busy, its cache is too small: `docker update --memory 2g --memory-swap 2g carservice-db-1` gives it more at once, without an interruption, if the server has that much. The next deploy takes it back, so `deploy/compose.yaml` has to say it too |
 | No email arrives | [Email](#email) |
 | Customers get no messages | [Messages to customers](#messages-to-customers) |
 | Only uploads fail, with 503 | The storage or the scanner does not answer, or is not set: the log of the API, then [Files](#files) |
