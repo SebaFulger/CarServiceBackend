@@ -1,4 +1,6 @@
 # The stack on a server. deploy.sh runs it. The values come from /opt/carservice/.env and api.env.
+# The images of others have a hash, so that a server runs what ci/scan.sh has looked at, and gets an image that was built again
+# under the same version: Dependabot then brings another hash.
 name: carservice
 
 x-service: &service
@@ -62,7 +64,7 @@ services:
 
   db:
     <<: *service
-    image: postgres:16.16-alpine
+    image: postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     # The details and the statement of an error hold names, plates and emails, and none of those may be in a log.
     command: [postgres, -c, log_error_verbosity=terse, -c, log_min_error_statement=panic]
     networks: [data]
@@ -87,7 +89,7 @@ services:
   # Saves the database every night, and deletes each backup after 30 days, also one made by hand (ADR 0011).
   backups:
     <<: *service
-    image: postgres:16.16-alpine
+    image: postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     entrypoint: [/backups.sh]
     # The user that deploys, who owns the folder and has to read the files.
     user: ${DEPLOY_USER:?}
@@ -119,7 +121,7 @@ services:
 
   prometheus:
     <<: *service
-    image: prom/prometheus:v3.17.0
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     networks: [monitoring]
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
@@ -129,7 +131,7 @@ services:
 
   grafana:
     <<: *service
-    image: grafana/grafana:13.1.13
+    image: grafana/grafana:13.1.13@sha256:b70c572c5b5b7459672882971ad23481f4c35b4992332be77d1558858ef12645
     networks: [monitoring]
     # Reached through an SSH tunnel, see the runbook.
     ports: ["127.0.0.1:8430:3000"]

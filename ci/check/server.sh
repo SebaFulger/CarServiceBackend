@@ -27,6 +27,12 @@ ports=$(awk '$1 == "host_ip:" { ip = $2 } $1 == "target:" { target = $2 } $1 == 
 [[ $ports == "0.0.0.0:443:8443 0.0.0.0:80:8080 127.0.0.1:8430:3000" ]] || fail "a server opens other ports: $ports"
 ok "the compose file for servers loads and has its protections"
 
+for image in "$PROJECT-api" "$PROJECT-web"; do
+  found=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")
+  [[ -n $found && $found == "$VERSION" ]] || fail "$image says that it is version '$found' instead of $VERSION"
+done
+ok "the images know that they are version $VERSION"
+
 # Whoever has the token of the SMS provider can send at our cost.
 for container in $(docker ps --all --quiet --filter "label=com.docker.compose.project=$PROJECT-server") $(compose ps --all --quiet); do
   if grep -q "$SMS_TOKEN" <<<"$(docker inspect "$container")"; then holders+=$(docker inspect "$container" --format '{{.Name}} '); fi

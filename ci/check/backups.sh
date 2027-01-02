@@ -155,6 +155,7 @@ look || fail "a new server has no backup: $(cat "$ANSWERS/look")"
 # As on a new server, where the database that is replaced has nothing in it.
 restore "$(find "$backups" -name '*Z-nightly.dump')" || { cat "$ANSWERS/restore" >&2; fail "restore.sh does not work on an empty database"; }
 grep -q 'create-admin.sh <email>' "$ANSWERS/restore" || fail "nobody can sign in at /admin after a restore, and restore.sh does not say so: $(cat "$ANSWERS/restore")"
+grep -q 'There is no .*/removed-admins' "$ANSWERS/restore" || fail "nothing says which accounts of the platform were removed, and restore.sh does not say so: $(cat "$ANSWERS/restore")"
 rm "$backups"/*-restore.dump
 sql "INSERT INTO shops (id, name, phone, logo_key, currency, time_zone, status, version, created_at, updated_at)
      VALUES ('$shop', 'Before', '0744123456', '$logo', 'RON', 'Europe/Bucharest', 'ACTIVE', 0, now(), now());
@@ -284,6 +285,13 @@ sql "DELETE FROM appointments WHERE kind = 'TIME_OFF' AND right(mechanic_id::tex
      UPDATE appointments SET mechanic_id = NULL WHERE starts_at > now() AND right(mechanic_id::text, 2) IN ('11', '14')"
 # Of the accounts of the platform the first is removed, the second gets another password, and the third is new.
 on_server "$ANSWERS/server/releases/r1-1/create-admin.sh" --remove a1@restore.test >/dev/null || fail "create-admin.sh cannot remove an account"
+# Somebody has edited the list: the id is written in another way, and psql would take the last two lines as its own.
+removed=$ANSWERS/server/removed-admins
+{
+  printf ' %s\r\n\n' "$(tr '[:lower:]' '[:upper:]' <"$removed")"
+  printf '%s\n' marker-edited@restore.test '\.' 'delete from platform_admins;'
+} >"$removed.edited"
+mv "$removed.edited" "$removed"
 sql "UPDATE platform_admins SET password_hash = 'new' WHERE email = 'a2@restore.test'"
 admin 3
 share 3
@@ -312,6 +320,8 @@ restore "$good" || { cat "$ANSWERS/restore" >&2; fail "restore.sh did not work";
   || fail "after the backup colleagues have lost access and rights, or changed password and address, and after a restore they are: $(team "$shop")"
 [[ $(team "$opened") == 'u21 MECHANIC p21, u22 OWNER p22' ]] || fail "a shop whose owner has become a mechanic has after a restore: $(team "$opened")"
 [[ $(team "$suspended") == 'u31 OWNER inactive gone -, u32 OWNER p32' ]] || fail "a shop whose only owner was erased has after a restore: $(team "$suspended")"
+grep -q 'that are no id, and count for nothing: 3' "$ANSWERS/restore" || fail "the list of removed accounts has three lines that are no id, and restore.sh says: $(cat "$ANSWERS/restore")"
+if grep -q marker-edited "$ANSWERS/restore"; then fail "restore.sh shows a line of the list of removed accounts that can be an address"; fi
 [[ $(admins) == 'a2 new, before x' ]] || fail "one account of the platform was removed after the backup and one has another password, and after a restore there are: $(admins)"
 [[ $(calendar) == '1 nobody, 2 nobody, 3 16, 4 11, 6 16' ]] || fail "after a restore the calendar of colleagues who have lost access is: $(calendar)"
 [[ $(open_links) == '1, 1, 14' ]] || fail "links, invitations and new passwords that work after a restore: $(open_links)"

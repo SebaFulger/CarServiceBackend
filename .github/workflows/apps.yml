@@ -183,6 +183,10 @@ jobs:
     needs: android
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # Has the keys for signing. Only main can use it, see docs/runbook.md.
+    environment:
+      name: apps
+      deployment: false
     steps:
       - *checkout-api
       - name: Take the bundle
@@ -196,7 +200,7 @@ jobs:
           SHA256: ${{ needs.android.outputs.sha256 }}
         run: |
           if [[ -z $KEYSTORE ]]; then
-            echo "::notice title=Not signed::ANDROID_KEYSTORE is not set, so the bundle cannot go to Google Play, see docs/runbook.md."
+            echo "::notice title=Not signed::ANDROID_KEYSTORE is not set in the environment apps, so the bundle cannot go to Google Play, see docs/runbook.md."
             exit 0
           fi
           "CarService l/ci/sign-android.sh" CarService.aab "$SHA256" "CarService-$APP_VERSION.aab"
@@ -212,10 +216,14 @@ jobs:
   sign-ios:
     name: Sign for the App Store
     needs: ios
-    # Not in a step, as above: a runner with macOS that only finds out that there is no key would cost money too.
+    # Not in a step, as above: a runner with macOS that only finds out that there is no key would cost money too. GitHub looks at
+    # this before it opens the environment, so APPLE_TEAM is a variable of the repository.
     if: vars.APPLE_TEAM != ''
     runs-on: xcode-27
     timeout-minutes: 15
+    environment:
+      name: apps
+      deployment: false
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app
     steps:

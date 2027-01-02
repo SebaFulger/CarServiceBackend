@@ -97,9 +97,10 @@ for path in / /api/v1/auth/csrf; do
     --retry 12 --retry-delay 5 --retry-all-errors "https://$domain$path"
 done
 
-record deployed
+version=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$images/carservice-api:$tag")
+record "deployed ${version:-unknown}"
 trap - EXIT
-echo "$tag is running."
+echo "$tag is running, version ${version:-unknown}."
 
 # Clean up, now that the release works. The last five backups of each kind stay, for 30 days at most. restore.sh makes
 # the third kind, and backups.sh looks after its own. Of the images, the last two releases stay: an older one is

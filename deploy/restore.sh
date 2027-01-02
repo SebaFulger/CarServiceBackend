@@ -278,11 +278,23 @@ SQL
 # is taken from the newest one that has another than this backup and was saved after it.
 saved_at() { in_database pg_restore --list <"$1" | grep '^; *Archive created at ' | sed 's/.*created at //'; }
 keep_admins() {
-  local removed known there since rows at replaced passwords left
+  local removed known there id lines others since rows at replaced passwords left
   known=$(sql --dbname carservice --command "SELECT to_regclass('platform_admins') IS NOT NULL")
   if [[ $known != t ]]; then return; fi
   there=
-  if [[ -f $home/removed-admins ]]; then there=$(sort -u "$home/removed-admins"); fi
+  if [[ -f $home/removed-admins ]]; then
+    # Somebody may have edited it, and psql would carry out a line that is a command. Such a line is not shown, because it can
+    # be an address.
+    id='([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})?'
+    lines=$(export LC_ALL=C && tr -d ' \t\r' <"$home/removed-admins" | sed '/^$/d' | sort -u)
+    there=$(LC_ALL=C grep -Exi "$id" <<<"$lines" || true)
+    others=$(LC_ALL=C grep -cvExi "$id" <<<"$lines" || true)
+    if [[ $others != 0 ]]; then
+      echo "Lines in $home/removed-admins that are no id, and count for nothing: $others. The accounts they stand for can be back."
+    fi
+  else
+    echo "There is no $home/removed-admins. If an account of the platform was ever removed here, or on a server that was lost, it can be back."
+  fi
   removed=$(with_carried 'id uuid' "$there" <<'SQL'
 WITH gone AS (DELETE FROM platform_admins USING carried WHERE platform_admins.id = carried.id RETURNING 1) SELECT count(*) FROM gone;
 SQL

@@ -32,6 +32,8 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # Has the key of the server. Only main can use it, see docs/runbook.md.
+    environment: production
     env:
       TAG: ${{ inputs.tag }}
     steps:
@@ -59,10 +61,16 @@ jobs:
         working-directory: CarService l
         run: |
           revision=$(ci/release-revision.sh "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" "$TAG")
+          version=$(git show "$revision:CHANGELOG.md" | ci/version.sh)
+          if [[ $version == unreleased ]]; then
+            echo "::error title=No version::The changelog of $TAG begins with Unreleased. Give it a number, see docs/runbook.md, and take the release that is made from that."
+            exit 1
+          fi
+          echo "$TAG is version $version." | tee -a "$GITHUB_STEP_SUMMARY"
           git switch --detach "$revision"
       - name: Deploy
         env:
-          SSH_TARGET: ${{ vars.PRODUCTION_HOST }}
-          SSH_KNOWN_HOSTS: ${{ vars.PRODUCTION_KNOWN_HOSTS }}
-          SSH_KEY: ${{ secrets.PRODUCTION_SSH_KEY }}
+          SSH_TARGET: ${{ vars.HOST }}
+          SSH_KNOWN_HOSTS: ${{ vars.KNOWN_HOSTS }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
         run: '"CarService l/ci/deploy-over-ssh.sh" "$TAG"'

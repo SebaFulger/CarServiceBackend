@@ -19,6 +19,10 @@ DEPLOY_USER=$(id -u):$(id -g)
 export DEPLOY_USER
 export WEB_PORT=29201 MAIL_PORT=29202 STORAGE_PORT=29203 GRAFANA_PORT=29204 HTTPS_PORT=29205
 
+# Goes on the images.
+VERSION=$(ci/version.sh <CHANGELOG.md)
+export VERSION
+
 for project in "$PROJECT" "$PROJECT-server"; do
   if [[ -n $(docker ps --all --quiet --filter "label=com.docker.compose.project=$project") ]]; then
     echo "Another check is running. If it was killed: docker compose --project-name $project down --volumes" >&2

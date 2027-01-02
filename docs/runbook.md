@@ -31,8 +31,9 @@ Nothing of this can be in the repository. The steps are in the two sections afte
 | A server with an x86-64 processor for staging, and one for production | |
 | A domain for each, with an A record and **no AAAA record** | `SITE_DOMAIN` in `.env` on the server |
 | Two deploy keys, so that each repository can read the other one | `WEB_REPO_KEY` in the API's repository, `API_REPO_KEY` in the web repository, each under Actions **and** under Dependabot |
-| An SSH key for each server | Secrets `STAGING_SSH_KEY`, `PRODUCTION_SSH_KEY` in the API's repository |
-| The addresses and host keys of the servers | Variables `STAGING_HOST`, `STAGING_KNOWN_HOSTS`, `PRODUCTION_HOST`, `PRODUCTION_KNOWN_HOSTS` in the API's repository |
+| Protection of `main` and three environments on GitHub, see [Once: GitHub](#once-github) | Settings of both repositories |
+| An SSH key for each server | Secret `SSH_KEY` in the environments `staging` and `production` of the API's repository |
+| The address and the host key of each server | Variables `HOST` and `KNOWN_HOSTS` in the same environment |
 | A personal access token (classic) with only `read:packages` | `docker login` on each server |
 | Passwords and a signing key | `.env` and `api.env` on each server |
 | An account with an email provider in the EU, see [Email](#email) | `SPRING_MAIL_...`, `APP_MAIL_FROM` in `api.env` |
@@ -41,14 +42,13 @@ Nothing of this can be in the repository. The steps are in the two sections afte
 | If they should get them by SMS too, an account at SMSAPI, and a decision about what it may cost: 44 EUR a day at most, as it is set | `APP_SMS_...` in `api.env` |
 | For photos and documents, storage in the EU, see [Files](#files) | `APP_STORAGE_...`, `APP_SCANNER` in `api.env`, `WEB_FILES_ORIGIN` in `.env` |
 | If wanted, two Sentry projects | `API_SENTRY_DSN`, `WEB_SENTRY_DSN` in `.env` |
-| For the phone apps, accounts at Apple and Google and three keys, see [The phone apps](#the-phone-apps) | Secrets and variables in the API's repository, `WEB_APP_ID`, `WEB_APPLE_TEAM`, `WEB_ANDROID_CERTIFICATE` in `.env` |
+| For the phone apps, accounts at Apple and Google and three keys, see [The phone apps](#the-phone-apps) | Secrets in the environment `apps` and variables in the API's repository, `WEB_APP_ID`, `WEB_APPLE_TEAM`, `WEB_ANDROID_CERTIFICATE` in `.env` |
 | If the apps should get notifications, one more key from each of the two, see [Notifications](#notifications) | `APP_PUSH_...` in `api.env` |
 
-Without `STAGING_HOST`, a release is published and a notice says that it was not deployed. Without a mail server nothing
+Without `HOST` in the environment `staging`, a release is published and a notice says that it was not deployed. Without a mail server nothing
 can be deployed. Without a storage everything works except uploads.
 
-**The owner's GitHub account needs a second factor.** Whoever can write to the API's repository can deploy to production
-and read the SSH keys.
+**The owner's GitHub account needs a second factor.** Whoever can write to the API's repository can deploy to production.
 
 ## Once: GitHub
 
@@ -67,6 +67,60 @@ ssh-keygen -t ed25519 -N '' -C 'CarService CI, reads the API repository' -f api_
 A pull request from Dependabot sees only the secrets under Dependabot. Without the key its checks fail in the first
 step. Delete the four files afterwards.
 
+### Protect `main` and the keys
+
+**Before the first merge to `main`, and before any key of a server or a store is on GitHub.** A push to `main` publishes a
+release, and a workflow on any branch can read the secrets of the repository. Not tried yet: only the owner can change these
+settings.
+
+1. **`main`, in both repositories.** Settings, Rules, Rulesets, New ruleset, New branch ruleset:
+
+   | Field | Value |
+   |---|---|
+   | Ruleset name, Enforcement status | `main`, **Active** (it is Disabled at first) |
+   | Bypass list | Empty |
+   | Target branches | Add target, Include default branch |
+   | Restrict deletions, Block force pushes | On |
+   | Require a pull request before merging | On, with 0 approvals: nobody can approve their own |
+   | Require status checks to pass | On. Add each name below. They can be found once they have run |
+
+   | Repository | Checks |
+   |---|---|
+   | API | `Choose the web commit`, `API`, `Web app`, `Scan`, `Full stack`, `Months in two shops` |
+   | Web | `Choose the API commit`, `Web app`, `Scan`, `Full stack`, `Months in two shops`, `Android` |
+
+   **Add all of them, not only the last ones.** If one fails, GitHub skips those that wait for it, and takes a check that was
+   skipped for one that passed. Leave out `Scan the images of others`: it fails for what only their makers can repair.
+2. **Environments, in the API's repository only.** Settings, Environments, New environment, three times: `staging`,
+   `production` and `apps`. If one is there already, a workflow has made it, **without any rule:** open it. In each, under
+   Deployment branches and tags, choose "Selected branches and tags", then Add deployment branch or tag rule, Ref type
+   Branch, `main`. Take away "Allow administrators to bypass configured protection rules". **No required reviewers:** the
+   workflow Backups uses `staging` and `production` every morning and would wait for them.
+
+   | Environment | Secrets | Variables |
+   |---|---|---|
+   | `staging`, `production` | `SSH_KEY` | `HOST`, `KNOWN_HOSTS`, see [Once: a server](#once-a-server) |
+   | `apps` | `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD`, `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, see [The phone apps](#the-phone-apps) | |
+
+   Put none of these under Secrets and variables of the repository, where every branch could read them. `WEB_REPO_KEY` and
+   `GOOGLE_SERVICES_JSON` stay there: the first only reads what is public and is needed in pull requests, and everybody finds
+   the second in the app.
+3. **People from outside, in both repositories.** Settings, Actions, General, under "Approval for running fork pull request
+   workflows from contributors": "Require approval for all external contributors", and Save. Under Workflow permissions:
+   "Read repository contents and packages permissions".
+4. **Look at the result,** signed in to `gh` as the owner. Each environment has to say `main`, and the rules have to be
+   `deletion`, `non_fast_forward`, `pull_request` and `required_status_checks`:
+
+   ```bash
+   for name in staging production apps; do
+     gh api "repos/<owner>/<repository of the API>/environments/$name/deployment-branch-policies" --jq '.branch_policies[].name'
+   done
+   gh api repos/<owner>/<repository>/rules/branches/main --jq '.[].type'    # for both
+   ```
+
+**Both repositories have to stay public,** or the account needs GitHub Pro. On the free plan GitHub ignores environments and
+these rules in a private repository, and the workflows stop without their keys. Logs and the files of a run are public too.
+
 ## Once: a server
 
 You need a machine with an **x86-64** processor, 4 GB of memory and 40 GB of disk, with Ubuntu or Debian and
@@ -83,7 +137,7 @@ run on ARM.
    sudo install -d -o deploy -g deploy -m 750 /opt/carservice
    ```
 
-4. Make a key for the deploys. Its private half goes in `STAGING_SSH_KEY`, or `PRODUCTION_SSH_KEY`. `STAGING_HOST` is
+4. Make a key for the deploys. Its private half is `SSH_KEY` in the environment `staging` or `production`. `HOST` is
    `deploy@` and the address of the server.
 
    ```bash
@@ -97,7 +151,7 @@ run on ARM.
    restrict ssh-ed25519 AAAA... CarService CI, deploys
    ```
 
-5. Put the line that this prints in `STAGING_KNOWN_HOSTS`. Compare its fingerprint with the one the server shows on the
+5. Put the line that this prints in `KNOWN_HOSTS`. Compare its fingerprint with the one the server shows on the
    console of the provider, so that nobody can stand in between.
 
    ```bash
@@ -129,8 +183,12 @@ run on ARM.
 **Staging** gets every release by itself: after a merge to `main`, and after "Run workflow" of CI on `main`. Press that
 after a merge in the web repository, because it does not start a release. The weekly run only tests and scans.
 
-**Production:** in the API's repository open Actions, Production, Run workflow, and type the tag twice. The tag is on the
-summary page of the CI run.
+**Production:** first give the release a version. In `CHANGELOG.md` of the API's repository turn `## Unreleased` into a number
+and the day, such as `## 1.4.0 - 2027-03-01`, and merge that. The first number rises when people have to do something, such as
+an update of the apps that is enforced, the second with something new, the third with repairs. Then open Actions, Production,
+Run workflow, and type the tag of the release that this merge has made, twice. The tag and its version are on the summary page
+of the CI run. **A release that is still "Unreleased" is refused.** Whoever changes something next puts a new `## Unreleased`
+on top.
 
 **By hand,** on the server, if its files are already in `releases/`:
 
@@ -484,7 +542,7 @@ Change the file, then deploy the release that is running once more. Only what us
 | `APP_PUSH_APNS_KEY`, `APP_PUSH_FCM_CREDENTIALS` | Make a second key as in [Notifications](#notifications), for Apple with its new `APP_PUSH_APNS_KEY_ID`. Remove the old one at Apple or Google after the deploy. **If it has leaked,** remove it first: until the deploy phones get no notifications, and nothing else is missing |
 | `ANDROID_KEYSTORE`, `APPLE_API_KEY` | No deploy, see [If a key of the apps is lost or leaked](#if-a-key-of-the-apps-is-lost-or-leaked) |
 | The password of a platform admin | No deploy, see [Accounts for the platform](#accounts-for-the-platform) |
-| Deploy keys, SSH keys | Make the new one as above, replace the secret, then remove the old public half |
+| Deploy keys, SSH keys | Make the new one as above, replace the secret, for a server `SSH_KEY` in its environment, then remove the old public half |
 
 ## Certificates
 
@@ -711,9 +769,9 @@ building and signing the iPhone app takes about fifteen: close to one dollar for
 | What | Where to get it | Where it goes in the API's repository |
 |---|---|---|
 | Addresses of the server | `https://` and `SITE_DOMAIN`, and `WEB_FILES_ORIGIN`, from its `.env` | Variables `STAGING_ORIGIN`, `STAGING_FILES_ORIGIN`, `PRODUCTION_ORIGIN`, `PRODUCTION_FILES_ORIGIN` |
-| Key for uploads to Google Play | Made below | Secrets `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD` |
-| Team ID of Apple | [developer.apple.com](https://developer.apple.com/account), Membership details | Variable `APPLE_TEAM` |
-| Key for App Store Connect, with the role Admin | App Store Connect, Users and Access, Integrations, Team Keys. The file can be downloaded once | Secrets `APPLE_API_KEY` (the whole text of the file), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` |
+| Key for uploads to Google Play | Made below | Environment `apps`, secrets `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD` |
+| Team ID of Apple | [developer.apple.com](https://developer.apple.com/account), Membership details | Variable `APPLE_TEAM` of the repository, not of the environment |
+| Key for App Store Connect, with the role Admin | App Store Connect, Users and Access, Integrations, Team Keys. The file can be downloaded once | Environment `apps`, secrets `APPLE_API_KEY` (the whole text of the file), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` |
 | If Android should get notifications, `google-services.json` | Firebase, project settings, with an app for `ro.carservice.app` and one for `ro.carservice.app.staging` | Secret `GOOGLE_SERVICES_JSON` (the whole text) |
 | If wanted, a Sentry project for the apps | | Variable `APP_SENTRY_DSN` |
 | The number of the app in the App Store, once it has one | App Store Connect, App Information, Apple ID | Variable `APP_STORE_ID`. Only the app for production gets it |
@@ -740,7 +798,7 @@ Then add the app by hand at both. For staging it is an app of its own, with `.st
 
 1. Deploy a release to production. The workflow asks the server which one runs, and stops if it is another.
 2. In the API's repository open Actions, Apps, Run workflow. Give it the tag of that release, the new version, such as
-   `1.4.0`, and the server.
+   `1.4.0`, and the server. The version is the one of that release.
 3. The files are at the bottom of the page of the run, for 14 days. The free plan keeps 500 MB for everything, and a run
    takes a good part of it. If a job says that the storage is full, delete the files of older runs on their pages:
 
@@ -1110,8 +1168,9 @@ docker exec carservice-db-1 psql -U postgres carservice -c "SELECT email, create
 ```
 
 **Remove one only with this command.** It notes the id in `/opt/carservice/removed-admins`, and only so a restore knows that the
-account must not come back. If the server was lost, this file is lost too. **Then look at the list after the restore:** accounts
-that were removed after the backup are back, and passwords are the ones from then.
+account must not come back. `restore.sh` takes only ids from this file, and says how many other lines it has found, or that there is
+no file. If the server was lost, this file is lost too. **Then look at the list after the restore:** accounts that were removed
+after the backup are back, and passwords are the ones from then.
 
 ## Files
 
@@ -1232,6 +1291,12 @@ A new major version comes alone, and for PostgreSQL, Java and Node it does not c
 
 The weekly run fails when one of our libraries or a package of Alpine has a known serious vulnerability. If there is no
 fix yet, `.trivyignore.yaml` can accept it for up to 90 days, with a reason.
+
+**`Scan the images of others` looks at PostgreSQL, Prometheus and the rest of `deploy/compose.yaml`,** every week and when a
+pull request changes one of them. It fails for what is High or Critical and has a repair, and holds up nothing else. First look
+for a newer patch release, which Dependabot brings by itself. If there is none yet, read what the vulnerability needs. If that
+cannot happen here, write it down in `ci/services.trivyignore.yaml`, for up to 90 days. If it can, switch the service off until
+there is a repair: shops can work without Prometheus and Grafana. The same on your own machine: `ci/scan.sh services`.
 
 **It does not see nginx itself and the Java runtime.** The only sign that one of them has an update is the pull request
 of Dependabot for the base image, in the web repository for nginx and in the API's for Java. Merge it within days, then

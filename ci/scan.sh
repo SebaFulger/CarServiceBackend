@@ -2,17 +2,19 @@
 # Looks for secrets, known vulnerabilities and mistakes in scripts and workflows.
 #   scan.sh source <repository>   its commits, dependencies, scripts and workflows
 #   scan.sh image <image>         everything inside an image
-# Exceptions are in .gitleaksignore and .trivyignore.yaml of the repository, and for both images in the ones here.
+#   scan.sh services [<commit>]   the images on a server that others make. With a commit only those that it does not have
+# Exceptions are in .gitleaksignore and .trivyignore.yaml of the repository, and for both images in the ones here. Those for the
+# images of others are in ci/services.trivyignore.yaml, so that they never hide something in ours.
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 run() { docker compose --file "$here/compose.yaml" run --rm --no-TTY "$@"; }
-# A vulnerability without a fix counts as well.
+# In our own images a vulnerability without a fix counts as well.
 trivy() {
   local kind=$1
   shift
   run trivy "$kind" --quiet --table-mode detailed --severity HIGH,CRITICAL --exit-code 1 \
-    --ignorefile .trivyignore.yaml "$@"
+    --ignorefile .trivyignore.yaml "$@" || return
   echo "Trivy found nothing in $kind."
 }
 
@@ -39,6 +41,7 @@ case ${1-} in
     SOURCE=$(cd "$2" && pwd)
     export SOURCE
     check_exceptions "$SOURCE/.trivyignore.yaml"
+    check_exceptions "$here/services.trivyignore.yaml"
     run gitleaks git --no-banner --redact .
     # Not pom.xml: Trivy would ask Maven Central for every library and is soon refused. The scan of the image has
     # the libraries that we ship.
@@ -58,8 +61,36 @@ case ${1-} in
     # The packages of Alpine and the Java libraries. Trivy knows nothing about nginx itself and the Java runtime.
     trivy image --scanners vuln --input image.tar
     ;;
+  services)
+    SOURCE=$(mktemp -d)
+    export SOURCE
+    trap 'rm -rf "$SOURCE"' EXIT
+    cp "$here/services.trivyignore.yaml" "$SOURCE/.trivyignore.yaml"
+    check_exceptions "$SOURCE/.trivyignore.yaml"
+    services() { sed -nE '/\$\{IMAGES/!s/^ *image: *//p' | sort -u; }
+    images=$(services <"$here/../deploy/compose.yaml")
+    if [[ -n ${2-} ]]; then
+      git -C "$here/.." rev-parse --verify --quiet "$2^{commit}" >/dev/null || { echo "There is no commit $2." >&2; exit 1; }
+      # Nothing, if that commit had no servers yet.
+      before=$(git -C "$here/.." show "$2:deploy/compose.yaml" 2>/dev/null || true)
+      images=$(comm -23 <(echo "$images") <(services <<<"$before"))
+      if [[ -z $images ]]; then
+        echo "$2 has the same images of others."
+        exit
+      fi
+    fi
+    status=0
+    while IFS= read -r image; do
+      echo "--- $image"
+      # Only what has a repair, because for the rest nobody can do anything. And what the servers run, also on a Mac.
+      # gosu is in the image of PostgreSQL and is built with an old Go for years. It only changes the user before the database
+      # starts, and reads nothing from a network.
+      trivy image --scanners vuln --ignore-unfixed --platform linux/amd64 --skip-files usr/local/bin/gosu "$image" </dev/null || status=1
+    done <<<"$images"
+    exit "$status"
+    ;;
   *)
-    echo "Usage: scan.sh source <repository> | image <image>" >&2
+    echo "Usage: scan.sh source <repository> | image <image> | services [<commit>]" >&2
     exit 2
     ;;
 esac
