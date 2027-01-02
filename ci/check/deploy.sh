@@ -12,6 +12,10 @@ cp -R deploy/. "$release"
 # Compose waits for the containers that it is told, or for all, and here there is no backup of the last hours and never will be.
 cat >"$home/bin/docker" <<SCRIPT
 #!/usr/bin/env bash
+if [[ -e "$home/no-room" && " \$* " == *" run "* ]]; then
+  echo "failed to create network: all predefined address pools have been fully subnetted, see the URL of Docker" >&2
+  exit 1
+fi
 case " \$* " in
   *" config "* | *" run "*" alertmanager check "*) exec "$(type -P docker)" "\$@" ;;
   *State.Health.Status*) cat "$home/health" ;;
@@ -90,8 +94,12 @@ stops_early() {
   if grep -q geheim "$home/says"; then fail "deploy.sh shows the address of the heartbeat, which is a secret"; fi
 }
 stops_early 'missing port' ALERTS_SMTP_HOST=smtp.example
-stops_early 'ALERTS_HEARTBEAT_URL has to be' ALERTS_HEARTBEAT_URL=beat.example/geheim
-stops_early 'ALERTS_HEARTBEAT_URL has to be' 'ALERTS_HEARTBEAT_URL=https://beat .example/geheim'
+stops_early 'does not take ALERTS_HEARTBEAT_URL' ALERTS_HEARTBEAT_URL=beat.example/geheim
+stops_early 'does not take ALERTS_HEARTBEAT_URL' 'ALERTS_HEARTBEAT_URL=https://beat .example/geheim'
+touch "$home/no-room"
+stops_early 'did not run. To see why' ALERTS_SERVER=nothing-wrong
+if grep -q 'does not take' "$home/says"; then fail "deploy.sh blames the settings, and the check did not run: $(cat "$home/says")"; fi
+rm "$home/no-room"
 ok "deploy.sh stops before it changes anything if Alertmanager does not take its settings"
 
 hints '' "$named"

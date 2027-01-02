@@ -107,11 +107,14 @@ compose pull --quiet --policy missing
 # With a wrong setting Alertmanager ends at once, again and again, and nobody would hear of it. Without the address of the
 # heartbeat in what it says: that is a secret, and everybody can read what a workflow prints.
 if ! said=$(compose run --rm --no-deps --no-TTY alertmanager check 2>&1); then
-  echo "Alertmanager does not take the ALERTS_... in $home/.env:" >&2
-  if [[ $said == *URL* ]]; then
-    echo "ALERTS_HEARTBEAT_URL has to be a whole address, with https:// in front." >&2
+  reason=$(sed -n 's/.*FAILED: //p' <<<"$said")
+  if [[ -z $reason ]]; then
+    echo "The check of the settings for alerts did not run. To see why, on the server:" >&2
+    echo "cd $PWD && RELEASE=$tag DEPLOY_USER=$DEPLOY_USER docker compose --env-file $home/.env run --rm --no-deps alertmanager check" >&2
+  elif [[ $reason == *URL* ]]; then
+    echo "Alertmanager does not take ALERTS_HEARTBEAT_URL in $home/.env. It has to be a whole address, with https:// in front." >&2
   else
-    sed -n 's/.*FAILED: //p' <<<"$said" >&2
+    echo "Alertmanager does not take the ALERTS_... in $home/.env: $reason" >&2
   fi
   exit 1
 fi
