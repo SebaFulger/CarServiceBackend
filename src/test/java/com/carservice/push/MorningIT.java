@@ -6,6 +6,7 @@ import static com.carservice.support.Bodies.newVehicle;
 import static com.carservice.support.Bodies.settingsChange;
 import static com.carservice.support.Bodies.with;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.carservice.appointment.WorkingDays;
 import com.carservice.feature.Feature;
@@ -21,6 +22,7 @@ import com.carservice.support.Session;
 import com.carservice.support.TestClock;
 import com.carservice.support.TestShops;
 import com.carservice.tenancy.TenantScope;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HashMap;
@@ -410,6 +412,8 @@ class MorningIT {
         book("2027-01-12", "CONFIRMED", ioana);
         switches.change(Feature.PHONE_NOTIFICATIONS, false, "Trimite prea mult", UUID.randomUUID());
         job.tellEverybody();
+        // Before the clock moves on, because what runs in another thread asks for the time again.
+        await().during(Duration.ofMillis(500)).until(() -> !movedOn(ioana));
 
         clock.moveTo(Instant.parse("2027-01-12T08:00:00Z"));
         switches.change(Feature.PHONE_NOTIFICATIONS, true, "S-a reparat", UUID.randomUUID());
