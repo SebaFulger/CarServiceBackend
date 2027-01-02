@@ -99,6 +99,12 @@ groups:
         for: 5m
         labels: { severity: now }
         annotations: { summary: "An email about an account could have left 15 minutes ago and is still here." }
+      # One address that is refused is trouble of that person. But if nothing else gets through either, it is most likely a setting of
+      # ours. The heartbeat goes on, because a stranger with one mistyped address must not be able to stop it.
+      - alert: EmailsRefused
+        expr: max(carservice_emails_refused_seconds{job="api"}) > 1800
+        labels: { severity: soon }
+        annotations: { summary: "The mail server refuses emails about accounts, and has taken none since." }
       # Only counts while messages may leave, so a night does not set it off.
       - alert: MessagesWait
         expr: max(carservice_messages_waiting_seconds{job="api"}) > 3600

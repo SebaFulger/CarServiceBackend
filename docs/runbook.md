@@ -1342,7 +1342,7 @@ ssh -N -L 8430:127.0.0.1:8430 deploy@<server>
 
 ### Alerts
 
-Prometheus looks at 18 rules all the time. Alertmanager writes an email as soon as one is true, and another one when it is over.
+Prometheus looks at 19 rules all the time. Alertmanager writes an email as soon as one is true, and another one when it is over.
 What is under "now" comes again every 4 hours, the rest once a day (ADR 0029). **Without `ALERTS_TO` nobody is written to,** and
 every deploy says so. Not tried yet with a real mail provider or a real service outside.
 
@@ -1393,7 +1393,8 @@ docker exec carservice-prometheus-1 promtool query instant http://127.0.0.1:9090
 | `CertificateExpires` | It ends in less than 10 days, and nginx should have renewed it | [Certificates](#certificates) |
 | `BackupMissing` | There is none of the last 6 hours, or nobody knows | [Back up and restore](#back-up-and-restore) |
 | `CopyMissing` | None of the last 6 hours is elsewhere. Only if copies are set up | The same, and [Copies elsewhere](#copies-elsewhere) |
-| `EmailsWait` | An email about an account could have left 15 minutes ago. Nobody gets a new password | The mail provider: `docker logs --since 1h carservice-api-1 \| grep -i mail`, then [Email](#email). Nothing is lost for a day. **One mistyped address can do this too, and stop the heartbeat for a day:** if the provider refuses it only for now, or without the code for a mailbox that does not exist, it is tried for a day. Then the log names a refusal and other emails arrive |
+| `EmailsWait` | An email about an account could have left 15 minutes ago, and the mail server says nothing about its address. Nobody gets a new password | The mail provider: `docker logs --since 1h carservice-api-1 \| grep -i mail`, then [Email](#email). Nothing is lost for a day |
+| `EmailsRefused` | For 30 minutes the mail server has refused an email about an account because of its address, and has accepted no other since | Most likely a setting of ours: a sender that the provider does not know, a domain that is not confirmed, or a quota that is used up. The log names the answer: `docker logs --since 1h carservice-api-1 \| grep 'could not be sent'`. If it is one mistyped address on a quiet day, the next email that gets through ends it. The heartbeat goes on |
 | `MessagesWait` | A message to a customer could have left more than an hour ago, and is still here | Were they stopped on purpose, with `APP_MESSAGES_SENDCRON`? The switch in `/admin` does not set this off, but for a few minutes after messages are on again it can be true. Otherwise the mail server or SMSAPI refuses, or the job stands still: `docker logs --since 2h carservice-api-1`, then the account of the provider. For SMS the most likely cause is that no money is left, see [SMS do not arrive](#sms-do-not-arrive). Nothing is lost for a day |
 | `MessagesWithoutAnswer` | In a day more than one message in a hundred got no clear answer, and at least three | The provider hangs, or the connection to it breaks. Look at `UNKNOWN` in [Messages to customers](#messages-to-customers), by channel, and for SMS at [SMS do not arrive](#sms-do-not-arrive). Nothing is sent again, so the shops have to call. If it goes on, stop the messages until the provider answers |
 | `SmsNearlyUsedUp` | All shops together have used 80 of 100 SMS that they may send in 24 hours | See who sends them, with the first list in [A shop sends nonsense](#a-shop-sends-nonsense). If one shop sends most of it, look at it there. If it is many and the owner of the platform agrees to the cost, raise `APP_MESSAGES_SMSPERDAY`: each 1,000 are 44 EUR more a day at most |

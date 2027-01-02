@@ -38,6 +38,7 @@ node_filesystem_avail_bytes{job="server",mountpoint="/metrics"} / node_filesyste
 time() - carservice_backup_last_seconds{job="server"} < 6 * 3600
 time() - carservice_copy_last_seconds{job="server"} < 6 * 3600
 carservice_emails_waiting_seconds{job="api"}
+carservice_emails_refused_seconds{job="api"}
 carservice_messages_waiting_seconds{job="api"}
 carservice_messages_total{job="api",outcome="unknown"}
 carservice_messages_sms_day_ratio{job="api"}
