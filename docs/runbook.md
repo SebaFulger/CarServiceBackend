@@ -1299,7 +1299,7 @@ df -h /
 | The connection is closed at once, but only from one place | That address has 100 connections open, the most that nginx allows. The log of nginx says so, once a minute for each address, with the network it is in. Count them as below |
 | 429 | One address sent too much. Many people behind one address share its limits. The log of nginx has the status |
 | 500 | The log of the API has the cause, under the id of the request. All requests, after 5 seconds: the database is gone |
-| Everything is slow | Grafana: which route, whether requests wait for a database connection, whether the memory is full. If `docker stats --no-stream` shows the database at its limit and the disk is busy, its cache is too small: `docker update --memory 2g --memory-swap 2g carservice-db-1` gives it more at once, without an interruption, if the server has that much. The next deploy takes it back, so `deploy/compose.yaml` has to say it too |
+| Everything is slow | Grafana: which route, whether requests wait for a database connection, whether the memory is full. If `docker stats --no-stream` shows the database at its limit and the disk is busy, its cache is too small: `docker update --memory 2g --memory-swap 2g carservice-db-1` gives it more at once, without an interruption, if the server has that much. That is lost when the container is made anew, so `deploy/compose.yaml` has to say it too |
 | No email arrives | [Email](#email) |
 | Customers get no messages | [Messages to customers](#messages-to-customers) |
 | Only uploads fail, with 503 | The storage or the scanner does not answer, or is not set: the log of the API, then [Files](#files) |
