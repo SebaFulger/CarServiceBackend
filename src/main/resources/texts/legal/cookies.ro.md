@@ -9,9 +9,10 @@ CarService folosește doar ce îi trebuie ca să meargă. Nu avem cookie-uri de 
 |---|---|---|
 | refresh_token (cookie) | Te ține în cont. Îl poate citi doar serverul nostru | 14 zile de la ultima folosire, cel mult 90. Dispare când ieși din cont |
 | XSRF-TOKEN (cookie) | Oprește alte site-uri să facă ceva în numele tău | Până închizi browserul |
-| carservice.session (memoria browserului) | Ține minte că ești în cont, ca pagina să nu întrebe degeaba serverul. Este un număr la întâmplare | Până ieși din cont |
+| carservice.session (memoria browserului) | Ține minte că ești în cont, ca pagina să nu întrebe degeaba serverul. Este un cod, fără numele tău | Până ieși din cont |
+| carservice.unsent (memoria filei) | Ține minte pe ce pagini ai poze care nu s-au trimis încă, ca să te anunțe dacă s-au pierdut. Are codul contului tău și adresele paginilor | Până se trimit, până închizi anunțul sau până închizi fila |
 | carservice.language (memoria browserului) | Limba aleasă | Până o ștergi tu din browser |
-| carservice.theme (memoria browserului) | Tema deschisă sau închisă | Până o ștergi tu din browser |
+| carservice.theme (memoria browserului) | Tema deschisă sau închisă, dacă ai ales una | Până alegi din nou tema dispozitivului sau o ștergi din browser |
 
 Cookie-urile se pun când intri în cont, sau când ai fost deja în cont. Cine doar citește site-ul nu le primește.
 

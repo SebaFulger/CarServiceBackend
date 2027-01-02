@@ -181,18 +181,49 @@ public class EmailQueue {
     }
 
     /**
-     * For how long the oldest email waits that has not left, also if it was tried. Asked from outside and not noted by the job,
-     * so that it goes on rising if the job stops.
+     * For how long the oldest email waits that has not left, also if it was tried. Without those whose address was refused, or
+     * a stranger with one such address would make it look as if the mail server did not work. Asked from outside and not noted
+     * by the job, so that it goes on rising if the job stops.
      */
     Duration oldestWaiting() {
+        return ageOfOldest("NOT address_refused");
+    }
+
+    /**
+     * The same for those that were left out, as long as the mail server has taken no email since. If it takes others, the
+     * trouble is with the address. If not, it can be a setting of ours, such as a sender that it does not know.
+     */
+    Duration oldestRefused() {
+        return ageOfOldest("""
+                address_refused AND NOT EXISTS (SELECT FROM mail_server WHERE accepted_at >= outgoing_emails.created_at)""");
+    }
+
+    /** @param which a condition written here and never one that somebody has typed */
+    private Duration ageOfOldest(String which) {
         Instant now = clock.instant();
-        return jdbc.sql("SELECT created_at FROM outgoing_emails WHERE sent_at IS NULL ORDER BY created_at LIMIT 1")
+        return jdbc.sql("SELECT created_at FROM outgoing_emails WHERE sent_at IS NULL AND " + which
+                        + " ORDER BY created_at LIMIT 1")
                 .query(OffsetDateTime.class)
                 .optional()
                 .map(asked -> Duration.between(asked.toInstant(), now))
                 .orElse(Duration.ZERO);
     }
 
+    /** The mail server has taken it. */
+    void closeSent(UUID id) {
+        jdbc.sql("""
+                        WITH taken AS (UPDATE mail_server SET accepted_at = :now)
+                        UPDATE outgoing_emails SET sent_at = :now WHERE id = :id""").param("now", SqlTime.utc(clock.instant())).param("id", id).update();
+    }
+
+    /** It is tried again. Whatever happens to it then, others say better whether the mail server works. */
+    void noteRefusedAddress(UUID id) {
+        jdbc.sql("UPDATE outgoing_emails SET address_refused = true WHERE id = :id")
+                .param("id", id)
+                .update();
+    }
+
+    /** Without having sent it. */
     void close(UUID id) {
         jdbc.sql("UPDATE outgoing_emails SET sent_at = :now WHERE id = :id")
                 .param("now", SqlTime.utc(clock.instant()))

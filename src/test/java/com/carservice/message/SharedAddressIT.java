@@ -191,29 +191,22 @@ class SharedAddressIT {
         assertThat(get(same.getLast()).get("email").stringValue()).contains("+x@");
     }
 
+    /** Many servers know ion@ and refuse ion+service@, and one customer must not close the mailbox of another. */
     @Test
-    void writesNoMoreToAnotherSpellingOfAMailboxThatWasRefused() {
-        String name = "dan" + UUID.randomUUID().toString().substring(0, 8);
-        String refused = name + "@gmail.com";
-        addCar(shops.addCustomerWithEmail(owner, refused));
+    void closesOnlyTheSpellingThatWasRefused() {
+        String name = "ion" + UUID.randomUUID().toString().substring(0, 8);
+        String refused = name + "+service@firma.test";
+        UUID tagged = shops.addCustomerWithEmail(owner, refused.toUpperCase());
+        addCar(tagged);
         server.refuse(refused, "550 5.1.1 unknown");
         messenger.planAndSend(owner.shopId());
-        server.takeAgain(refused);
-
-        UUID again = shops.addCustomerWithEmail(owner, "d." + name.substring(1) + "+itp@gmail.com");
-        addCar(again);
+        UUID plain = shops.addCustomerWithEmail(owner, name + "@firma.test");
+        addCar(plain);
         messenger.planAndSend(owner.shopId());
 
-        assertThat(api.get("/customers/" + again + "/reach")
-                        .as(owner)
-                        .send()
-                        .expect(200)
-                        .json()
-                        .get("barrier")
-                        .stringValue())
-                .isEqualTo("ADDRESS_REFUSED");
-        assertThat(mailbox.unopened("d." + name.substring(1) + "+itp@gmail.com"))
-                .isEmpty();
+        assertThat(reachOf(tagged).get("barrier").stringValue()).isEqualTo("ADDRESS_REFUSED");
+        assertThat(reachOf(plain).get("channel").stringValue()).isEqualTo("EMAIL");
+        assertThat(mailbox.unopened(name + "@firma.test")).hasSize(1);
     }
 
     @Test
@@ -232,6 +225,14 @@ class SharedAddressIT {
                         .query(Long.class)
                         .single())
                 .isOne();
+    }
+
+    private JsonNode reachOf(UUID customer) {
+        return api.get("/customers/" + customer + "/reach")
+                .as(owner)
+                .send()
+                .expect(200)
+                .json();
     }
 
     private ApiResponse stop(String token) {

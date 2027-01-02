@@ -143,8 +143,8 @@ And these send them by SMS, which the operator pays for. Without a provider none
 | `APP_SMS_TOKEN`, `APP_SMS_SENDER` | The token of the account at SMSAPI, and the name that is registered there. Both, if the provider is `smsapi` |
 | `APP_LEGAL_OPERATOR`, `_TAXID`, `_REGISTRY`, `_ADDRESS`, `_EMAIL` | Who runs the platform, for the legal texts: name, CUI, number in the trade register, address, and where people write |
 | `APP_LEGAL_HOSTING`, `APP_LEGAL_MAILPROVIDER` | Name and country of the companies that have the server and send the emails |
-| `APP_LEGAL_STORAGE`, `APP_LEGAL_BACKUPS`, `APP_LEGAL_ERRORREPORTS` | The same for files, copies of the backups and Sentry, each only if there is one |
-| `APP_LEGAL_APPROVED` | The newest version of the legal texts that a lawyer has approved, such as `2027-02-01`. Without all of these the texts are shown as a draft |
+| `APP_LEGAL_STORAGE`, `APP_LEGAL_BACKUPS`, `APP_LEGAL_ERRORREPORTS` | The same for files, copies of the backups and Sentry, each only if there is one. Sentry also if only the web app or the phone apps use it |
+| `APP_LEGAL_APPROVED` | The version of the newest legal text of this release, once a lawyer has approved all of them, such as `2027-02-01`. An earlier or a later day approves nothing. Without all of these the texts are shown as a draft |
 | `APP_MESSAGES_SMSPERSHOP`, `APP_MESSAGES_SMSPERDAY` | What it may cost at most: `100` parts in a month for a shop, and `1000` in 24 hours for all of them. A message has one part or two |
 | `APP_MESSAGES_SMSPERNEWSHOP` | The same for the first 14 days of a shop together: `10`. Registering is free, so a few new shops could use up the SMS of all others |
 

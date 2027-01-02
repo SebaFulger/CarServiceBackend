@@ -4,6 +4,7 @@ import com.carservice.common.Delivery;
 import jakarta.mail.MessagingException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import org.eclipse.angus.mail.smtp.SMTPAddressFailedException;
 import org.eclipse.angus.mail.smtp.SMTPSendFailedException;
@@ -37,16 +38,28 @@ final class MailServerAnswer {
         if (nobodyWasAsked || failure instanceof MailAuthenticationException) {
             return Delivery.REFUSED_FOR_NOW;
         }
-        List<Exception> reasons = reasonsOf(failure);
-        for (Exception reason : reasons) {
-            if (reason instanceof SMTPAddressFailedException address && address.getReturnCode() >= LOWEST_REFUSAL) {
-                boolean forGood = NO_SUCH_MAILBOX
-                        .matcher(String.valueOf(address.getMessage()))
-                        .find();
-                return forGood ? Delivery.REFUSED_FOR_GOOD : Delivery.REFUSED_FOR_NOW;
-            }
+        Exception refusal = refusalOfTheAddress(failure).orElse(null);
+        if (refusal != null) {
+            boolean forGood = NO_SUCH_MAILBOX
+                    .matcher(String.valueOf(refusal.getMessage()))
+                    .find();
+            return forGood ? Delivery.REFUSED_FOR_GOOD : Delivery.REFUSED_FOR_NOW;
         }
-        return reasons.stream().anyMatch(MailServerAnswer::isRefusal) ? Delivery.REFUSED_FOR_NOW : Delivery.NO_ANSWER;
+        return reasonsOf(failure).stream().anyMatch(MailServerAnswer::isRefusal)
+                ? Delivery.REFUSED_FOR_NOW
+                : Delivery.NO_ANSWER;
+    }
+
+    /** Whether the server has said no to this recipient, whatever it has against them, or against us. */
+    static boolean isAboutTheAddress(MailException failure) {
+        return refusalOfTheAddress(failure).isPresent();
+    }
+
+    private static Optional<Exception> refusalOfTheAddress(MailException failure) {
+        return reasonsOf(failure).stream()
+                .filter(reason ->
+                        reason instanceof SMTPAddressFailedException answer && answer.getReturnCode() >= LOWEST_REFUSAL)
+                .findFirst();
     }
 
     /** Never the exception itself in a log: its message quotes the recipient. */

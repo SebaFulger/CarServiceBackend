@@ -35,7 +35,7 @@ Only the people who look after the platform reach the data, and only when they h
 
 ### With security measures
 
-We keep up the measures of annex 3. We may change them, but not to something less secure.
+We keep up the measures of annex 3. We may change them, but not for weaker ones.
 
 ### With other companies
 
@@ -49,7 +49,7 @@ Before we add or replace a company, we tell the owners by email. The shop can ob
 
 The shop can do this by itself, in the app:
 
-- a copy of everything that it has about a customer, in one file;
+- a copy of the data about a customer, in one file that also says which photos and documents there are. These it downloads from the page of the vehicle;
 - correcting data;
 - stopping messages;
 - erasing the customer for good, with the vehicles that they have now, and with the work, photos, documents and links of these.
@@ -74,9 +74,9 @@ We help the shop with information if it has to assess risks or talk to the autho
 
 We do not send data of customers outside of the European Union without telling the shop before, and not without the safeguards that the law asks for.
 
-?apple Notifications for the team go through Apple. They have only the address of the phone and one sentence of ours, without data about customers.
+?apple Notifications for the team go through Apple. They have only the address of the phone, one sentence of ours, and the address of the page that opens, with an internal code.
 
-?google Notifications for the team go through Google. They have only the address of the phone and one sentence of ours, without data about customers.
+?google Notifications for the team go through Google. They have only the address of the phone, one sentence of ours, and the address of the page that opens, with an internal code.
 
 [De verificat: unde prelucrează datele fiecare firmă din Anexa 2, și dacă vreuna are acces din afara Uniunii Europene.]
 
@@ -84,7 +84,7 @@ We do not send data of customers outside of the European Union without telling t
 
 - Before it closes the account, the shop downloads its data: customers, vehicles and work as CSV files, photos and documents from the pages of the vehicles.
 - After it has closed it, nobody in the team sees anything any more. We keep the data for 30 days, in case the shop changes its mind or somebody else has closed the account.
-- Then we delete the customers, vehicles, work, appointments, messages, files, the log and the accounts for good. A random number stays, so that we can delete them again if we put a backup back.
+- Then we delete the customers, vehicles, work, appointments, messages, files, the log and the accounts for good. Only internal codes with the day of the deletion stay, without names, so that we can delete them again if we put a backup back.
 - They disappear from the backups within another 30 days at most.
 
 [De verificat: dacă cele 30 de zile de așteptare după închidere sunt în regulă, sau dacă service-ul trebuie să poată cere ștergerea imediată.]
@@ -123,9 +123,9 @@ For data, what is written here counts. The Romanian text is the one that counts.
 - Each shop is kept apart in the database. An account of another shop gets the same answer as for something that does not exist.
 - There are three roles: owner, mechanic and read-only. Rights are checked with every request.
 - Passwords have at least the length that the app asks for, are checked against known leaks, and are kept only as a fingerprint (bcrypt). After several wrong passwords, signing in stops for a while.
-- When somebody is removed from the team or changes their password, all their devices are signed out.
+- When somebody is removed from the team, all their devices are signed out. When they change their password, their other devices are.
 - Erasing for good, closing the account and changing the email ask for the password again.
-- The administrator of the platform has a separate account, which sees only the names of shops and numbers. The server is entered only with a key.
+- The administrator of the platform has a separate account, which sees only the names of shops, their state, and numbers. Only the people who look after the platform reach the server.
 
 ### How data travels and rests
 

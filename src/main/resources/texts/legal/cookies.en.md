@@ -9,9 +9,10 @@ CarService uses only what it needs to work. We have no cookies for advertising o
 |---|---|---|
 | refresh_token (cookie) | Keeps you signed in. Only our server can read it | 14 days after the last use, 90 at most. Gone when you sign out |
 | XSRF-TOKEN (cookie) | Keeps other sites from doing something in your name | Until you close the browser |
-| carservice.session (memory of the browser) | Remembers that you are signed in, so that the page does not ask the server for nothing. It is a random number | Until you sign out |
+| carservice.session (memory of the browser) | Remembers that you are signed in, so that the page does not ask the server for nothing. It is a code without your name | Until you sign out |
+| carservice.unsent (memory of the tab) | Remembers on which pages you have photos that were not sent yet, to tell you if they were lost. It has the code of your account and the addresses of the pages | Until they are sent, until you close the notice, or until you close the tab |
 | carservice.language (memory of the browser) | The language you chose | Until you delete it in the browser |
-| carservice.theme (memory of the browser) | The light or dark theme | Until you delete it in the browser |
+| carservice.theme (memory of the browser) | The light or dark theme, if you chose one | Until you choose the theme of the device again or delete it in the browser |
 
 The cookies are set when you sign in, or if you were signed in before. Whoever only reads the site does not get them.
 

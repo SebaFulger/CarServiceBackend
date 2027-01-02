@@ -36,9 +36,10 @@ finish() {
     echo "The deploy of $tag failed before it changed anything." >&2
   else
     record failed
-    echo "The deploy of $tag failed. The containers and the last lines of their logs:" >&2
-    compose ps --all >&2 || true
-    compose logs --no-color --tail 15 web api db >&2 || true
+    echo "The deploy of $tag failed. The containers:" >&2
+    compose ps --all --format 'table {{.Name}}\t{{.Status}}' >&2 || true
+    # Not the logs themselves: everybody can read what a workflow prints, and nobody can say for certain what is in them.
+    echo "To see why, on the server: docker logs --tail 50 carservice-api-1, and the same for carservice-web-1 and carservice-db-1" >&2
     if [[ -n $previous ]]; then
       echo "To go back: $home/releases/$previous/deploy.sh $previous" >&2
     else
@@ -103,9 +104,21 @@ directory=$(setting ACME_DIRECTORY)
 echo "Downloading $tag"
 compose pull --quiet --policy missing
 
+# With a wrong setting Alertmanager ends at once, again and again, and nobody would hear of it. Without the address of the
+# heartbeat in what it says: that is a secret, and everybody can read what a workflow prints.
+if ! said=$(compose run --rm --no-deps --no-TTY alertmanager check 2>&1); then
+  echo "Alertmanager does not take the ALERTS_... in $home/.env:" >&2
+  if [[ $said == *URL* ]]; then
+    echo "ALERTS_HEARTBEAT_URL has to be a whole address, with https:// in front." >&2
+  else
+    sed -n 's/.*FAILED: //p' <<<"$said" >&2
+  fi
+  exit 1
+fi
+
 changed=yes
 # Outside of the release, because Docker would replace the database container if this path changed.
-mkdir -p "$home/db" "$home/backups" "$home/outgoing" "$home/metrics"
+mkdir -p "$home/db" "$home/backups" "$home/outgoing/send" "$home/metrics/backups" "$home/metrics/copies"
 install -m 755 db/create-role.sh "$home/db/create-role.sh"
 # On the first deploy this makes an empty database, and after a failed one it brings the database back.
 if [[ -z $(compose ps --quiet --status running db) ]]; then
@@ -121,9 +134,17 @@ compose exec -T db pg_dump --username postgres --format custom carservice >"$hom
 mv "$home/backups/unfinished" "$backup"
 
 echo "Starting $tag"
+starting=$(date -u +%Y-%m-%dT%H:%M:%S)
 # The API first. It still understands the web app of the release before, but a new web app may not work with an old API.
 compose up --detach --wait --wait-timeout 180 db api
-compose up --detach --wait --wait-timeout 60 --remove-orphans
+# Compose has been seen to succeed although the time was over.
+if [[ $(docker inspect --format '{{.State.Health.Status}}' "$(compose ps --quiet api)") != healthy ]]; then
+  echo "The API is not healthy after three minutes." >&2
+  exit 1
+fi
+# Without waiting. The questions below are about nginx, and a backup that has to be made first may take minutes: the alert
+# BackupMissing looks after that.
+compose up --detach --remove-orphans
 
 # The first certificate takes a moment, so this is patient.
 echo "Asking https://$domain"
@@ -132,7 +153,7 @@ if [[ $directory == https://acme-staging-v02.api.letsencrypt.org[:/]* ]]; then
   echo "The certificate is not checked: it comes from the test address of Let's Encrypt, and no browser trusts it."
   trust+=(--insecure)
 fi
-for path in / /api/v1/auth/csrf; do
+for path in / /api/v1/health; do
   curl "${trust[@]}" --fail --silent --show-error --output /dev/null --max-time 10 \
     --retry 12 --retry-delay 5 --retry-all-errors "https://$domain$path"
 done
@@ -147,6 +168,13 @@ fi
 if [[ -z $alerts ]]; then echo "Nobody gets an email about an alert. See docs/runbook.md."; fi
 if [[ -z $(setting ALERTS_HEARTBEAT_URL) ]]; then echo "Nobody notices if this whole server is gone. See docs/runbook.md."; fi
 if [[ ${#wrong[@]} -gt 0 ]]; then printf '%s\n' "${wrong[@]}"; fi
+# None of the others stops a deploy. One that has ended since "Starting" ends again and again.
+compose ps --all --quiet | xargs docker inspect --format '{{.Name}} {{.State.Status}} {{.RestartCount}} {{.State.StartedAt}}' \
+  | while read -r name state restarts started; do
+    if [[ $state != running || ($restarts != 0 && $started > $starting) ]]; then
+      echo "${name#/} does not keep running. To see why: docker logs --tail 20 ${name#/}"
+    fi
+  done
 
 # Clean up, now that the release works. The last five backups of each kind stay, for 30 days at most. restore.sh makes
 # the third kind, and backups.sh looks after its own. Of the images, the last two releases stay: an older one is

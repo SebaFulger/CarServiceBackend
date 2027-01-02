@@ -16,7 +16,7 @@ There are two kinds of data:
 
 ## If you are a customer of a shop
 
-A shop that uses CarService can note about you: name, phone, email, address, how you want to be contacted, what you have agreed to receive, and notes. About the vehicle: plate, VIN, brand, model, year, engine, colour, mileage, and when its inspection, insurance and road tax expire. It can also note work with its prices, appointments, photos and documents.
+A shop that uses CarService can note about you: name, phone, email, address, how you want to be contacted, what you have agreed to receive, and notes. About the vehicle: plate, VIN, brand, model, year, engine, fuel, colour, mileage, notes, and when its inspection, insurance and road tax expire. It can also note work with its prices, appointments, photos and documents.
 
 - The shop has this data from you, or from its work on the vehicle.
 - To see, correct or delete it, talk to the shop. The app gives it a button for a copy of your data and one for deleting it for good. If you write to us, we pass your request on to the shop.
@@ -57,12 +57,12 @@ The companies below work for us or are used by the app. Each gets only what it n
 | {mailProvider} | Email addresses and the text of the emails | Sends the emails |
 ?storage | {storage} | Photos, documents and logos. Also sees the internet address of whoever opens them | Keeps the files |
 ?backups | {backups} | Copies of the database, encrypted with a key that it does not have | Keeps the backups |
-?sms | SMSAPI (LINK Mobility Poland, Poland) | Number of the customer and text of the SMS: name and phone of the shop, plate, what it is about, and the link that stops messages | Sends the SMS |
-?apple | Apple | Address of the phone for notifications and one of our sentences, without a name, plate or time | Brings notifications to iPhones |
-?google | Google (Firebase Cloud Messaging) | Address of the phone for notifications and one of our sentences, without a name, plate or time | Brings notifications to Android |
+?sms | SMSAPI (LINK Mobility Poland, Poland) | Number of the customer and text of the SMS: name and phone of the shop, plate, what it is about, and the link that stops messages, with a code of the message | Sends the SMS |
+?apple | Apple | Address of the phone for notifications, one of our sentences, and the address of the page that opens, with an internal code. No name, plate or time | Brings notifications to iPhones |
+?google | Google (Firebase Cloud Messaging) | Address of the phone for notifications, one of our sentences, and the address of the page that opens, with an internal code. No name, plate or time | Brings notifications to Android |
 ?errors | {errorReports} | Where in the program an error happened, the version and the time, without what you typed and without your name. Also sees the internet address from which a report comes | Helps us to repair mistakes |
 
-Whoever runs the platform sees in the administration only the names of shops and numbers: how many customers, vehicles and messages. They see no customers, vehicles or work there. The person who looks after the server can reach the database, for repairs and restores.
+Whoever runs the platform sees in the administration only the names of shops, whether they are active, when somebody last signed in, and numbers: how many customers, vehicles and messages. They see no customers, vehicles or work there. The person who looks after the server can reach the database, for repairs and restores.
 
 Otherwise we hand over data only if the law obliges us to.
 
@@ -98,17 +98,17 @@ The server and the files are with the companies named above.
 | A session | 90 days at most, 14 if you do not come back. It is deleted in the night after that |
 | Request for a new account | 48 hours, then it is deleted at night |
 | What you write to us by email | [De verificat: cât păstrăm corespondența. Propunem un an] |
-| An invitation | Until it is accepted, or 30 days after it expires |
-| Emails of the app about accounts | A day after they were sent |
+| An invitation | Until it is accepted or withdrawn, or 30 days after it expires |
+| Emails of the app about accounts | A day after they were sent, or after we gave up sending them |
 | Link with the history of a vehicle | Until it expires or is stopped |
 | Technical log of the server | Until newer lines take its place, and no longer than until the next version of the app [De verificat: dacă trebuie un termen fix] |
 | Backups | 30 days at most |
 
-When somebody has been erased for good, we keep a random number without a name. With it we erase them again if we ever have to put a backup back.
+When somebody has been erased for good, we keep their internal code and the day, without a name. If we have to put a backup back, we erase them again with this code, as long as the database from before can still be read. If it was lost together with the server, we ask the shops whom they have erased in the meantime.
 
 ## What stays on the phone and in the browser
 
-The phone app keeps an encrypted copy of the data that you need without a signal. It goes when you sign out, or when you open the app after 72 hours without the server. What has not been sent yet stays until it leaves or you give it up. Nothing of it gets into the backups of the phone.
+The phone app keeps an encrypted copy of the data that you need without a signal. It goes when you sign out, or when you open the app after 72 hours without the server. What has not been sent yet stays until it leaves or you give it up. On a phone that others use too, it is deleted after 30 days in which you have written nothing there. A photo that was just taken, or a PDF that was handed to another app, is not encrypted for a short time, at most until the app starts again. Nothing of it gets into the backups of the phone.
 
 The page about cookies says what the browser keeps.
 

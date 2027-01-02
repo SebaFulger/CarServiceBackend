@@ -16,7 +16,7 @@ Sunt două feluri de date:
 
 ## Dacă ești clientul unui service
 
-Service-ul care folosește CarService poate nota despre tine: numele, telefonul, emailul, adresa, cum vrei să fie contactat, ce ai acceptat să primești și note. Despre mașină: numărul, seria de șasiu, marca, modelul, anul, motorul, culoarea, kilometrii, când expiră ITP-ul, RCA-ul și rovinieta. Mai poate nota lucrările cu prețurile lor, programările, poze și documente.
+Service-ul care folosește CarService poate nota despre tine: numele, telefonul, emailul, adresa, cum vrei să fie contactat, ce ai acceptat să primești și note. Despre mașină: numărul, seria de șasiu, marca, modelul, anul, motorul, combustibilul, culoarea, kilometrii, note, când expiră ITP-ul, RCA-ul și rovinieta. Mai poate nota lucrările cu prețurile lor, programările, poze și documente.
 
 - Datele le are service-ul de la tine sau din ce a lucrat la mașină.
 - Ca să le vezi, să le corectezi sau să le ștergi, vorbește cu service-ul. Aplicația îi dă un buton pentru o copie a datelor tale și unul pentru ștergerea definitivă. Dacă ne scrii nouă, îi trimitem service-ului cererea ta.
@@ -57,12 +57,12 @@ Firmele de mai jos lucrează pentru noi sau sunt folosite de aplicație. Fiecare
 | {mailProvider} | Adresele de email și textul emailurilor | Trimite emailurile |
 ?storage | {storage} | Pozele, documentele și siglele. Vede și adresa de internet a celui care le deschide | Păstrează fișierele |
 ?backups | {backups} | Copii ale bazei de date, criptate cu o cheie pe care nu o are | Păstrează copiile de siguranță |
-?sms | SMSAPI (LINK Mobility Poland, Polonia) | Numărul clientului și textul SMS-ului: numele și telefonul service-ului, numărul mașinii, despre ce este vorba și linkul de oprire | Trimite SMS-urile |
-?apple | Apple | Adresa telefonului pentru notificări și una dintre propozițiile noastre, fără nume, număr de mașină sau oră | Trimite notificările pe iPhone |
-?google | Google (Firebase Cloud Messaging) | Adresa telefonului pentru notificări și una dintre propozițiile noastre, fără nume, număr de mașină sau oră | Trimite notificările pe Android |
+?sms | SMSAPI (LINK Mobility Poland, Polonia) | Numărul clientului și textul SMS-ului: numele și telefonul service-ului, numărul mașinii, despre ce este vorba și linkul de oprire, cu un cod al mesajului | Trimite SMS-urile |
+?apple | Apple | Adresa telefonului pentru notificări, una dintre propozițiile noastre și adresa paginii care se deschide, cu un cod intern. Fără nume, număr de mașină sau oră | Trimite notificările pe iPhone |
+?google | Google (Firebase Cloud Messaging) | Adresa telefonului pentru notificări, una dintre propozițiile noastre și adresa paginii care se deschide, cu un cod intern. Fără nume, număr de mașină sau oră | Trimite notificările pe Android |
 ?errors | {errorReports} | Locul din program unde a apărut o eroare, versiunea și ora, fără ce ai scris și fără numele tău. Vede și adresa de internet de la care vine raportul | Ne ajută să reparăm greșeli |
 
-Cine ține platforma vede din zona de administrare doar numele service-urilor și numere: câți clienți, câte mașini, câte mesaje. Nu vede de acolo clienți, mașini sau lucrări. Persoana care îngrijește serverul poate ajunge la baza de date, pentru reparații și restaurări.
+Cine ține platforma vede din zona de administrare doar numele service-urilor, dacă sunt active, când a intrat ultima dată cineva și numere: câți clienți, câte mașini, câte mesaje. Nu vede de acolo clienți, mașini sau lucrări. Persoana care îngrijește serverul poate ajunge la baza de date, pentru reparații și restaurări.
 
 Mai dăm date doar dacă ne obligă legea.
 
@@ -98,17 +98,17 @@ Serverul și fișierele sunt la firmele numite mai sus.
 | O sesiune de lucru | Cel mult 90 de zile, 14 dacă nu intri. Se șterge în noaptea de după |
 | Cererea pentru un cont nou | 48 de ore, apoi se șterge noaptea |
 | Ce ne scrii pe email | [De verificat: cât păstrăm corespondența. Propunem un an] |
-| O invitație | Până este acceptată, sau 30 de zile după ce expiră |
-| Emailurile trimise de aplicație despre conturi | O zi după trimitere |
+| O invitație | Până este acceptată sau retrasă, ori 30 de zile după ce expiră |
+| Emailurile trimise de aplicație despre conturi | O zi după trimitere, sau după ce am renunțat să le mai trimitem |
 | Linkul cu istoricul unei mașini | Până expiră sau este oprit |
 | Jurnalul tehnic al serverului | Până îl înlocuiesc rânduri mai noi, și cel mult până la următoarea versiune a aplicației [De verificat: dacă trebuie un termen fix] |
 | Copiile de siguranță | Cel mult 30 de zile |
 
-După ce cineva este șters definitiv, păstrăm un număr la întâmplare, fără nume. Cu el îl ștergem din nou dacă vreodată trebuie să punem la loc o copie de siguranță.
+După ce cineva este șters definitiv, păstrăm codul lui intern și ziua, fără nume. Dacă trebuie să punem la loc o copie de siguranță, îl ștergem din nou cu acest cod, cât timp baza de date dinainte mai poate fi citită. Dacă s-a pierdut cu tot cu server, întrebăm service-urile pe cine au șters între timp.
 
 ## Ce rămâne pe telefon și în browser
 
-Aplicația de telefon ține o copie criptată a datelor de care ai nevoie fără semnal. Dispare când ieși din cont, sau când deschizi aplicația după 72 de ore fără legătură cu serverul. Ce nu s-a trimis încă rămâne până pleacă sau renunți la el. Nimic nu intră în copiile de siguranță ale telefonului.
+Aplicația de telefon ține o copie criptată a datelor de care ai nevoie fără semnal. Dispare când ieși din cont, sau când deschizi aplicația după 72 de ore fără legătură cu serverul. Ce nu s-a trimis încă rămâne până pleacă sau renunți la el. Pe un telefon folosit și de alții se șterge după 30 de zile în care nu ai mai scris nimic acolo. O poză abia făcută sau un PDF dat altei aplicații stă pentru scurt timp necriptat, cel mult până la următoarea pornire a aplicației. Nimic nu intră în copiile de siguranță ale telefonului.
 
 Ce ține browserul scrie pe pagina despre cookie-uri.
 

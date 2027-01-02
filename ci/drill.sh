@@ -43,7 +43,8 @@ clean_up() {
 trap clean_up EXIT
 
 # The folders of a server, with passwords that die with them.
-mkdir -p "$server/releases/$RELEASE" "$server/db" "$server/backups" "$server/outgoing" "$server/metrics" "$server/bin"
+mkdir -p "$server/releases/$RELEASE" "$server/db" "$server/backups" "$server/outgoing/send" "$server/metrics/backups" \
+  "$server/metrics/copies" "$server/bin"
 cp -R deploy/. "$server/releases/$RELEASE"
 cp deploy/db/create-role.sh "$server/db"
 # The role that makes the tables reads this file inside of the container, and not as the user of here.
@@ -112,7 +113,9 @@ done
 back=$(sql "SELECT count(*) FROM erasures WHERE kind = 'CUSTOMER' AND subject IN (SELECT id FROM customers)")
 erased=$(sql "SELECT count(*) FROM erasures WHERE kind = 'CUSTOMER'")
 if [[ $back != 0 ]]; then
-  echo "$back customers were erased before this copy, and are in it." >&2
+  echo "Customers who were erased and are in this copy: $back. That is right only if the server had a restore on the day of the" \
+    "copy: they are back then until 00:30 UTC. Take the copy of the next night. If they are in that one too, erasing does" \
+    "not work, and that has to be repaired at once." >&2
   exit 1
 fi
 

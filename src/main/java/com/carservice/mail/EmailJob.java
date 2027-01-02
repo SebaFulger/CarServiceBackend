@@ -45,22 +45,33 @@ class EmailJob {
 
     private void send(QueuedEmail due) {
         try {
-            write(due).ifPresent(email -> mailer.send(due.recipient(), email));
-            queue.close(due.id());
+            Email email = write(due).orElse(null);
+            if (email == null) {
+                queue.close(due.id());
+            } else {
+                mailer.send(due.recipient(), email);
+                queue.closeSent(due.id());
+            }
         } catch (MailException e) {
             // Not the exception itself: its message quotes the recipient.
             log.warn("Email {} could not be sent: {}", due.id(), MailServerAnswer.nameOf(e));
-            if (MailServerAnswer.to(e) == Delivery.REFUSED_FOR_GOOD) {
-                // Anyone can name an address that does not exist, and the alert is about those that wait. Closed and
-                // not deleted, because it still counts towards the limits.
-                queue.close(due.id());
-            } else {
-                giveUpAfterTheLastAttempt(due);
-            }
+            settle(due, e);
         } catch (RuntimeException e) {
             log.error("Email {} could not be written", due.id(), e);
             giveUpAfterTheLastAttempt(due);
         }
+    }
+
+    private void settle(QueuedEmail due, MailException failure) {
+        if (MailServerAnswer.to(failure) == Delivery.REFUSED_FOR_GOOD) {
+            // Closed and not deleted, because it still counts towards the limits.
+            queue.close(due.id());
+            return;
+        }
+        if (MailServerAnswer.isAboutTheAddress(failure)) {
+            queue.noteRefusedAddress(due.id());
+        }
+        giveUpAfterTheLastAttempt(due);
     }
 
     private Optional<Email> write(QueuedEmail due) {

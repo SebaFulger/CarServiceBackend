@@ -5,6 +5,8 @@ import static com.carservice.support.Bodies.newWork;
 import static com.carservice.support.Bodies.with;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.carservice.feature.Feature;
+import com.carservice.feature.FeatureSwitches;
 import com.carservice.support.ApiClient;
 import com.carservice.support.IntegrationTest;
 import com.carservice.support.PushServer;
@@ -41,6 +43,9 @@ class AppointmentNewsIT {
     private PushServer server;
 
     @Autowired
+    private FeatureSwitches switches;
+
+    @Autowired
     private TestClock clock;
 
     private Session owner;
@@ -68,6 +73,7 @@ class AppointmentNewsIT {
     @AfterEach
     void resetClock() {
         clock.reset();
+        switches.change(Feature.PHONE_NOTIFICATIONS, true, "Gata", UUID.randomUUID());
     }
 
     @Test
@@ -79,6 +85,19 @@ class AppointmentNewsIT {
         assertThat(phones.saidOn(phoneOfIoana)).containsExactly(NEW + visit);
         assertThat(phones.saidOn(phoneOfOwner)).isEmpty();
         assertThat(phones.saidOn(phoneOfVlad)).isEmpty();
+    }
+
+    /** What happened while it was off is in the app, and nothing is made up for. */
+    @Test
+    void tellsNobodyWhileItIsSwitchedOff() {
+        switches.change(Feature.PHONE_NOTIFICATIONS, false, "Trimite prea mult", UUID.randomUUID());
+        book(owner, Map.of());
+
+        switches.change(Feature.PHONE_NOTIFICATIONS, true, "S-a reparat", UUID.randomUUID());
+        UUID later = book(owner, Map.of("day", "2027-01-20"));
+        phones.waitForAll(owner);
+
+        assertThat(phones.saidOn(phoneOfIoana)).containsExactly(NEW + later);
     }
 
     /** The whole message. A name, a plate or a time in it could be read by whoever stands at the workbench. */

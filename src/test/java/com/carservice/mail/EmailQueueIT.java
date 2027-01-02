@@ -28,6 +28,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -100,8 +102,7 @@ class EmailQueueIT {
     /** What the alert looks at. Trying again does not start it anew, and what was dropped does not count. */
     @Test
     void saysHowLongTheOldestEmailWaits() {
-        // Other tests may have left some that are tried again later.
-        jdbc.sql("DELETE FROM outgoing_emails WHERE sent_at IS NULL").update();
+        forgetWhatOtherTestsLeft();
         assertThat(waiting()).isZero();
         String email = newEmail();
         server.close();
@@ -123,7 +124,7 @@ class EmailQueueIT {
     /** Anyone can name an address that does not exist, and must not set off the alert with it. */
     @Test
     void triesAnAddressThatIsRefusedForGoodOnlyOnce(CapturedOutput log) {
-        jdbc.sql("DELETE FROM outgoing_emails WHERE sent_at IS NULL").update();
+        forgetWhatOtherTestsLeft();
         String email = newEmail();
         server.refuse(email, "550 5.1.1 <" + email + "> unknown");
         askForShop(email);
@@ -136,6 +137,72 @@ class EmailQueueIT {
         assertThat(waiting()).isZero();
         assertThat(attemptsOf(id)).isEqualTo(1);
         assertThat(log).containsOnlyOnce(id + " could not be sent: ").doesNotContain(email);
+    }
+
+    /** The audit kept the alarm false for 21 hours with one address. As long as others leave, the server works. */
+    @ParameterizedTest
+    @ValueSource(strings = {"450 4.1.2 Domain not found", "451 4.7.1 greylisted", "550 5.4.4", "550 User unknown"})
+    void saysNothingAboutAnAddressWhileOthersLeave(String answer) {
+        forgetWhatOtherTestsLeft();
+        String refused = newEmail();
+        server.refuse(refused, answer);
+        askForShop(refused);
+
+        for (int minutes : List.of(5, 25, 270, 600, 360)) {
+            postman.deliver();
+            clock.advance(Duration.ofMinutes(minutes));
+            // The link is used at once, and nothing of this email is left in the queue.
+            shops.register(newEmail(), TestShops.PASSWORD);
+            assertThat(waiting()).as("after %s minutes more", minutes).isZero();
+            assertThat(refused()).as("after %s minutes more", minutes).isZero();
+        }
+        assertThat(attemptsOf(idOf(refused))).isGreaterThan(5);
+    }
+
+    /** Then nobody knows whether it is the address or we. It does not look as if the server were gone. */
+    @ParameterizedTest
+    @ValueSource(strings = {"450 4.1.2 Domain not found", "550 relay not permitted"})
+    void saysHowLongNoAddressIsGoodEnough(String answer) {
+        forgetWhatOtherTestsLeft();
+        List<String> addresses = List.of(newEmail(), newEmail(), newEmail());
+        for (String address : addresses) {
+            server.refuse(address, answer);
+            askForShop(address);
+            postman.deliver();
+            clock.advance(Duration.ofMinutes(10));
+        }
+
+        assertThat(waiting()).isZero();
+        assertThat(refused()).isEqualTo(1_800);
+
+        // Somebody has repaired it. The first one that is taken says so for all from before.
+        server.takeAgain(addresses.getLast());
+        clock.advance(Duration.ofMinutes(5));
+        postman.deliver();
+        assertThat(mailbox.unopened(addresses.getLast())).hasSize(1);
+        assertThat(refused()).isZero();
+    }
+
+    /** One that was refused before says nothing about the server, and the next one does. */
+    @Test
+    void noticesThatTheServerIsGoneWhateverWasRefusedBefore() {
+        forgetWhatOtherTestsLeft();
+        String refused = newEmail();
+        server.refuse(refused, "450 4.1.2 Domain not found");
+        askForShop(refused);
+        postman.deliver();
+        clock.advance(Duration.ofHours(1));
+        server.close();
+        try {
+            askForShop(newEmail());
+            clock.advance(Duration.ofMinutes(20));
+            postman.deliver();
+
+            assertThat(waiting()).isEqualTo(1_200);
+            assertThat(refused()).isEqualTo(4_800);
+        } finally {
+            server.comeBack();
+        }
     }
 
     /** As with those that arrive: three in an hour, and then it is open again for whoever has a mailbox by then. */
@@ -353,6 +420,16 @@ class EmailQueueIT {
                     .list();
             assertThat(rows).isNotEmpty().allSatisfy(row -> assertThat(row).doesNotContain(tokens));
         }
+    }
+
+    /** Some are tried again later, and the clock of some was ahead. */
+    private void forgetWhatOtherTestsLeft() {
+        jdbc.sql("DELETE FROM outgoing_emails WHERE sent_at IS NULL").update();
+        jdbc.sql("UPDATE mail_server SET accepted_at = NULL").update();
+    }
+
+    private double refused() {
+        return metrics.get("carservice.emails.refused").gauge().value();
     }
 
     private double waiting() {
