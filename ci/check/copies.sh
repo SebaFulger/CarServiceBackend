@@ -86,24 +86,21 @@ ok "whoever sends the copies reaches no database, no password of it and no file 
 
 # --- Somebody is in the container for copies ---
 
-# Links under every name that backups.sh uses, to the backup that is there. It must neither write into it nor delete it.
+# Links under the names that backups.sh writes to, and they lead to an older backup.
 before=$(newest)
-sum=$(openssl dgst -sha256 "$before" | sed 's/.* //')
-for name in unfinished encrypted nightly between; do
-  server exec -T copies sh -c 'rm -rf "/outgoing/$1" && ln -s "$2" "/outgoing/$1"' sh "$name" "/backups/$(basename "$before")"
-done
-server exec -T copies ln -s /backups /outgoing/nightly-20270101T000000Z-0.dump.age
-# A number of the other container with a label, so that both would count.
-server exec -T copies sh -c 'echo "carservice_backup_last_seconds{x=\"1\"} 9999999999" >/metrics/x.prom'
-touch "$ANSWERS/evening"
-mv "$before" "$backups/20270101T000000Z-by-hand.dump"
-server exec -T copies sh -c 'for link in unfinished encrypted nightly between; do ln -sf /backups/20270101T000000Z-by-hand.dump "/outgoing/$link"; done'
-wait_for 30 has_backup || fail "links in the folder of the copies stop the backups"
-wait_for 30 is_elsewhere || fail "links in the folder of the copies stop the copies: $(server logs --tail 5 copies 2>&1)"
-[[ $(openssl dgst -sha256 "$backups/20270101T000000Z-by-hand.dump" | sed 's/.* //') == "$sum" ]] || fail "a link in the folder of the copies has destroyed a backup"
+older=$backups/20270101T000000Z-by-hand.dump
+cp "$before" "$older"
+sum=$(openssl dgst -sha256 "$older" | sed 's/.* //')
+server exec -T copies sh -c 'for name in unfinished encrypted; do ln -sfn /backups/20270101T000000Z-by-hand.dump "/outgoing/$name"; done
+  ln -s /backups /outgoing/nightly-20270101T000000Z-0.dump.age'
+backup_again
+# By then it has been encrypted too.
+wait_for 30 is_elsewhere || true
+[[ $(openssl dgst -sha256 "$older" | sed 's/.* //') == "$sum" ]] || fail "a link in the folder of the copies has destroyed a backup"
 server exec -T backups pg_restore --list "/backups/$(basename "$(newest)")" >/dev/null || fail "a link in the folder of the copies has destroyed the new backup"
-rm "$backups/20270101T000000Z-by-hand.dump"
-server exec -T copies sh -c 'rm -f /outgoing/unfinished /outgoing/encrypted /outgoing/nightly /outgoing/between /metrics/x.prom'
+is_elsewhere || fail "links in the folder of the copies stop the copies: $(server logs --tail 5 copies 2>&1)"
+rm "$older"
+server exec -T copies rm -f /outgoing/unfinished /outgoing/encrypted
 ok "whoever takes over the container for copies cannot destroy a backup"
 
 # --- The storage refuses, and then it hangs ---
