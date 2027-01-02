@@ -38,14 +38,16 @@ On 2027-01-02, release 2ab8c97, in Docker on a Mac with an Apple processor: two 
 | **Eight times: it breaks** | 359 | 0.05 % | **7203** | 7464 |
 | **A disk with 5,000 reads a second** | 44 | **21 %** | **8389** | |
 | The same with 1.5 GB for PostgreSQL instead of 512 MB (2) | 48 | 0 | 23 | 131 |
+| The same with 1 GB (2) | 49 | 0.01 % | 26 | 134 |
+| Four processors and 1.5 GB for PostgreSQL, ten times as much, fast disk | 483 | 0 | 23 | 135 |
 
 (1) **These two rows do not count yet.** The script went on with access tokens that were over, and the API refused them with 401. Such answers are quick, so the times are too good as well. The script is repaired and the run has to be repeated.
 
-(2) Two operations were over their limit, with few requests: the report of 12 months (517, of 8) and the list of all shops (1,266, of 2).
+(2) Two operations were over their limit, with few requests: with 1.5 GB the report of 12 months (517, of 8) and the list of all shops (1,266, of 2), with 1 GB only that list (1,028, of 6).
 
 - **No job was lost or there twice** in any of them, also where one in ten was sent again.
 - **The processor goes first,** and PostgreSQL has it: 1.75 of the two. Then 190 requests wait for the ten connections to the database. Memory is never the reason: the API had 770 MB of 1 GB at most, nginx 170 of 512 MB.
-- **PostgreSQL reads too much from the disk:** 4.1 GB of data and 512 MB of memory are 90 MB or 7,000 reads in every second of the busiest hour. This Mac has a disk that hides it. A small server may not.
+- **PostgreSQL reads too much from the disk:** 4.1 GB of data and 512 MB of memory are 90 MB or 7,000 reads in every second of the busiest hour. This Mac has a disk that hides it. A small server may not. With 1 GB it was 3 GB in the whole run instead of 25. The larger server did not break at all, but it had more of both, so nobody knows which of the two did it.
 - **Too slow in the large shop,** p95 at 50 requests a second: search everything 565, search in the jobs 591, numbers of today 312, whom to call 380. The next is the list of jobs with 266. The report of 12 months took 346 there, asked for only once. During the backup the copy for a phone had 327, of eight.
 
 **The attack,** while 50 people work and the server has no swap:
