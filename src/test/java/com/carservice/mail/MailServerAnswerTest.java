@@ -1,13 +1,16 @@
 package com.carservice.mail;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import com.carservice.common.Delivery;
+import com.carservice.common.Language;
 import com.carservice.support.MailServer;
+import com.carservice.support.SilentServer;
 import jakarta.mail.Address;
 import jakarta.mail.internet.InternetAddress;
+import java.util.List;
 import java.util.Map;
-import org.eclipse.angus.mail.smtp.SMTPAddressFailedException;
 import org.eclipse.angus.mail.smtp.SMTPSendFailedException;
 import org.eclipse.angus.mail.smtp.SMTPSenderFailedException;
 import org.junit.jupiter.api.AfterEach;
@@ -15,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mail.MailAuthenticationException;
+import org.springframework.mail.MailException;
 import org.springframework.mail.MailSendException;
 
 /** An address that is refused for good gets nothing any more, so nothing else may look like one. */
@@ -85,17 +89,74 @@ class MailServerAnswerTest {
         assertThat(MailServerAnswer.to(failure(
                         new SMTPSendFailedException("DATA", 550, "550 5.1.1 no", null, NOBODY, NOBODY, NOBODY))))
                 .isEqualTo(Delivery.REFUSED_FOR_NOW);
-        assertThat(MailServerAnswer.isAboutTheAddress(
-                        failure(new SMTPSenderFailedException(us, "MAIL", 550, "550 no"))))
-                .isFalse();
-        assertThat(MailServerAnswer.isAboutTheAddress(
-                        failure(new SMTPAddressFailedException(us, "RCPT", 450, "450 no"))))
-                .isTrue();
-        // The server went away while it was asked.
-        assertThat(MailServerAnswer.isAboutTheAddress(failure(new SMTPAddressFailedException(us, "RCPT", -1, "[EOF]"))))
-                .isFalse();
         assertThat(send("ana@nord.test", "CarService no-reply@carservice.test")).isEqualTo(Delivery.REFUSED_FOR_NOW);
         assertThat(server.received()).isEmpty();
+    }
+
+    /** At each step at which it can say no to one email. */
+    @Test
+    void knowsARefusalOfOneEmailWhileTheServerWorks() {
+        for (String answer : List.of("450 4.1.2 later", "550 unknown", "554 5.7.1 Relay access denied")) {
+            server.refuse("ana@nord.test", answer);
+            assertThat(MailServerAnswer.isAboutThisEmail(failureOf(server.port())))
+                    .as(answer)
+                    .isTrue();
+            server.takeAgain("ana@nord.test");
+            server.refuseText("ana@nord.test", answer);
+            assertThat(MailServerAnswer.isAboutThisEmail(failureOf(server.port())))
+                    .as(answer)
+                    .isTrue();
+            server.takeAgain("ana@nord.test");
+        }
+    }
+
+    @Test
+    void knowsTroubleOfTheServerItself() throws Exception {
+        for (String answer : List.of("421 4.3.2 shutting down", "530 5.7.0 Authentication required")) {
+            server.refuse("ana@nord.test", answer);
+            assertThat(MailServerAnswer.isAboutThisEmail(failureOf(server.port())))
+                    .as(answer)
+                    .isFalse();
+            server.takeAgain("ana@nord.test");
+            server.refuseText("ana@nord.test", answer);
+            assertThat(MailServerAnswer.isAboutThisEmail(failureOf(server.port())))
+                    .as(answer)
+                    .isFalse();
+            server.takeAgain("ana@nord.test");
+        }
+        try (var silent = new SilentServer()) {
+            assertThat(MailServerAnswer.isAboutThisEmail(failureOf(silent.port())))
+                    .isFalse();
+        }
+        server.close();
+        assertThat(MailServerAnswer.isAboutThisEmail(failureOf(server.port()))).isFalse();
+        assertThat(MailServerAnswer.isAboutThisEmail(new MailAuthenticationException("535 5.7.8 wrong password")))
+                .isFalse();
+        server.comeBack();
+    }
+
+    /** Also of our sender, which the stand-in takes always. */
+    @Test
+    void knowsARefusalOfTheSender() throws Exception {
+        var us = new InternetAddress("no-reply@carservice.test");
+
+        assertThat(MailServerAnswer.isAboutThisEmail(
+                        failure(new SMTPSenderFailedException(us, "MAIL FROM", 553, "553 not yours"))))
+                .isTrue();
+    }
+
+    @Test
+    void namesTheCodeInTheLogAndNothingElse() {
+        server.refuse("ana@nord.test", "550 5.1.1 <ana@nord.test> unknown");
+
+        assertThat(MailServerAnswer.nameOf(failureOf(server.port()))).matches("\\w+Exception 550");
+    }
+
+    private static MailException failureOf(int port) {
+        return catchThrowableOfType(
+                MailException.class,
+                () -> Mailers.to(port)
+                        .send("ana@nord.test", new Email(EmailText.RESET_PASSWORD, Language.RO, Map.of("token", "x"))));
     }
 
     private static MailSendException failure(Exception reason) {
