@@ -36,7 +36,7 @@ send() {
   status=$(printf 'user = "%s:%s"\n' "$COPIES_ACCESS_KEY" "$COPIES_SECRET_KEY" \
     | curl --config - --aws-sigv4 "aws:amz:$COPIES_REGION:s3" --header "x-amz-content-sha256: $hash" --upload-file "$file" \
       --silent --connect-timeout 10 --speed-limit 1000 --speed-time 60 --output /dev/null --write-out '%{http_code}' \
-      "${COPIES_ENDPOINT%/}/$COPIES_BUCKET/$kind/${file##*/}") || true
+      "${COPIES_ENDPOINT%/}/$COPIES_BUCKET/$kind/${file##*/"$kind"-}") || true
   if [[ $status != 200 ]]; then
     # Without the name: whoever knows it could overwrite a copy.
     echo "The storage did not take the last $kind backup: ${status/000/no answer}. The next try is in 15 minutes." >&2
@@ -47,10 +47,11 @@ send() {
 umask 077
 while :; do
   pause=60
-  for file in /outgoing/nightly/*.dump.age /outgoing/between/*.dump.age; do
+  for file in /outgoing/nightly-*.dump.age /outgoing/between-*.dump.age; do
     if [[ ! -f $file ]]; then continue; fi
-    kind=$(basename "$(dirname "$file")")
-    saved=${file##*/}
+    kind=${file##*/}
+    kind=${kind%%-*}
+    saved=${file##*/"$kind"-}
     saved=${saved%%-*}
     if send "$file" "$kind"; then
       rm -f -- "$file"

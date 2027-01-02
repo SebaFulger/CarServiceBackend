@@ -67,7 +67,7 @@ export COPIES_KEY
 # The folders of a server, with every setting that a deploy asks for filled in. The proxy with HTTPS is started from them,
 # and so is a second stack, with the API, the database and the backups of a server.
 server=$ANSWERS/server
-mkdir -p "$server/releases/r1-1" "$server/db" "$server/backups" "$server/outgoing" "$server/metrics"
+mkdir -p "$server/releases/r1-1" "$server/db" "$server/backups" "$server/outgoing/send" "$server/metrics/backups" "$server/metrics/copies"
 cp -R deploy/. "$server/releases/r1-1"
 sed 's/^\( *for: \).*/\115s/' deploy/alerts.yml >"$server/releases/r1-1/alerts.yml"
 cp deploy/db/create-role.sh "$server/db"

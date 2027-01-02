@@ -84,9 +84,31 @@ if server exec -T backups curl --silent --max-time 5 --output /dev/null http://e
 server exec -T copies curl --silent --max-time 5 --output /dev/null http://elsewhere:7070/ || fail "curl does not find the storage, so this says nothing"
 ok "whoever sends the copies reaches no database, no password of it and no file that is not encrypted, and whoever saves has no way out"
 
+# --- Somebody is in the container for copies ---
+
+# Links under every name that backups.sh uses, to the backup that is there. It must neither write into it nor delete it.
+before=$(newest)
+sum=$(openssl dgst -sha256 "$before" | sed 's/.* //')
+for name in unfinished encrypted nightly between; do
+  server exec -T copies sh -c 'rm -rf "/outgoing/$1" && ln -s "$2" "/outgoing/$1"' sh "$name" "/backups/$(basename "$before")"
+done
+server exec -T copies ln -s /backups /outgoing/nightly-20270101T000000Z-0.dump.age
+# A number of the other container with a label, so that both would count.
+server exec -T copies sh -c 'echo "carservice_backup_last_seconds{x=\"1\"} 9999999999" >/metrics/x.prom'
+touch "$ANSWERS/evening"
+mv "$before" "$backups/20270101T000000Z-by-hand.dump"
+server exec -T copies sh -c 'for link in unfinished encrypted nightly between; do ln -sf /backups/20270101T000000Z-by-hand.dump "/outgoing/$link"; done'
+wait_for 30 has_backup || fail "links in the folder of the copies stop the backups"
+wait_for 30 is_elsewhere || fail "links in the folder of the copies stop the copies: $(server logs --tail 5 copies 2>&1)"
+[[ $(openssl dgst -sha256 "$backups/20270101T000000Z-by-hand.dump" | sed 's/.* //') == "$sum" ]] || fail "a link in the folder of the copies has destroyed a backup"
+server exec -T backups pg_restore --list "/backups/$(basename "$(newest)")" >/dev/null || fail "a link in the folder of the copies has destroyed the new backup"
+rm "$backups/20270101T000000Z-by-hand.dump"
+server exec -T copies sh -c 'rm -f /outgoing/unfinished /outgoing/encrypted /outgoing/nightly /outgoing/between /metrics/x.prom'
+ok "whoever takes over the container for copies cannot destroy a backup"
+
 # --- The storage refuses, and then it hangs ---
 
-waiting() { find "$outgoing/nightly" -name '*.dump.age'; }
+waiting() { find "$outgoing/send" -name 'nightly-*.dump.age'; }
 is_waiting() { [[ -n $(waiting) ]]; }
 gone() { ! is_waiting; }
 [[ $(as_owner --request DELETE "$bucket?policy") == 20? ]] || fail "the policy cannot be taken away"
@@ -94,7 +116,7 @@ backup_again
 wait_for 30 says 'did not take the last nightly backup: 403' || fail "nobody says that the storage refuses: $(server logs copies 2>&1)"
 first=$(waiting)
 # As if six hours had passed since the last one that arrived.
-echo 20270101T000000Z >"$outgoing/sent"
+echo 20270101T000000Z >"$outgoing/send/sent"
 is_missed() { ! look; }
 wait_for 30 is_missed || fail "copies that do not arrive go unnoticed"
 grep -q 'The last backup is not elsewhere' "$ANSWERS/look" || fail "nobody says that the copies are missing: $(cat "$ANSWERS/look")"
@@ -104,7 +126,7 @@ server unpause elsewhere >/dev/null 2>&1
 [[ $(waiting) == "$first" ]] || fail "after a failure it is not the same file that waits: $first, $(waiting)"
 [[ $(as_owner --request PUT --data-binary @/answers/only-write "$bucket?policy") == 204 ]] || fail "the policy cannot be put back"
 wait_for 90 gone || fail "a copy that was refused is not sent again: $(server logs copies 2>&1 | tail -n 3)"
-grep -qx "nightly/$(basename "$first")" <<<"$(names)" || fail "another file has arrived than the one that was refused"
+grep -qx "nightly/$(basename "$first" | sed 's/^nightly-//')" <<<"$(names)" || fail "another file has arrived than the one that was refused"
 wait_for 30 look || fail "after a copy has arrived, they are still said to be missing: $(cat "$ANSWERS/look")"
 ok "a copy that the storage refuses or does not answer for is noticed, and the same file is sent again"
 

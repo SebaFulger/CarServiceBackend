@@ -35,8 +35,11 @@ save() {
     && echo "Saved $name"
 }
 
-# Puts the newest backup into outgoing, encrypted for the key whose other half only the owner has. copies.sh sends it. Nobody
+# Puts the newest backup into outgoing/send, encrypted for the key whose other half only the owner has. copies.sh sends it. Nobody
 # on this server can know the names of older copies, and so cannot overwrite them: the random part is written down nowhere.
+#
+# The container for copies sees only outgoing/send. Somebody in it could leave links there that lead to the backups, so nothing is
+# written in that folder. What is finished is moved into it.
 encrypt() {
   local name kind random unfinished=/outgoing/unfinished
   name=$(newest_of_both)
@@ -45,11 +48,10 @@ encrypt() {
   kind=${name##*-}
   kind=${kind%.dump}
   random=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
-  mkdir -p "/outgoing/$kind" \
-    && age --encrypt --recipient "$BACKUP_PUBLIC_KEY" --output "$unfinished" "/backups/$name" \
+  age --encrypt --recipient "$BACKUP_PUBLIC_KEY" --output "$unfinished" "/backups/$name" \
     && sync "$unfinished" \
-    && find "/outgoing/$kind" -type f -delete \
-    && mv "$unfinished" "/outgoing/$kind/${name%%-*}-$random.dump.age" \
+    && find /outgoing/send -maxdepth 1 -name "$kind-*" -delete \
+    && mv -T "$unfinished" "/outgoing/send/$kind-${name%%-*}-$random.dump.age" \
     && echo "$name $BACKUP_PUBLIC_KEY" >/outgoing/encrypted
 }
 

@@ -79,7 +79,8 @@ groups:
   - name: backups
     rules:
       - alert: BackupMissing
-        expr: time() - (max(carservice_backup_last_seconds{job="server"}) or vector(0)) > 6 * 3600
+        # The smallest, because the container for copies could add one of its own (ADR 0028).
+        expr: time() - (min(carservice_backup_last_seconds{job="server"}) or vector(0)) > 6 * 3600
         for: 10m
         labels: { severity: now }
         annotations: { summary: "The last backup of the database is older than 6 hours, or nobody knows." }

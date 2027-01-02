@@ -436,7 +436,7 @@ clock_to 76 10
 wait_for has_made '01 nightly,21 between' || fail "of those between, the ones of the last three days are: $(made_tomorrow)"
 find "$backups" -newer "$ANSWERS/evening" \( -name '*Z-between.dump' -o -name '*Z-nightly.dump' \) -delete
 # What was sent tomorrow is not the last one of today.
-rm -f "$ANSWERS/server/outgoing/sent" "$ANSWERS/server/outgoing/encrypted"
+rm -f "$ANSWERS/server/outgoing/send/sent" "$ANSWERS/server/outgoing/encrypted"
 echo 0 >"$ANSWERS/ahead"
 wait_for look || fail "with the right clock again, nobody makes backups: $(cat "$ANSWERS/look")"
 ok "the database is saved every four hours, the one of the night stays, and the others go after three days"

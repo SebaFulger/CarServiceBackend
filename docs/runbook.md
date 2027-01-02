@@ -11,8 +11,8 @@ GitHub builds them, tests them together and publishes them. A server is one mach
 | `.env`, `api.env` | Settings and secrets |
 | `releases/<tag>/` | The files of each release: `compose.yaml`, `deploy.sh`, monitoring, and `deploy.log` of the last deploy of all |
 | `backups/` | The database of every night for 30 days, of every four hours for 3, and from before each of the last deploys |
-| `metrics/` | When the last backup and the last copy were made, for the alerts |
-| `outgoing/` | The next copy for the bucket elsewhere, encrypted. Usually empty but for two notes |
+| `metrics/` | When the last backup and the last copy were made, for the alerts, in a folder for each |
+| `outgoing/` | `send/` has the next copy for the bucket elsewhere, encrypted. Usually there are only two notes |
 | `releases.log` | What was deployed when, and whether it worked |
 | `removed-admins` | Ids of accounts of the platform that were removed, so that no restore brings one back |
 | `db/` | A script that PostgreSQL runs once, on an empty database |
