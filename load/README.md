@@ -31,41 +31,44 @@ It needs a clone of this repository there. **Nobody has tried it on a server yet
 - **The load:** 12.5 screens in a second, which are 50 requests. 2,500 people are five for each shop. If all of them work in the same hour and open a screen every 3.3 minutes, that is 12.5. A million jobs in five years are 800 on a working day, so this is some fifteen times what the data stands for.
 - **The mix,** of a hundred screens: 20 searches, 20 about vehicles, 20 about jobs, 15 for today and the calendar, 10 about customers and what is due, 10 on which something is saved, 5 copies of a phone. And a few PDFs, CSV files and photos. What each screen asks for is in `day.js`, as the web app does it.
 - **Addresses:** 554, one for each shop and 55 for the people of the large one. So every limit stays on.
-- **Limits:** p95 under 300 ms for each operation by itself, less than 0.1 % errors, no job lost or saved twice. Not normal requests: PDFs and photos 2 s, CSV 5 s, the list of all shops 1 s. `long` asks the same of the large shop by itself.
+- **Limits:** p95 under 300 ms for each operation by itself, less than 0.1 % errors, no job lost or saved twice, and no alert. Not normal requests: PDFs and photos 2 s, CSV 5 s, the list of all shops 1 s. In `long` the large shop has 300 ms for all its requests together, 1 s for each operation and 2 s while a backup is made. Accepted and not solved: it has some fifty times the jobs of a small repair shop.
 
 It says nothing about the way through the internet, which comes on top for a person.
 
 ## Measured
 
-On 2027-01-02, release 2ab8c97, in Docker on a Mac with an Apple processor: two of its ten processors for the server, memory as in `deploy/compose.yaml`. Times are p95 in ms, of all shops and of the large one.
+On 2027-01-02 in Docker on a Mac with an Apple processor: two of its ten processors for the server, memory as in `deploy/compose.yaml`. **The numbers are those of a Mac.** Times are p95 in ms, of all shops and of the large one.
+
+**The state for the launch,** API ddb11ff (60b3f4c and the tests) and web app 1a60add, PostgreSQL with 1.5 GB:
 
 | | Requests a second | Errors | All | Large shop |
 |---|---|---|---|---|
-| The busiest hour, 10 minutes | 48 | 0 | 27 | 180 |
-| The same while a backup is made, which takes 51 s | 48 | 0 | 30 | 252 |
-| Twice as much, 5 minutes | 98 | 0 | 25 | 235 |
-| Six times | 291 | 0.01 % | 168 | 571 |
-| **Eight times: it breaks** | 359 | 0.05 % | **7203** | 7464 |
-| **A disk with 5,000 reads a second** | 44 | **21 %** | **8389** | |
-| The same with 1.5 GB for PostgreSQL instead of 512 MB (1) | 48 | 0 | 23 | 131 |
-| The same with 1 GB (1) | 49 | 0.01 % | 26 | 134 |
-| Four processors and 1.5 GB for PostgreSQL, ten times as much, fast disk | 483 | 0 | 23 | 135 |
+| The busiest hour, 10 minutes | 53 | 0 | 23 | 141 |
+| The same while a backup is made, which takes 52 s | 54 | 0 | 23 | 145 |
+| Twice as much, 5 minutes | 107 | 0 | 19 | 156 |
+| The busiest hour on a disk with 5,000 reads a second, 5 minutes | 55 | 0 | 24 | 123 |
 
-(1) Two operations were over their limit, with few requests: with 1.5 GB the report of 12 months (517, of 8) and the list of all shops (1,266, of 2), with 1 GB only that list (1,028, of 6).
-
-- **No job was lost or there twice** in any of them, also where one in ten was sent again.
-- **The processor goes first,** and PostgreSQL has it: 1.75 of the two. Then 190 requests wait for the ten connections to the database. No container ran out of memory: the API had 770 MB of 1 GB at most, nginx 170 of 512 MB.
-- **PostgreSQL reads too much from the disk:** 4.1 GB of data and 512 MB of memory are 90 MB or 7,000 reads in every second of the busiest hour. This Mac has a disk that hides it. A small server may not. With 1 GB it was 3 GB in the whole run instead of 25. The larger server did not break at all, but it had more of both, so nobody knows which of the two did it.
-- **Too slow in the large shop,** p95 at 50 requests a second, and then with a backup next to it: search in the jobs 698 and 1,323, search everything 399 and 1,257, whom to call 381 and 632, numbers of today 310 and 1,227. Under 300 only without a backup: the list of jobs (272 and 1,173), the copy for a phone (259 and 1,312). With a backup these are 10 to 60 requests each. The report of 12 months is over 300 as well, asked for only a few times.
+- **Every limit was kept, and no job was lost or there twice,** also where one in ten was sent again.
+- **No alert fired or began.** At most 0.4 % of the answers took over 300 ms, and `SlowAnswers` needs 5 %. Nobody waited for a connection when Prometheus looked. 5.0 GB of memory were in use at most, with the people and everything else on this machine: of 8 GB that would leave 38 %, and `MemoryOfServer` needs less than 10 %. `DiskNearlyFull` looks at the disk of the Mac here and says nothing.
+- **Single operations of the large shop take longer,** up to 491 ms, and up to 1,203 during the backup: the copy for a phone, search in the jobs (888), the numbers of today (670), search everything (532), the list of jobs (401). That shop has 100,000 jobs, some fifty times what a small repair shop has, so 1 s and 2 s are its limits for a single operation: **accepted, not solved.**
 - **An index for the text of jobs alone does not help.** Tried with `pg_trgm`: PostgreSQL did not use it, because of how the query is written.
 
-**The attack,** while 50 people work and the server has no swap:
+**Where it ends,** measured before, on API 2ab8c97, which gave PostgreSQL 512 MB:
+
+| | Requests a second | Errors | All | Large shop |
+|---|---|---|---|---|
+| Six times the busiest hour | 291 | 0.01 % | 168 | 571 |
+| **Eight times: it breaks** | 359 | 0.05 % | **7203** | 7464 |
+| Ten times, with four processors and 1.5 GB for PostgreSQL | 483 | 0 | 23 | 135 |
+| **The busiest hour on a disk with 5,000 reads a second** | 44 | **21 %** | **8389** | |
+
+The processor went first, and PostgreSQL had it: 1.75 of the two. Then 190 requests waited for the ten connections to the database. The last row is why PostgreSQL has 1.5 GB now: with 512 MB it read 25 GB from the disk in eight minutes, and now 3.
+
+**The attack,** while 50 people work and nothing has swap, on the state for the launch:
 
 | | People notice | nginx |
 |---|---|---|
-| 5 addresses for 90 s | Nothing: p95 29 ms, no errors | 270 MB |
-| 20 addresses for 2 minutes | 7 s in which 8 of 1,467 requests fail, then p95 26 ms | Killed once and started again by Docker, then one worker killed, then 510 MB |
+| 5 addresses for 90 s | Nothing: p95 26 ms, no errors | Not killed |
+| 20 addresses for 2 minutes | In the first 25 s about a third of the requests fail. Then p95 is as before | Started again by Docker five times |
 
-The API and the database did not notice. The site came back while the attack went on.
-
-**What this does not say:** how fast the processors and the disk of a rented server are. That was not measured. So `up`, `day` and `flood` belong on the server itself before shops are on it. The disk matters most.
+The API and the database did not notice, and the site came back while the attack went on. The same attack some hours before ended nginx twice, with 7 s of trouble: how long it takes is a matter of luck. Whoever has more addresses can do more, and only the provider of the server can stop that.

@@ -7,6 +7,8 @@ n=0
 while [ $n -lt $addresses ]; do
   host=$((n + 257))
   ip address add "198.18.$((host / 256)).$((host % 256))/16" dev eth0
+  # The container of the run before had the same. Otherwise nginx answers that one for half a minute.
+  arping -q -c 1 -A -I eth0 "198.18.$((host / 256)).$((host % 256))" >/dev/null &
   n=$((n + 1))
 done
 last=$((addresses + 256))
