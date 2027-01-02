@@ -13,6 +13,17 @@ load/run.sh down     # removes all of it
 
 `up` a second time keeps the data and changes the server: `SERVER=large` has four processors, `DB_MEMORY=1536m` more memory for PostgreSQL, `DISK_READS=5000` a disk with so many reads in a second.
 
+## On a server
+
+Its own numbers are the only ones that count, so this belongs on the server of staging before shops are on it. The test starts a stack of its own next to the one that is there and publishes no port. Stop the other one first, or both share the memory: `docker compose --project-name carservice stop`, and `start` afterwards. Take the images of the release, and leave one or two processors to the people:
+
+```bash
+export SKIP_BUILD=1 SERVER_CPUS=0-2 CLIENT_CPUS=3 API_IMAGE=... WEB_IMAGE=... BACKUPS_IMAGE=...
+load/run.sh up && load/run.sh day && load/run.sh flood; load/run.sh down
+```
+
+It needs a clone of this repository there. **Nobody has tried it on a server yet.**
+
 ## What is measured
 
 - **The server:** `deploy/compose.yaml` with its limits for memory, two processors for all of it together, no swap, HTTPS through nginx. The people, the mail server and the storage have other processors.
