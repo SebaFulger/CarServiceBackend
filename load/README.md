@@ -39,7 +39,7 @@ It says nothing about the way through the internet, which comes on top for a per
 
 On 2027-01-02 in Docker on a Mac with an Apple processor: two of its ten processors for the server, memory as in `deploy/compose.yaml`. **The numbers are those of a Mac.** Times are p95 in ms, of all shops and of the large one.
 
-**The state for the launch,** API ddb11ff (60b3f4c and the tests) and web app 1a60add, PostgreSQL with 1.5 GB:
+**The last state that was measured,** API ddb11ff (60b3f4c and the tests) and web app 1a60add, PostgreSQL with 1.5 GB. What was repaired after that is not in it:
 
 | | Requests a second | Errors | All | Large shop |
 |---|---|---|---|---|
@@ -48,6 +48,7 @@ On 2027-01-02 in Docker on a Mac with an Apple processor: two of its ten process
 | Twice as much, 5 minutes | 107 | 0 | 19 | 156 |
 | The busiest hour on a disk with 5,000 reads a second, 5 minutes | 55 | 0 | 24 | 123 |
 
+- In the first minutes of the first row other work ran on the Mac for moments, so its times can only be too high.
 - **Every limit was kept, and no job was lost or there twice,** also where one in ten was sent again.
 - **No alert fired or began.** At most 0.4 % of the answers took over 300 ms, and `SlowAnswers` needs 5 %. Nobody waited for a connection when Prometheus looked. 5.0 GB of memory were in use at most, with the people and everything else on this machine: of 8 GB that would leave 38 %, and `MemoryOfServer` needs less than 10 %. `DiskNearlyFull` looks at the disk of the Mac here and says nothing.
 - **Single operations of the large shop take longer,** up to 491 ms, and up to 1,203 during the backup: the copy for a phone, search in the jobs (888), the numbers of today (670), search everything (532), the list of jobs (401). That shop has 100,000 jobs, some fifty times what a small repair shop has, so 1 s and 2 s are its limits for a single operation: **accepted, not solved.**
@@ -64,7 +65,7 @@ On 2027-01-02 in Docker on a Mac with an Apple processor: two of its ten process
 
 The processor went first, and PostgreSQL had it: 1.75 of the two. Then 190 requests waited for the ten connections to the database. The last row is why PostgreSQL has 1.5 GB now: with 512 MB it read 25 GB from the disk in eight minutes, and now 3.
 
-**The attack,** while 50 people work and nothing has swap, on the state for the launch:
+**The attack,** while 50 people work and nothing has swap, on the same state:
 
 | | People notice | nginx |
 |---|---|---|
