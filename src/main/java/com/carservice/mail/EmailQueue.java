@@ -181,21 +181,21 @@ public class EmailQueue {
     }
 
     /**
-     * For how long the oldest email waits that has not left, also if it was tried. Without those whose address was refused, or
-     * a stranger with one such address would make it look as if the mail server did not work. Asked from outside and not noted
+     * For how long the oldest email waits that has not left, also if it was tried. Without those that the mail server has
+     * refused, or a stranger with one address would make it look as if the server did not work. Asked from outside and not noted
      * by the job, so that it goes on rising if the job stops.
      */
     Duration oldestWaiting() {
-        return ageOfOldest("NOT address_refused");
+        return ageOfOldest("NOT refused");
     }
 
     /**
      * The same for those that were left out, as long as the mail server has taken no email since. If it takes others, the
-     * trouble is with the address. If not, it can be a setting of ours, such as a sender that it does not know.
+     * trouble is with that one. If not, it can be a setting of ours, such as a sender that it does not know.
      */
     Duration oldestRefused() {
         return ageOfOldest("""
-                address_refused AND NOT EXISTS (SELECT FROM mail_server WHERE accepted_at >= outgoing_emails.created_at)""");
+                refused AND NOT EXISTS (SELECT FROM mail_server WHERE accepted_at >= outgoing_emails.created_at)""");
     }
 
     /** @param which a condition written here and never one that somebody has typed */
@@ -217,8 +217,8 @@ public class EmailQueue {
     }
 
     /** It is tried again. Whatever happens to it then, others say better whether the mail server works. */
-    void noteRefusedAddress(UUID id) {
-        jdbc.sql("UPDATE outgoing_emails SET address_refused = true WHERE id = :id")
+    void noteRefusal(UUID id) {
+        jdbc.sql("UPDATE outgoing_emails SET refused = true WHERE id = :id")
                 .param("id", id)
                 .update();
     }

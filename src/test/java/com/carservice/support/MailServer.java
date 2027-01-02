@@ -26,6 +26,9 @@ public final class MailServer implements AutoCloseable {
     /** What an address gets instead of a yes. */
     private final Map<String, String> refusals = new ConcurrentHashMap<>();
 
+    /** The same once it has the text. */
+    private final Map<String, String> refusalsOfTheText = new ConcurrentHashMap<>();
+
     private final Set<String> silentAfterTaking = ConcurrentHashMap.newKeySet();
     private final int port;
     private ServerSocket socket;
@@ -54,8 +57,14 @@ public final class MailServer implements AutoCloseable {
         refusals.put(recipient, answer);
     }
 
+    /** Takes the address, and says this to the text. */
+    public void refuseText(String recipient, String answer) {
+        refusalsOfTheText.put(recipient, answer);
+    }
+
     public void takeAgain(String recipient) {
         refusals.remove(recipient);
+        refusalsOfTheText.remove(recipient);
     }
 
     /** Takes whatever comes for this address, and never says so. */
@@ -111,7 +120,13 @@ public final class MailServer implements AutoCloseable {
                     say(client, refusals.getOrDefault(recipient, "250 ok"));
                 } else if (line.equals("DATA")) {
                     say(client, "354 go on");
-                    received.add(read(recipient, in));
+                    Mail mail = read(recipient, in);
+                    String refusal = refusalsOfTheText.get(recipient);
+                    if (refusal != null) {
+                        say(client, refusal);
+                        continue;
+                    }
+                    received.add(mail);
                     if (!silentAfterTaking.contains(recipient)) {
                         say(client, "250 ok");
                     }

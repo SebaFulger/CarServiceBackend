@@ -13,13 +13,13 @@ class EmailNumbers {
     EmailNumbers(EmailQueue queue, MeterRegistry metrics) {
         register(
                 "waiting",
-                "How long the oldest email about an account waits that has not left, without those whose address was refused",
+                "How long the oldest email about an account waits that has not left, without those that were refused",
                 EmailQueue::oldestWaiting,
                 queue,
                 metrics);
         register(
                 "refused",
-                "How long the oldest one waits whose address was refused, if the mail server has taken none since",
+                "How long the oldest one waits that was refused, if the mail server has taken none since",
                 EmailQueue::oldestRefused,
                 queue,
                 metrics);

@@ -5,6 +5,7 @@ import jakarta.mail.MessagingException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.eclipse.angus.mail.smtp.SMTPAddressFailedException;
 import org.eclipse.angus.mail.smtp.SMTPSendFailedException;
@@ -22,6 +23,11 @@ final class MailServerAnswer {
 
     /** An answer with "no" in it. There is no code if the server went away in the middle. */
     private static final int LOWEST_REFUSAL = 400;
+
+    /** It is closing down, or wants a sign-in first. Both would be said to any other email as well. */
+    private static final Set<Integer> TROUBLE_OF_THE_SERVER = Set.of(421, 530);
+
+    private static final int NO_CODE = -1;
 
     /**
      * That there is no such mailbox, or that it takes nothing (RFC 3463). Everything else, and an answer without such a code, can
@@ -50,31 +56,47 @@ final class MailServerAnswer {
                 : Delivery.NO_ANSWER;
     }
 
-    /** Whether the server has said no to this recipient, whatever it has against them, or against us. */
-    static boolean isAboutTheAddress(MailException failure) {
-        return refusalOfTheAddress(failure).isPresent();
+    /**
+     * Whether the server works and has said no to this one, because of its recipient, its sender or its text. Some take every
+     * recipient, and something behind them decides once they have the text.
+     */
+    static boolean isAboutThisEmail(MailException failure) {
+        List<Integer> refusals = reasonsOf(failure).stream()
+                .map(MailServerAnswer::codeOf)
+                .filter(code -> code >= LOWEST_REFUSAL)
+                .toList();
+        return !refusals.isEmpty() && refusals.stream().noneMatch(TROUBLE_OF_THE_SERVER::contains);
     }
 
     private static Optional<Exception> refusalOfTheAddress(MailException failure) {
         return reasonsOf(failure).stream()
-                .filter(reason ->
-                        reason instanceof SMTPAddressFailedException answer && answer.getReturnCode() >= LOWEST_REFUSAL)
+                .filter(reason -> reason instanceof SMTPAddressFailedException && codeOf(reason) >= LOWEST_REFUSAL)
                 .findFirst();
     }
 
-    /** Never the exception itself in a log: its message quotes the recipient. */
+    /** Never the exception itself in a log: its message quotes the recipient. With the code of the answer, if there was one. */
     static String nameOf(MailException failure) {
         List<Exception> reasons = reasonsOf(failure);
         Throwable reason = reasons.isEmpty() ? NestedExceptionUtils.getMostSpecificCause(failure) : reasons.getFirst();
-        return reason.getClass().getSimpleName();
+        String code = reasons.stream()
+                .map(MailServerAnswer::codeOf)
+                .filter(found -> found >= LOWEST_REFUSAL)
+                .findFirst()
+                .map(found -> " " + found)
+                .orElse("");
+        return reason.getClass().getSimpleName() + code;
     }
 
     private static boolean isRefusal(Exception reason) {
+        return reason instanceof MailConnectException || codeOf(reason) >= LOWEST_REFUSAL;
+    }
+
+    private static int codeOf(Exception reason) {
         return switch (reason) {
-            case MailConnectException nobodyThere -> true;
-            case SMTPSendFailedException answer -> answer.getReturnCode() >= LOWEST_REFUSAL;
-            case SMTPSenderFailedException answer -> answer.getReturnCode() >= LOWEST_REFUSAL;
-            default -> false;
+            case SMTPAddressFailedException answer -> answer.getReturnCode();
+            case SMTPSenderFailedException answer -> answer.getReturnCode();
+            case SMTPSendFailedException answer -> answer.getReturnCode();
+            default -> NO_CODE;
         };
     }
 

@@ -1,6 +1,6 @@
--- Whether the mail server has refused the address of an email that still waits, for now or without saying why. Anyone can name
--- such an address, so the email says nothing about the server any more.
-ALTER TABLE outgoing_emails ADD COLUMN address_refused boolean NOT NULL DEFAULT false;
+-- Whether the mail server has said no to this very email while it waits, because of its address, its sender or its text. Anyone can
+-- name an address that brings that about, so the email says nothing about the server any more.
+ALTER TABLE outgoing_emails ADD COLUMN refused boolean NOT NULL DEFAULT false;
 
 -- When the mail server has last taken an email about an account. In a row of its own, because the emails themselves are deleted as
 -- soon as their links are used.

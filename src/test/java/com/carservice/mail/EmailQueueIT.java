@@ -143,9 +143,22 @@ class EmailQueueIT {
     @ParameterizedTest
     @ValueSource(strings = {"450 4.1.2 Domain not found", "451 4.7.1 greylisted", "550 5.4.4", "550 User unknown"})
     void saysNothingAboutAnAddressWhileOthersLeave(String answer) {
-        forgetWhatOtherTestsLeft();
         String refused = newEmail();
         server.refuse(refused, answer);
+        assertSaysNothingWhileOthersLeave(refused);
+    }
+
+    /** Some servers take every recipient, and something behind them decides once it has the text. */
+    @ParameterizedTest
+    @ValueSource(strings = {"550 5.1.1 unknown", "451 4.7.1 later"})
+    void saysNothingAboutOneThatIsRefusedAfterItsTextWhileOthersLeave(String answer) {
+        String refused = newEmail();
+        server.refuseText(refused, answer);
+        assertSaysNothingWhileOthersLeave(refused);
+    }
+
+    private void assertSaysNothingWhileOthersLeave(String refused) {
+        forgetWhatOtherTestsLeft();
         askForShop(refused);
 
         for (int minutes : List.of(5, 25, 270, 600, 360)) {
@@ -159,7 +172,7 @@ class EmailQueueIT {
         assertThat(attemptsOf(idOf(refused))).isGreaterThan(5);
     }
 
-    /** Then nobody knows whether it is the address or we. It does not look as if the server were gone. */
+    /** Then nobody knows whether it is that email or we. It does not look as if the server were gone. */
     @ParameterizedTest
     @ValueSource(strings = {"450 4.1.2 Domain not found", "550 relay not permitted"})
     void saysHowLongNoAddressIsGoodEnough(String answer) {
@@ -180,6 +193,21 @@ class EmailQueueIT {
         clock.advance(Duration.ofMinutes(5));
         postman.deliver();
         assertThat(mailbox.unopened(addresses.getLast())).hasSize(1);
+        assertThat(refused()).isZero();
+    }
+
+    /** Every other email would hear the same, so it is as if nobody were there. */
+    @Test
+    void noticesAServerThatIsClosingDown() {
+        forgetWhatOtherTestsLeft();
+        for (String email : List.of(newEmail(), newEmail())) {
+            server.refuse(email, "421 4.3.2 shutting down");
+            askForShop(email);
+            postman.deliver();
+            clock.advance(Duration.ofMinutes(10));
+        }
+
+        assertThat(waiting()).isEqualTo(1_200);
         assertThat(refused()).isZero();
     }
 

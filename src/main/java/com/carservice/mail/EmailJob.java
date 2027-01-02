@@ -68,8 +68,8 @@ class EmailJob {
             queue.close(due.id());
             return;
         }
-        if (MailServerAnswer.isAboutTheAddress(failure)) {
-            queue.noteRefusedAddress(due.id());
+        if (MailServerAnswer.isAboutThisEmail(failure)) {
+            queue.noteRefusal(due.id());
         }
         giveUpAfterTheLastAttempt(due);
     }
