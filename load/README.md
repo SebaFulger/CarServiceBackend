@@ -11,6 +11,8 @@ load/run.sh flood    # somebody fills the memory of nginx, from 5 and from 20 ad
 load/run.sh down     # removes all of it
 ```
 
+It can only reach its own stack: the people and the attacker are in a network without a way out, and no setting names another address. `up` takes only an empty folder, and `down` deletes only one that `up` has made. `volume.sql` stops in a database that has a shop or an admin, because the password in it is public.
+
 `up` a second time keeps the data and changes the server: `SERVER=large` has four processors, `DB_MEMORY=1536m` more memory for PostgreSQL, `DISK_READS=5000` a disk with so many reads in a second.
 
 ## On a server

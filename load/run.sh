@@ -27,6 +27,14 @@ BACKUPS_IMAGE=${BACKUPS_IMAGE:-carservice-load-backups}
 DEPLOY_USER=$(id -u):$(id -g)
 export SERVER_CPUS CLIENT_CPUS WORK API_IMAGE WEB_IMAGE BACKUPS_IMAGE DEPLOY_USER
 
+# up writes this file into its folder, and the other commands touch no folder without it.
+mark=$WORK/made-by-run.sh
+need_own_folder() {
+  if [[ -n $WORK && -f $mark ]]; then return; fi
+  echo "'$WORK' was not made by run.sh up." >&2
+  exit 2
+}
+
 compose() {
   RELEASE=load docker compose --project-name carservice-load --env-file "$WORK/.env" \
     --file "$WORK/releases/load/compose.yaml" --file "$WORK/server.yaml" --file load/compose.yaml "$@"
@@ -53,17 +61,26 @@ describe_server() {
 }
 
 up() {
+  if [[ -z $WORK || ( ! -f $mark && -n $(ls -A "$WORK" 2>/dev/null) ) ]]; then
+    echo "'$WORK' has something in it that is not from run.sh. Choose another folder with WORK." >&2
+    exit 2
+  elif [[ -f $mark && ! -f $WORK/loaded ]]; then
+    echo "The last up did not come to its end. First: run.sh down" >&2
+    exit 2
+  fi
   if [[ -z ${SKIP_BUILD-} ]]; then
     docker build --tag "$API_IMAGE" .
     docker build --tag "$WEB_IMAGE" "../car-service-frontend l"
     docker build --tag "$BACKUPS_IMAGE" deploy/backups
   fi
-  if [[ -f $WORK/server.yaml ]]; then
+  if [[ -f $WORK/loaded ]]; then
     describe_server
     copy_scripts
     compose up --detach --wait --wait-timeout 300
     return
   fi
+  mkdir -p "$WORK"
+  touch "$mark"
   # The folders of a server, see docs/runbook.md. Every password is new and dies with the stack.
   mkdir -p "$WORK/releases/load" "$WORK/db" "$WORK/backups" "$WORK/outgoing/send" "$WORK/metrics/backups" "$WORK/metrics/copies"
   cp -R deploy/. "$WORK/releases/load"
@@ -96,6 +113,10 @@ SETTINGS
   compose stop api backups prometheus
   docker update --cpuset-cpus '' --memory 4g --memory-swap 4g "$(compose ps --quiet db)" >/dev/null
   time psql --file /load/volume.sql
+  # The one person of the platform. Not in volume.sql, because the password is public: it must not get into any other database.
+  psql --command "INSERT INTO platform_admins (id, email, password_hash, created_at)
+    SELECT gen_random_uuid(), 'admin@load.test', password_hash, now() FROM users LIMIT 1"
+  touch "$WORK/loaded"
   compose up --detach --wait --wait-timeout 300 --force-recreate db api backups prometheus web
 }
 
@@ -192,11 +213,12 @@ attack() {
 command=${1-}
 case $command in
   up) up ;;
-  day | long | ramp | flood) press "$command" ;;
+  day | long | ramp | flood) need_own_folder; press "$command" ;;
   down)
+    need_own_folder
     if [[ -f $WORK/.env ]]; then compose --profile clients down --volumes --remove-orphans --timeout 5; fi
     rm -rf "$WORK"
     ;;
-  sql) shift; psql "$@" ;;
+  sql) need_own_folder; shift; psql "$@" ;;
   *) sed -n '2,14s/^# //p' "$0" >&2; exit 2 ;;
 esac

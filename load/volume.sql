@@ -9,6 +9,13 @@
 --
 -- Rows are written in the order in which real ones would have been, one shop after the other on the same page, and have
 -- ids that grow with the time. Sorted by shop, a list would find its rows side by side and be faster than in real life.
+-- **Never into the database of a real site:** the password of all these people is public. So it stops if anybody is there.
+\set ON_ERROR_STOP on
+DO $$ BEGIN
+    IF EXISTS (SELECT FROM shops) OR EXISTS (SELECT FROM platform_admins) THEN
+        RAISE EXCEPTION 'This database is in use: it has a shop or an admin. volume.sql is only for an empty one.';
+    END IF;
+END $$;
 \if :{?shops}
 \else
   \set shops 500
@@ -57,8 +64,6 @@ SELECT pg_temp.id_of(now() - interval '5 years'), s.id, 'p' || n || '@s' || s.nr
        CASE WHEN n = 1 OR s.nr = 1 AND n <= 3 THEN 'OWNER' WHEN s.nr = 1 AND n <= 8 THEN 'READ_ONLY' ELSE 'MECHANIC' END,
        true, 0, now() - interval '5 years', now()
   FROM s, generate_series(1, people) n;
-INSERT INTO platform_admins (id, email, password_hash, created_at)
-SELECT gen_random_uuid(), 'admin@load.test', password_hash, now() FROM users LIMIT 1;
 INSERT INTO terms_acceptances (id, shop_id, user_id, version, accepted_at)
 SELECT gen_random_uuid(), shop_id, id, '2027-01-02', now() FROM users WHERE email LIKE 'p1@%';
 CREATE TEMP TABLE u AS
