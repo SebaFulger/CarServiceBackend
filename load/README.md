@@ -22,7 +22,7 @@ load/run.sh down     # removes all of it
 - **Addresses:** 554, one for each shop and 55 for the people of the large one. So every limit stays on.
 - **Limits:** p95 under 300 ms for each operation by itself, less than 0.1 % errors, no job lost or saved twice. Not normal requests: PDFs and photos 2 s, CSV 5 s, the list of all shops 1 s. `long` asks the same of the large shop by itself.
 
-It says nothing about the way through the internet, and each answer is some 10 to 50 ms slower for a person.
+It says nothing about the way through the internet, which comes on top for a person.
 
 ## Measured
 
@@ -31,17 +31,22 @@ On 2027-01-02, release 2ab8c97, in Docker on a Mac with an Apple processor: two 
 | | Requests a second | Errors | All | Large shop |
 |---|---|---|---|---|
 | The busiest hour, 10 minutes | 49 | 0 | 27 | 196 |
-| The same while a backup is made, which takes 51 s | 49 | 0 | 26 | 201 |
-| Twice as much | 96 | 0 | 23 | 217 |
+| The same while a backup is made, which takes 51 s | 49 | 2.30 % (1) | 26 | 201 |
+| Twice as much | 96 | 5.44 % (1) | 23 | 217 |
+| Twice as much, from the ramp, 90 s | 95 | 0.01 % | 25 | 329 |
 | Six times | 291 | 0.01 % | 168 | 571 |
 | **Eight times: it breaks** | 359 | 0.05 % | **7203** | 7464 |
 | **A disk with 5,000 reads a second** | 44 | **21 %** | **8389** | |
-| The same with 1.5 GB for PostgreSQL instead of 512 MB | 48 | 0 | 23 | 131 |
+| The same with 1.5 GB for PostgreSQL instead of 512 MB (2) | 48 | 0 | 23 | 131 |
+
+(1) **These two rows do not count yet.** The script went on with access tokens that were over, and the API refused them with 401. Such answers are quick, so the times are too good as well. The script is repaired and the run has to be repeated.
+
+(2) Two operations were over their limit, with few requests: the report of 12 months (517, of 8) and the list of all shops (1,266, of 2).
 
 - **No job was lost or there twice** in any of them, also where one in ten was sent again.
 - **The processor goes first,** and PostgreSQL has it: 1.75 of the two. Then 190 requests wait for the ten connections to the database. Memory is never the reason: the API had 770 MB of 1 GB at most, nginx 170 of 512 MB.
 - **PostgreSQL reads too much from the disk:** 4.1 GB of data and 512 MB of memory are 90 MB or 7,000 reads in every second of the busiest hour. This Mac has a disk that hides it. A small server may not.
-- **Too slow in the large shop,** p95 at 50 requests a second: search everything 565, search in the jobs 591, numbers of today 312, whom to call 380. The next is the list of jobs with 266. All other operations are under 300 there too.
+- **Too slow in the large shop,** p95 at 50 requests a second: search everything 565, search in the jobs 591, numbers of today 312, whom to call 380. The next is the list of jobs with 266. The report of 12 months took 346 there, asked for only once. During the backup the copy for a phone had 327, of eight.
 
 **The attack,** while 50 people work and the server has no swap:
 
@@ -52,4 +57,4 @@ On 2027-01-02, release 2ab8c97, in Docker on a Mac with an Apple processor: two 
 
 The API and the database did not notice. The site came back while the attack went on.
 
-**What this does not say:** how fast the processors and the disk of a rented server are. Shared ones can be half as fast. So `up`, `day` and `flood` belong on the server itself before shops are on it. The disk matters most.
+**What this does not say:** how fast the processors and the disk of a rented server are. That was not measured. So `up`, `day` and `flood` belong on the server itself before shops are on it. The disk matters most.
