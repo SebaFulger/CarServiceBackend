@@ -10,7 +10,8 @@ if ! server exec -T prometheus promtool test rules /alerts.test.yml >"$ANSWERS/r
   fail "the rules of deploy/alerts.yml do not do what ci/check/alerts.test.yml says"
 fi
 
-query() { server exec -T prometheus promtool query instant http://127.0.0.1:9090 "$1"; }
+# Without an input of its own, it would take the rest of the list below.
+query() { server exec -T prometheus promtool query instant http://127.0.0.1:9090 "$1" </dev/null; }
 wait_for() {
   for _ in $(seq "$1"); do
     if "${@:2}"; then return; fi
@@ -27,7 +28,7 @@ probe_success{job="site"} == 1
 probe_ssl_earliest_cert_expiry{job="site"}
 up{job="api"} == 1
 process_start_time_seconds{job="api"}
-http_server_requests_seconds_count{job="api",status="200"}
+http_server_requests_seconds_count{job="api",status="204"}
 http_server_requests_seconds_bucket{job="api",le="0.3"}
 logback_events_total{job="api",level="error"}
 hikaricp_connections_pending{job="api"}
