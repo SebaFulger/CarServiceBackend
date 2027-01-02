@@ -169,7 +169,7 @@ each dot and without dashes: `app.session.max-age` is `APP_SESSION_MAXAGE`.
 | `app.breached-passwords.timeout` | `2s` | After this, the password is accepted without the check |
 | `app.mail.secure` | `true` | Asks the mail server for TLS and signs in. Only for one that catches everything, such as Mailpit, can it be `false`. Off in `local` |
 | `app.mail.per-hour-and-address` | `3` | Emails of one kind to one address. More registrations and password resets are dropped without a word, a shop that asks for more invitations, or a person who asks for more new addresses, is refused, and notices have no limit. Counting starts anew once the links that were sent no longer work |
-| `app.mail.send-cron` | `*/2 * * * * *` | When waiting emails are sent, ten at a time. One that fails is tried again after 5 minutes, then after twice as long each time, for a day |
+| `app.mail.send-cron` | `*/2 * * * * *` | When waiting emails are sent, ten at a time. One that fails is tried again after 5 minutes, then after twice as long each time, for a day. One whose mailbox does not exist, by the code of the mail server, is closed at once |
 | `app.mail.cleanup-cron` | `0 10 * * * *` | When emails sent more than a day ago are deleted from the queue |
 | `app.messages.per-customer` | `5` | Messages that an address gets from one shop in a day, whichever customers have it. What is more is left out, and the vehicle stays on the list of whom to call |
 | `app.messages.per-shop`, `app.messages.per-new-shop` | `300`, `30` | The same for all that a shop sends, and for one in its first 14 days. A reminder of a paper or of work waits for the next day, if that is not too late |

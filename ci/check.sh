@@ -131,6 +131,7 @@ if [[ $part != week ]]; then
   ok "the API starts with the settings of a server"
 
   ci/check/server.sh
+  ci/check/deploy.sh
   ci/check/copies.sh
   ci/check/backups.sh
   ci/check/alerts.sh
