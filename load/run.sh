@@ -7,9 +7,9 @@
 #   run.sh ramp    more and more until it breaks, 15 minutes
 #   run.sh flood   somebody fills the memory of nginx from 5 addresses, and then from 20, nine minutes
 #   run.sh down    removes all of it
-# SERVER=small is 2 processors, SERVER=large is 4. RATE is how many screens are opened in a second. With these two, up asks
-# for another server, and keeps the data that is there: DB_MEMORY=512m, and DISK_READS=5000 for a disk that reads only so many
-# blocks in a second. The one of a laptop is so fast that it hides how often PostgreSQL has to read.
+# SERVER=small is 2 processors, SERVER=large is 4. RATE is how many screens are opened in a second. With these, up asks
+# for another server, and keeps the data that is there: DB_MEMORY=512m, WEB_MEMORY=512m, and DISK_READS=5000 for a disk that
+# reads only so many blocks in a second. The one of a laptop is so fast that it hides how often PostgreSQL has to read.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -42,12 +42,13 @@ copy_scripts() {
 
 # The limits for memory are those of deploy/compose.yaml, which allows no swap either.
 describe_server() {
-  awk -v cpus="$SERVER_CPUS" -v db="${DB_MEMORY-}" -v reads="${DISK_READS-}" -v disk="${DISK:-/dev/vdb}" '
+  awk -v cpus="$SERVER_CPUS" -v db="${DB_MEMORY-}" -v web="${WEB_MEMORY-}" -v reads="${DISK_READS-}" -v disk="${DISK:-/dev/vdb}" '
     BEGIN { print "services:" }
     /^[a-z]/ { services = /^services:/ }
     services && /^  [a-z-]+:$/ {
       printf "  %s\n    cpuset: \"%s\"\n", $1, cpus
       if ($1 == "db:" && db != "") printf "    mem_limit: %s\n    memswap_limit: %s\n", db, db
+      if ($1 == "web:" && web != "") printf "    mem_limit: %s\n    memswap_limit: %s\n", web, web
       if ($1 == "db:" && reads != "") printf "    blkio_config: { device_read_iops: [{ path: %s, rate: %s }] }\n", disk, reads
     }' deploy/compose.yaml >"$WORK/server.yaml"
 }
@@ -182,10 +183,13 @@ during_flood() {
   attack 20 118
 }
 attack() {
+  local peak
   echo "$1 addresses begin at $(date +%T)"
   compose run --rm --no-TTY attacker "$1" "$2"
   echo "and end at $(date +%T). Of nginx since it started:"
   compose exec -T web cat /sys/fs/cgroup/memory.events | paste -s -d ' ' -
+  peak=$(compose exec -T web cat /sys/fs/cgroup/memory.peak)
+  echo "The most memory it had since then: $((peak / 1048576)) MB"
   docker inspect --format '{{.Name}}: started {{.State.StartedAt}}, restarted {{.RestartCount}} times' carservice-load-{web,api,db}-1
 }
 
