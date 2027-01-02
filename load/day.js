@@ -8,7 +8,8 @@ import http from 'k6/http';
 import { SharedArray } from 'k6/data';
 import { Counter, Trend } from 'k6/metrics';
 
-const SITE = __ENV.SITE || 'https://carservice.test:8443';
+// Not a setting, so that nobody sends all this to a real site by mistake. Only the network of the load stack has this name.
+const SITE = 'https://carservice.test:8443';
 const API = `${SITE}/api/v1`;
 const PASSWORD = 'cheie-dinamometrica';
 const SMALL_SHOPS = 499;

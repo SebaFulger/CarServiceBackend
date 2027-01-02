@@ -42,7 +42,7 @@ services:
   # Visits a site like a browser and looks at every answer, without attacking anything.
   zap:
     image: zaproxy/zap-stable:2.17.1@sha256:fe2488fefce791fb4cb8588a19b0a3b055f50c66fb6fb729e0f91e3a2c9d88d8
-    network_mode: ${ZAP_NETWORK:-bridge}
+    network_mode: ${ZAP_NETWORK:-none}
     entrypoint: [zap-baseline.py]
     # Where it looks for zap.conf. Its reports would go there too, and nobody needs them: the terminal says everything.
     volumes: ["./zap.conf:/zap/wrk/zap.conf:ro"]

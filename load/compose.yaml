@@ -65,7 +65,7 @@ services:
     user: root
     cap_add: [NET_ADMIN]
     entrypoint: [sh, /load/clients.sh]
-    environment: [PROFILE, RATE, MINUTES, RUN, SITE, K6_NO_USAGE_REPORT=true]
+    environment: [PROFILE, RATE, MINUTES, RUN, K6_NO_USAGE_REPORT=true]
     volumes: ["${WORK}/load:/load:ro", "${WORK}/results:/results"]
     mem_limit: 3g
   # Somebody who wants to do harm, from as many addresses as he likes.
@@ -83,5 +83,7 @@ networks:
   services:
   # 198.18.0.0/15 is set aside for measuring, RFC 2544. The API trusts X-Forwarded-For only from a private address, so
   # nginx must not talk to it from here.
+  # Whoever is only in here, such as the people and the attacker, cannot reach anything outside.
   internet:
+    internal: true
     ipam: { config: [{ subnet: 198.18.0.0/16, ip_range: 198.18.255.0/24 }] }
