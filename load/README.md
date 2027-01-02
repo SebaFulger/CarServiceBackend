@@ -48,7 +48,7 @@ On 2027-01-02 in Docker on a Mac with an Apple processor: two of its ten process
 | Twice as much, 5 minutes | 107 | 0 | 19 | 156 |
 | The busiest hour on a disk with 5,000 reads a second, 5 minutes | 55 | 0 | 24 | 123 |
 
-- In the first minutes of the first row other work ran on the Mac for moments, so its times can only be too high.
+- While the first three rows were measured, other work ran on the Mac: a second stack and an emulator all the time, tests for five minutes. All numbers are under their limits all the same, so they stand, and a quiet machine would hardly be slower.
 - **Every limit was kept, and no job was lost or there twice,** also where one in ten was sent again.
 - **No alert fired or began.** At most 0.4 % of the answers took over 300 ms, and `SlowAnswers` needs 5 %. Nobody waited for a connection when Prometheus looked. 5.0 GB of memory were in use at most, with the people and everything else on this machine: of 8 GB that would leave 38 %, and `MemoryOfServer` needs less than 10 %. `DiskNearlyFull` looks at the disk of the Mac here and says nothing.
 - **Single operations of the large shop take longer,** up to 491 ms, and up to 1,203 during the backup: the copy for a phone, search in the jobs (888), the numbers of today (670), search everything (532), the list of jobs (401). That shop has 100,000 jobs, some fifty times what a small repair shop has, so 1 s and 2 s are its limits for a single operation: **accepted, not solved.**
