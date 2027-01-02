@@ -1,0 +1,173 @@
+# The whole stack on a developer's machine: docker compose up. For servers there is deploy/compose.yaml.
+# The passwords in this file are public. Every port is open to this machine only.
+name: carservice
+
+x-logs: &logs
+  driver: json-file
+  options: { max-size: 10m, max-file: "5" }
+
+services:
+  web:
+    build:
+      context: "../car-service-frontend l"
+      labels: ["org.opencontainers.image.revision=${WEB_REVISION:-}", "org.opencontainers.image.version=${VERSION:-}"]
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [front]
+    ports: ["127.0.0.1:${WEB_PORT:-8480}:8080"]
+    environment:
+      WEB_FILES_ORIGIN: http://localhost:${STORAGE_PORT:-8470}
+    read_only: true
+    tmpfs: ["/tmp:uid=101", "/etc/nginx/site:uid=101"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    logging: *logs
+
+  api:
+    build:
+      context: .
+      # The commit, and the number of the product. A deploy takes the files next to the image from that commit.
+      labels: ["org.opencontainers.image.revision=${API_REVISION:-}", "org.opencontainers.image.version=${VERSION:-}"]
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [front, data, services, monitoring]
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/carservice
+      SPRING_DATASOURCE_USERNAME: carservice
+      SPRING_DATASOURCE_PASSWORD: carservice
+      # The demo shops are not in the image. They come from the folder mounted below.
+      SPRING_FLYWAY_LOCATIONS: classpath:db/migration,filesystem:/demo
+      SERVER_FORWARDHEADERSSTRATEGY: native
+      # Safari may drop secure cookies on http://localhost.
+      APP_SESSION_SECURECOOKIES: "false"
+      # Spring makes a new key at each start. The web app refreshes its session and carries on.
+      APP_JWT_KEYS_0_ID: local
+      APP_JWT_KEYS_0_SECRET: "$${random.value}$${random.value}"
+      # Every link in an email starts with this.
+      APP_SITE_URL: http://localhost:${WEB_PORT:-8480}
+      SPRING_MAIL_HOST: mail
+      SPRING_MAIL_PORT: "1025"
+      # It takes everything, without TLS and without a password.
+      APP_MAIL_SECURE: "false"
+      APP_MAIL_FROM: CarService <no-reply@carservice.test>
+      APP_MAIL_SUPPORT: help@carservice.test
+      # Messages to customers leave at any hour, on Sundays too, so that no test depends on the time. Only here.
+      APP_MESSAGES_FROM: messages@carservice.test
+      APP_MESSAGES_FROMHOUR: "0"
+      APP_MESSAGES_TOHOUR: "24"
+      # Nobody here wants to wait 15 minutes for them.
+      APP_MESSAGES_PLANCRON: "*/2 * * * * *"
+      APP_MESSAGES_SENDCRON: "*/2 * * * * *"
+      # An SMS arrives as an email to <number>@sms.invalid. The API starts with this only if emails need no TLS.
+      APP_SMS_PROVIDER: mail
+      APP_STORAGE_ENDPOINT: http://storage:7070
+      # The browser reads the files, and it does not know the name above.
+      APP_STORAGE_PUBLIC_ENDPOINT: http://localhost:${STORAGE_PORT:-8470}
+      APP_STORAGE_REGION: us-east-1
+      APP_STORAGE_BUCKET: carservice
+      APP_STORAGE_ACCESS_KEY: carservice
+      APP_STORAGE_SECRET_KEY: carservice-local
+      # Files are stored without a scan for viruses. Only here.
+      APP_SCANNER: none
+    volumes: ["./src/main/resources/db/demo:/demo:ro"]
+    read_only: true
+    # Uploads wait here, in memory: twelve of 10 MB, the most that nginx lets through.
+    tmpfs: ["/tmp:size=160m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    # Spring takes up to 20 seconds to finish the requests it has.
+    stop_grace_period: 30s
+    logging: *logs
+
+  db:
+    image: postgres:16.16-alpine
+    # The details and the statement of an error hold names, plates and emails, and none of those may be in a log.
+    command: [postgres, -c, log_error_verbosity=terse, -c, log_min_error_statement=panic]
+    networks: [data]
+    environment:
+      POSTGRES_PASSWORD: postgres
+      DB_PASSWORD: carservice
+      BACKUP_PASSWORD: backup
+    volumes:
+      - db:/var/lib/postgresql/data
+      - ./deploy/db/create-role.sh:/docker-entrypoint-initdb.d/create-role.sh:ro
+    healthcheck:
+      # Over TCP: while the image sets itself up, PostgreSQL already answers on the socket.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, carservice]
+      interval: 10s
+      timeout: 3s
+      start_period: 60s
+      start_interval: 1s
+    mem_limit: 512m
+    logging: *logs
+
+  # Object storage that speaks S3. A folder in /data is a bucket.
+  storage:
+    image: versity/versitygw:v1.12.0
+    entrypoint: [sh, -c, "mkdir -p /data/carservice && exec versitygw posix /data"]
+    networks: [services]
+    ports: ["127.0.0.1:${STORAGE_PORT:-8470}:7070"]
+    environment:
+      ROOT_ACCESS_KEY: carservice
+      ROOT_SECRET_KEY: carservice-local
+      VGW_HEALTH: /health
+    volumes: ["storage:/data"]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:7070/health"]
+      interval: 10s
+      timeout: 3s
+      start_period: 30s
+      start_interval: 1s
+    mem_limit: 256m
+    logging: *logs
+
+  # Catches every email instead of sending it.
+  mail:
+    image: axllent/mailpit:v1.35.1
+    networks: [services]
+    ports: ["127.0.0.1:${MAIL_PORT:-8425}:8025"]
+    mem_limit: 128m
+    logging: *logs
+
+  # These two start with: docker compose --profile monitoring up
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    profiles: [monitoring]
+    networks: [monitoring]
+    volumes:
+      - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus:/prometheus
+    mem_limit: 512m
+    logging: *logs
+
+  grafana:
+    image: grafana/grafana:13.1.13
+    profiles: [monitoring]
+    networks: [monitoring]
+    ports: ["127.0.0.1:${GRAFANA_PORT:-8430}:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: carservice
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/carservice.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    volumes:
+      - ./deploy/grafana/datasource.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
+      - ./deploy/grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/carservice.yml:ro
+      - ./deploy/grafana/carservice.json:/etc/grafana/provisioning/dashboards/carservice.json:ro
+    mem_limit: 512m
+    logging: *logs
+
+networks:
+  front:
+  data: { internal: true }
+  services:
+  monitoring:
+
+volumes:
+  db:
+  storage:
+  prometheus:

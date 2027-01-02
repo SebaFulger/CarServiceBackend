@@ -1,0 +1,29 @@
+# Each group is one pull request. A new major version comes alone, because it can need work. For PostgreSQL, Java
+# and Node it does not come at all: the data, the tests and the workflows have to change with it.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      maven: { patterns: ["*"], update-types: [minor, patch] }
+  # Every day, because no scan knows the holes of Java.
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: daily }
+    groups:
+      base-images: { patterns: ["*"], update-types: [minor, patch] }
+    ignore:
+      - { dependency-name: eclipse-temurin, update-types: ["version-update:semver-major"] }
+  - package-ecosystem: docker-compose
+    directories: [/, /deploy, /ci, /ci/check]
+    schedule: { interval: weekly }
+    groups:
+      services-and-tools: { patterns: ["*"], update-types: [minor, patch] }
+    ignore:
+      - { dependency-name: postgres, update-types: ["version-update:semver-major"] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ["*"], update-types: [minor, patch] }

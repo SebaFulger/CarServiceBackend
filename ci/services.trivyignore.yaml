@@ -1,0 +1,42 @@
+# Vulnerabilities in the images of others on a server (deploy/compose.yaml) that are accepted until their makers bring an image
+# without them. The same rules as in .trivyignore.yaml. An entry that is not needed any more can go with the next version.
+vulnerabilities:
+  - id: CVE-2026-124747
+    statement: "In the images of Grafana and PostgreSQL: wget of BusyBox over FTP. Nothing in these containers downloads over FTP."
+    expired_at: 2027-03-31
+  - id: CVE-2026-140044
+    statement: "In the image of Grafana: the web server of BusyBox, which nobody starts."
+    expired_at: 2027-03-31
+  - id: CVE-2026-38754
+    statement: "In the image of Grafana: a shell script that means harm could stop its own shell. Only the script of the image runs there."
+    expired_at: 2027-03-31
+  - id: CVE-2026-107494
+    statement: "QUIC in OpenSSL. Grafana is written in Go and does not use OpenSSL, and nothing in its image speaks QUIC."
+    expired_at: 2027-03-31
+  - id: CVE-2026-124709
+    statement: "QUIC in OpenSSL, as above."
+    expired_at: 2027-03-31
+  - id: CVE-2026-21728
+    statement: "The server of Tempo. Grafana only has the code that asks one, and we have none."
+    expired_at: 2027-03-31
+  - id: CVE-2026-28377
+    statement: "The server of Tempo, as above."
+    expired_at: 2027-03-31
+  - id: CVE-2026-97044
+    statement: "In Prometheus, Grafana, Alertmanager and both exporters: a very long name of a host costs time. They only ask the hosts in our own files and settings, and none of them has a port that is open to others."
+    expired_at: 2027-03-31
+  - id: CVE-2026-97048
+    statement: "In the same five: large headers of a form cost memory. None has a port that is open to others, and people reach Grafana only through SSH. In the network watch are only these five. Prometheus also is in one with the API, and blackbox-exporter in one with the API and nginx: ours, and neither sends them requests."
+    expired_at: 2027-03-31
+  - id: CVE-2026-97049
+    statement: "In the same five: large headers of a form cost memory. The reason is that of CVE-2026-97048."
+    expired_at: 2027-03-31
+  - id: CVE-2026-97050
+    statement: "In the same five: JSON that means harm costs time and memory. They take it only from each other, from our own files and from whoever is signed in to Grafana. The reason why nobody else gets there is that of CVE-2026-97048."
+    expired_at: 2027-03-31
+  - id: CVE-2026-97053
+    statement: "In the same five: needs a proxy for outgoing requests. None of them has one."
+    expired_at: 2027-03-31
+  - id: CVE-2026-78661
+    statement: "In Alertmanager: HTML that means harm costs time. It gets nothing but the alerts of Prometheus, which are our own sentences."
+    expired_at: 2027-03-31

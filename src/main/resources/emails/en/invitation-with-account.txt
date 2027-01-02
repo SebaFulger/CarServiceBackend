@@ -1,0 +1,12 @@
+A CarService invitation for an address that already has an account
+
+Hello,
+
+The shop "{shop}" invites you to work with it in CarService, but your address already has an account.
+An address can have only one account, so this invitation has no link.
+
+If you want to join, give the shop another email address.
+
+Your account has not changed. If you do not know the shop, there is nothing to do.
+
+CarService

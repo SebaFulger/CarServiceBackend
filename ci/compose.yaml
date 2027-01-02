@@ -1,0 +1,53 @@
+# The tools of scan.sh, oldest-app.sh and zap.sh. They are in a compose file so that Dependabot keeps them current.
+name: carservice-ci
+
+services:
+  # Looks for secrets in every commit.
+  gitleaks:
+    image: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+    network_mode: none
+    working_dir: /source
+    volumes: ["${SOURCE:-.}:/source:ro"]
+
+  # Looks for known vulnerabilities.
+  trivy:
+    image: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    network_mode: bridge
+    working_dir: /source
+    volumes:
+      - ${SOURCE:-.}:/source:ro
+      - trivy:/root/.cache/trivy
+    cpus: 2
+    mem_limit: 1g
+
+  actionlint:
+    image: rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+    network_mode: none
+    working_dir: /source
+    volumes: ["${SOURCE:-.}:/source:ro"]
+
+  shellcheck:
+    image: koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149
+    network_mode: none
+    working_dir: /source
+    volumes: ["${SOURCE:-.}:/source:ro"]
+
+  # Compares two versions of the contract.
+  oasdiff:
+    image: tufin/oasdiff:v1.46.0@sha256:67581554d27e2ea46d16723da327be473d4d5480541f57dabb91fee8a7ae06cf
+    network_mode: none
+    working_dir: /source
+    volumes: ["${SOURCE:-.}:/source:ro"]
+
+  # Visits a site like a browser and looks at every answer, without attacking anything.
+  zap:
+    image: zaproxy/zap-stable:2.17.1@sha256:fe2488fefce791fb4cb8588a19b0a3b055f50c66fb6fb729e0f91e3a2c9d88d8
+    network_mode: ${ZAP_NETWORK:-none}
+    entrypoint: [zap-baseline.py]
+    # Where it looks for zap.conf. Its reports would go there too, and nobody needs them: the terminal says everything.
+    volumes: ["./zap.conf:/zap/wrk/zap.conf:ro"]
+    cpus: 2
+    mem_limit: 2g
+
+volumes:
+  trivy:

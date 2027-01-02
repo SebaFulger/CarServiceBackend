@@ -1,0 +1,267 @@
+# The stack on a server. deploy.sh runs it. The values come from /opt/carservice/.env and api.env.
+# The images of others have a hash, so that a server runs what ci/scan.sh has looked at, and gets an image that was built again
+# under the same version: Dependabot then brings another hash.
+name: carservice
+
+# memswap_limit is the same as mem_limit everywhere: no swap. Otherwise a server with swap hides that a limit was reached, and a
+# flood makes it slow instead of ending one container (ADR 0006).
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+services:
+  web:
+    <<: *service
+    image: ${IMAGES:?}/carservice-web:${RELEASE:?}
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [front]
+    # Only IPv4. Over IPv6 Docker would hide the address of the client, and the limits need it (ADR 0006).
+    ports: ["0.0.0.0:80:8080", "0.0.0.0:443:8443"]
+    environment:
+      SITE_SCHEME: https
+      SITE_DOMAIN: ${SITE_DOMAIN:?}
+      ACME_EMAIL: ${ACME_EMAIL:?}
+      ACME_DIRECTORY: ${ACME_DIRECTORY:-https://acme-v02.api.letsencrypt.org/directory}
+      WEB_SENTRY_DSN: ${WEB_SENTRY_DSN:-}
+      WEB_SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:?}
+      WEB_RELEASE: ${RELEASE}
+      WEB_FILES_ORIGIN: ${WEB_FILES_ORIGIN:-}
+      WEB_APP_ID: ${WEB_APP_ID:-ro.carservice.app}
+      WEB_APPLE_TEAM: ${WEB_APPLE_TEAM:-}
+      WEB_ANDROID_CERTIFICATE: ${WEB_ANDROID_CERTIFICATE:-}
+    volumes: ["certificates:/var/lib/acme"]
+    read_only: true
+    tmpfs: ["/tmp:uid=101", "/etc/nginx/site:uid=101"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    memswap_limit: 1g
+
+  api:
+    <<: *service
+    image: ${IMAGES}/carservice-api:${RELEASE}
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [front, data, monitoring]
+    env_file: ../../api.env
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/carservice
+      SPRING_DATASOURCE_USERNAME: carservice
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?}
+      SERVER_FORWARDHEADERSSTRATEGY: native
+      APP_SITE_URL: https://${SITE_DOMAIN}
+      SENTRY_DSN: ${API_SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT}
+      SENTRY_RELEASE: ${RELEASE}
+    read_only: true
+    # Uploads wait here, in memory: twelve of 10 MB, the most that nginx lets through.
+    tmpfs: ["/tmp:size=160m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    memswap_limit: 1g
+    # Spring takes up to 20 seconds to finish the requests it has.
+    stop_grace_period: 30s
+
+  db:
+    <<: *service
+    image: postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    # The details and the statement of an error hold names, plates and emails, and none of those may be in a log.
+    command: [postgres, -c, log_error_verbosity=terse, -c, log_min_error_statement=panic]
+    networks: [data]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      DB_PASSWORD: ${DB_PASSWORD}
+      BACKUP_PASSWORD: ${BACKUP_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql/data
+      # A copy that deploy.sh keeps outside of the release. With a path that changes, every deploy would restart this.
+      - ../../db/create-role.sh:/docker-entrypoint-initdb.d/create-role.sh:ro
+    healthcheck:
+      # Over TCP: while the image sets itself up, PostgreSQL already answers on the socket.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, carservice]
+      interval: 10s
+      timeout: 3s
+      start_period: 60s
+      start_interval: 1s
+    # Most of it is the cache of the files, which counts here too. With 512m and the 4 GB of 500 shops, a disk with 5,000 reads a
+    # second could not follow, and a fifth of all requests failed. PostgreSQL's own settings are the usual ones, as measured.
+    mem_limit: 1536m
+    memswap_limit: 1536m
+    stop_grace_period: 60s
+
+  # Saves the database every four hours, and deletes each backup after 30 days, also one made by hand (ADR 0011). With a key it
+  # leaves an encrypted copy of each in outgoing. It has no way to the internet.
+  backups:
+    <<: *service
+    image: ${IMAGES}/carservice-backups:${RELEASE}
+    entrypoint: [/backups.sh]
+    # The user that deploys, who owns the folder and has to read the files.
+    user: ${DEPLOY_USER:?}
+    depends_on:
+      db: { condition: service_healthy }
+      # It makes the tables. A backup from before that would have nothing in it.
+      api: { condition: service_healthy }
+    networks: [data]
+    environment:
+      PGHOST: db
+      PGUSER: backup
+      PGPASSWORD: ${BACKUP_PASSWORD:?}
+      BACKUP_PUBLIC_KEY: ${BACKUP_PUBLIC_KEY:-}
+    volumes:
+      - ./backups.sh:/backups.sh:ro
+      - ../../backups:/backups
+      - ../../outgoing:/outgoing
+      - ../../metrics/backups:/metrics
+    healthcheck:
+      test: [CMD, /backups.sh, check]
+      interval: 1m
+      timeout: 10s
+      start_period: 10m
+      start_interval: 1s
+    read_only: true
+    # In the place of a volume that this image would make.
+    tmpfs: [/var/lib/postgresql/data]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    memswap_limit: 128m
+    stop_grace_period: 1s
+
+  # Sends those copies to a bucket elsewhere (ADR 0028). It reaches the internet, and so it has no way to the database, no
+  # password of it, and no file that it could read.
+  copies:
+    <<: *service
+    image: ${IMAGES}/carservice-backups:${RELEASE}
+    entrypoint: [/copies.sh]
+    user: ${DEPLOY_USER}
+    networks: [copies]
+    environment:
+      COPIES_ENDPOINT: ${COPIES_ENDPOINT:-}
+      COPIES_REGION: ${COPIES_REGION:-}
+      COPIES_BUCKET: ${COPIES_BUCKET:-}
+      COPIES_ACCESS_KEY: ${COPIES_ACCESS_KEY:-}
+      COPIES_SECRET_KEY: ${COPIES_SECRET_KEY:-}
+    volumes:
+      - ./copies.sh:/copies.sh:ro
+      # Only what is finished. See encrypt in backups.sh.
+      - ../../outgoing/send:/outgoing
+      - ../../metrics/copies:/metrics
+    # No healthcheck, because nobody would read it: ci/look-at-backups.sh asks by itself, and there is an alert.
+    read_only: true
+    tmpfs: [/var/lib/postgresql/data]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    memswap_limit: 64m
+    stop_grace_period: 1s
+
+  # Everything from here to the end watches. The networks keep it away from the API, but for Prometheus, which reads its numbers,
+  # and blackbox-exporter, which asks nginx like somebody from outside.
+  prometheus:
+    <<: *service
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    networks: [monitoring, watch]
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus:/prometheus
+    mem_limit: 512m
+    memswap_limit: 512m
+
+  # Writes the emails about alerts, and sends the heartbeat to a service outside (ADR 0029).
+  alertmanager:
+    <<: *service
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
+    entrypoint: [/alertmanager.sh]
+    networks: [watch]
+    environment:
+      ALERTS_TO: ${ALERTS_TO:-}
+      ALERTS_FROM: ${ALERTS_FROM:-}
+      ALERTS_SMTP_HOST: ${ALERTS_SMTP_HOST:-}
+      ALERTS_SMTP_USERNAME: ${ALERTS_SMTP_USERNAME:-}
+      ALERTS_SMTP_PASSWORD: ${ALERTS_SMTP_PASSWORD:-}
+      ALERTS_HEARTBEAT_URL: ${ALERTS_HEARTBEAT_URL:-}
+      ALERTS_SERVER: ${SENTRY_ENVIRONMENT}
+    volumes:
+      - ./alertmanager.sh:/alertmanager.sh:ro
+      - alertmanager:/alertmanager
+    read_only: true
+    tmpfs: ["/tmp:uid=65534,mode=700"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    memswap_limit: 64m
+
+  # Disk and memory of the server, and the times of the last backup and copy, which their scripts write into this folder. It
+  # sees nothing else of the server: the free space of the disk shows through the folder as well.
+  node-exporter:
+    <<: *service
+    image: prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe
+    command:
+      - --collector.disable-defaults
+      - --collector.meminfo
+      - --collector.filesystem
+      - --collector.textfile
+      - --collector.textfile.directory=/metrics/*
+    user: ${DEPLOY_USER}
+    networks: [watch]
+    volumes: ["../../metrics:/metrics:ro"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    memswap_limit: 64m
+
+  blackbox-exporter:
+    <<: *service
+    image: prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
+    entrypoint: [/blackbox.sh]
+    # As root it could open raw sockets, and it only asks over HTTPS.
+    user: "65534"
+    networks: [watch, front]
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN}
+      ACME_DIRECTORY: ${ACME_DIRECTORY:-}
+    volumes: ["./blackbox.sh:/blackbox.sh:ro"]
+    read_only: true
+    tmpfs: ["/tmp:uid=65534,mode=700"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    memswap_limit: 64m
+
+  grafana:
+    <<: *service
+    image: grafana/grafana:13.1.13@sha256:b70c572c5b5b7459672882971ad23481f4c35b4992332be77d1558858ef12645
+    networks: [watch]
+    # Reached through an SSH tunnel, see the runbook.
+    ports: ["127.0.0.1:8430:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?}
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/carservice.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    volumes:
+      - ./grafana/datasource.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
+      - ./grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/carservice.yml:ro
+      - ./grafana/carservice.json:/etc/grafana/provisioning/dashboards/carservice.json:ro
+    mem_limit: 512m
+    memswap_limit: 512m
+
+networks:
+  front:
+  data: { internal: true }
+  copies:
+  monitoring:
+  watch:
+
+volumes:
+  alertmanager:
+  certificates:
+  db:
+  prometheus:

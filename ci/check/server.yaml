@@ -1,0 +1,71 @@
+# What the check changes in deploy/compose.yaml: the image it has just built, a mail server, hours that pass quickly, and
+# only the part of the stack that needs no domain. The proxy of a server is in compose.yaml next to this file.
+services:
+  # Only so that blackbox-exporter has somebody to ask, and Alertmanager somebody who hears the heartbeat.
+  web:
+    image: nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    entrypoint: [nginx, -c, /site.conf, -g, "daemon off;"]
+    user: "101"
+    networks: [front, watch]
+    ports: !reset []
+    volumes: !override
+      - ${REPOSITORY}/ci/check/site.conf:/site.conf:ro
+      - ${ANSWERS}/server/site.pem:/site.pem:ro
+      - ${ANSWERS}/server/site.key:/site.key:ro
+  blackbox-exporter:
+    environment: { SSL_CERT_FILE: /site.pem }
+    volumes: ["${ANSWERS}/server/site.pem:/site.pem:ro"]
+  alertmanager:
+    environment: { SSL_CERT_FILE: /mail.pem }
+    volumes: ["${ANSWERS}/server/mail.pem:/mail.pem:ro"]
+  api:
+    image: ${PROJECT}-api
+    volumes: ["${ANSWERS}/server/cacerts:/opt/java/openjdk/lib/security/cacerts:ro"]
+    # What is due is looked for and sent every two seconds.
+    environment: { APP_MESSAGES_PLANCRON: "*/2 * * * * *", APP_MESSAGES_SENDCRON: "*/2 * * * * *" }
+  backups:
+    image: ${PROJECT}-backups
+    build:
+      context: ${REPOSITORY}/deploy/backups
+      labels: ["org.opencontainers.image.revision=${API_REVISION:-}", "org.opencontainers.image.version=${VERSION:-}"]
+    volumes:
+      - ${ANSWERS}/sleep:/usr/local/bin/sleep:ro
+      - ${ANSWERS}/date:/usr/local/bin/date:ro
+      - ${ANSWERS}/ahead:/ahead:ro
+    healthcheck: { interval: 1s, start_period: 1s }
+  copies:
+    image: ${PROJECT}-backups
+    volumes: ["${ANSWERS}/sleep:/usr/local/bin/sleep:ro"]
+  prometheus:
+    volumes:
+      - ${REPOSITORY}/ci/check/alerts.test.yml:/alerts.test.yml:ro
+      # The rules as they are. Those that run here are true sooner.
+      - ${REPOSITORY}/deploy/alerts.yml:/alerts.yml:ro
+  grafana:
+    profiles: [not here]
+
+  # A storage at another company. elsewhere.sh makes the bucket, and a key that may only write.
+  elsewhere:
+    image: versity/versitygw:v1.12.0
+    entrypoint: [sh, -c, "mkdir -p /data /iam && exec versitygw --iam-dir /iam posix /data"]
+    networks: [copies]
+    environment: { ROOT_ACCESS_KEY: owner, ROOT_SECRET_KEY: "${COPIES_KEY}-of-the-owner", VGW_HEALTH: /health }
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:7070/health"]
+      interval: 1s
+    mem_limit: 256m
+
+  # Like the mail server of a provider, it wants TLS first and then a password.
+  mail:
+    extends: { file: "${REPOSITORY}/compose.yaml", service: mail }
+    networks: !override [front, watch]
+    ports: !reset []
+    environment:
+      MP_SMTP_BIND_ADDR: 0.0.0.0:587
+      MP_SMTP_TLS_CERT: /mail.pem
+      MP_SMTP_TLS_KEY: /mail.key
+      MP_SMTP_REQUIRE_STARTTLS: "true"
+      MP_SMTP_AUTH: x:x
+    volumes:
+      - ${ANSWERS}/server/mail.pem:/mail.pem:ro
+      - ${ANSWERS}/server/mail.key:/mail.key:ro

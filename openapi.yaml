@@ -1,0 +1,4622 @@
+openapi: 3.1.0
+info:
+  title: CarService API
+  version: "1.0"
+  description: |
+    Contract between the API and its web and mobile clients.
+
+    - The shop always comes from the session. No request names a shop.
+    - An id that belongs to another shop behaves exactly like an id that does not exist.
+    - Values that are not set are left out. The API never sends `null`.
+    - In a request, `null` and blank text count as left out, and so does text in which nothing can be seen, such as
+      zero-width spaces. Text is trimmed before it is checked and stored, and emails are lowercased. Passwords are taken
+      exactly as typed.
+    - Unknown properties and parameters are ignored.
+    - `PUT` replaces the whole resource: an optional field that is left out is cleared.
+    - An update sends back the `version` it was based on, and the answer carries the new one. If someone saved first,
+      the answer is 409 `STALE_VERSION`.
+    - Lists put equal values in order of `id`, in the same direction as the sort, so pages do not overlap.
+    - Files, PDF and CSV answers are bytes. Their errors are still JSON, whatever the `Accept` header asks for.
+    - A one-time link carries its token after `#`, which browsers never send. The page posts it in a body, so that no
+      token is ever in an address or a log. 404 `LINK_NOT_VALID` covers unknown, used, replaced and expired alike.
+      The links in emails are these four pages of the web app. A path stays as long as an old email can lead there:
+
+      | Page | Its button calls |
+      |---|---|
+      | `/confirm-registration#<token>` | `lookUpRegistration`, then `confirmRegistration` |
+      | `/accept-invitation#<token>` | `lookUpInvitation`, then `acceptInvitation` |
+      | `/reset-password#<token>` | `resetPassword` |
+      | `/confirm-email#<token>` | `lookUpEmailChange`, then `confirmEmailChange` |
+    - Every error has the `ApiError` body, and every response has an `X-Request-Id` header. An answer without
+      them comes from the proxy: the API did not answer (502, 504), or the request could not be read (400, 414).
+    - Every 429 has a `Retry-After` header, in seconds.
+    - Bodies are JSON only. Any other content type is a 415.
+    - Operations without `bearerAuth` ignore the `Authorization` header.
+    - A phone app sends `X-Client-Version`, such as `ios/1.4.0` or `android/1.4.0`. If that version is too old, or the
+      header cannot be read, every operation except `mobileLogout` answers 426 `CLIENT_TOO_OLD` before it looks at anything
+      else. Browsers do not send the header and are never refused.
+    - Operations that take an `Idempotency-Key` do their work once for each key and shop, for at least 30 days. A repeat
+      answers with the status of the first time and with the thing as it is now, or 404 if it is gone. Only success uses up
+      a key: after an error the same key may be sent again. The body of a repeat is not looked at, so a changed request
+      needs a new key. The same key for another operation, or for changing another job, is a 400 on `Idempotency-Key`.
+      A shop that uses more new keys in a day than any work needs gets 429 `RATE_LIMITED`. A repeat is still answered.
+    - For as long as an app in the stores may still send its version, this contract only grows. An app shows a value that
+      it does not know as "other", and never fails because of it.
+    - Two more origins may read answers from a script: `capacitor://localhost` and `https://localhost`, the apps. They can
+      read the headers `Date`, `ETag`, `Retry-After` and `X-Request-Id`. No cookie ever goes there.
+    - Times of appointments are a day and two times on the clock of the shop, such as `2027-01-12`, `10:00` and `11:30`. A
+      client never converts them, whatever time zone it is in.
+    - **Two fields differ from "a field that is left out is cleared"**, because apps from before do not know them:
+      `jobTemplateIds` of a job and `maintenance` of a template. Left out, they stay as they are. An empty list or object
+      clears them.
+    - `/m#<token>` is a page of the web app too. Its link is in every message to a customer. Its button calls
+      `lookUpMessageLink`, then `stopMessages`.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: platform
+    description: What anyone may know about this server
+  - name: auth
+    description: Registration and sessions
+  - name: users
+    description: The signed-in user and the shop's team
+  - name: shop
+    description: Shop details
+  - name: customers
+    description: Owners of vehicles, their consent and their data
+  - name: vehicles
+    description: Vehicles
+  - name: service-records
+    description: Work done on vehicles
+  - name: job-templates
+    description: Common jobs that fill in a new service record
+  - name: appointments
+    description: The calendar of the shop
+  - name: reminders
+    description: What vehicles need next, and what customers were told
+  - name: reports
+    description: The numbers of the shop
+  - name: files
+    description: Photos, documents and the shop's logo
+  - name: search
+    description: Search as you type over the whole shop
+  - name: offline
+    description: What a phone keeps for places without a signal
+  - name: documents
+    description: PDF reports, share links and CSV exports
+  - name: audit-log
+    description: Who did what, and when
+  - name: admin
+    description: Platform admins. Their accounts, tokens and tables have nothing to do with the shops'.
+
+paths:
+  /health:
+    get:
+      tags: [platform]
+      operationId: getHealth
+      summary: Whether the API and its database answer
+      description: |
+        For a monitor outside of the server. 204 is the only good answer: without the database it is a 500, and without the API
+        a 502 from the proxy. Says nothing else, neither a version nor what is wrong. `HEAD` works as well.
+      security: []
+      responses:
+        "204": { description: Both answer }
+        default: { $ref: "#/components/responses/Error" }
+
+  /features:
+    get:
+      tags: [platform]
+      operationId: getFeatures
+      summary: What can be used right now
+      description: |
+        So that a page can say so before somebody fills in a form or takes a photo. Ask when the page opens, and do not keep the
+        answer for longer than a minute. If this request fails, show the page as if everything were on: the operation itself
+        still refuses.
+      security: []
+      responses:
+        "200":
+          description: Features
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Features" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /legal/{document}:
+    get:
+      tags: [platform]
+      operationId: getLegalDocument
+      summary: Terms, privacy policy, processing agreement or cookies
+      description: |
+        The text as it counts now, with the operator and the companies that work for it as this server is configured. The apps
+        show it from here too, so that an old app never shows an old text. Web pages, the same in the apps: `/terms`,
+        `/privacy`, `/data-processing`, `/cookies`.
+      security: []
+      parameters:
+        - name: document
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/LegalDocumentKind" }
+        - name: language
+          in: query
+          required: true
+          schema: { $ref: "#/components/schemas/Language" }
+      responses:
+        "200":
+          description: Document
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LegalDocument" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/register:
+    post:
+      tags: [auth]
+      operationId: registerShop
+      summary: Ask for a new shop
+      description: |
+        Always 202, and always the same work, whether or not the email has an account. Nothing is created yet, and
+        nothing about the shop or the person is asked: anyone can name any address. The email that follows either has a
+        link, valid for 48 hours, or says that the address already has an account. Every link that was sent works until
+        one of them has been used. After three in an hour, no other email follows, but those three still work.
+
+        403 `REGISTRATION_CLOSED` while a platform admin has switched off new shops, whatever the email.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RegisterRequest" }
+      responses:
+        "202": { description: An email is on its way }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/register/lookup:
+    post:
+      tags: [auth]
+      operationId: lookUpRegistration
+      summary: The address behind a link for a new shop
+      description: |
+        Called from a button on the page behind the link, because mail scanners open links by themselves. 404
+        `LINK_NOT_VALID` also if the email has got an account in the meantime. 403 `REGISTRATION_CLOSED` while new shops are
+        switched off, before the link is looked at. It works again afterwards, if its 48 hours are not over.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LinkRequest" }
+      responses:
+        "200":
+          description: The email that the new account will have
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RegistrationPreview" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/register/confirm:
+    post:
+      tags: [auth]
+      operationId: confirmRegistration
+      summary: Create the shop and its first owner
+      description: |
+        The names and the password come from whoever reads the mailbox, and from nobody else. Does not sign in. 404 `LINK_NOT_VALID` also if the email has got an account in the meantime,
+        which is what the first of several links does to the others. 403 `REGISTRATION_CLOSED` as in `lookUpRegistration`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfirmRegistrationRequest" }
+      responses:
+        "204": { description: Shop and owner created }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/password-reset:
+    post:
+      tags: [auth]
+      operationId: requestPasswordReset
+      summary: Ask for a link that sets a new password
+      description: |
+        Always 202, and always the same work, whether or not the email has an account. Only an address with an account
+        gets an email. The link is valid for one hour, and only the newest one works. After three in an hour, no other
+        email follows, but the newest link still works.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasswordResetRequest" }
+      responses:
+        "202": { description: "If there is an account, an email is on its way" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/password-reset/confirm:
+    post:
+      tags: [auth]
+      operationId: resetPassword
+      summary: Set a new password with the link from the email
+      description: Ends all sessions of the user, lifts a lock after wrong passwords, and does not sign in.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ResetPasswordRequest" }
+      responses:
+        "204": { description: Password changed }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/email-change/lookup:
+    post:
+      tags: [auth]
+      operationId: lookUpEmailChange
+      summary: Whose email a link would change
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LinkRequest" }
+      responses:
+        "200":
+          description: The shop of the account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmailChangePreview" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/email-change/confirm:
+    post:
+      tags: [auth]
+      operationId: confirmEmailChange
+      summary: Confirm a new email address
+      description: |
+        Needs the password of the account whose email changes, so whoever reads the mailbox cannot be made to take over a
+        stranger's account. A wrong one is a 400 on `password` with `INCORRECT_PASSWORD`. It counts towards the lock of
+        that account and does not use up the link. From then on the user signs in with the new address, and the old one
+        gets an email that says so. Sessions stay. 404 `LINK_NOT_VALID` also if the address has got an account in the
+        meantime.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfirmEmailChangeRequest" }
+      responses:
+        "204": { description: Email changed }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/invitations/lookup:
+    post:
+      tags: [auth]
+      operationId: lookUpInvitation
+      summary: What the invitation behind a link says
+      description: 404 `LINK_NOT_VALID` also while the shop is suspended or closed.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LinkRequest" }
+      responses:
+        "200":
+          description: Invitation
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvitationPreview" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/invitations/accept:
+    post:
+      tags: [auth]
+      operationId: acceptInvitation
+      summary: Join the shop with a name and a password of one's own
+      description: |
+        Does not sign in. 409 `EMAIL_TAKEN` if the address has an account by now. Whoever holds the link owns the
+        address, so this tells nothing to anyone else. 404 `LINK_NOT_VALID` also while the shop is suspended or closed.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AcceptInvitationRequest" }
+      responses:
+        "204": { description: Account created }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/csrf:
+    get:
+      tags: [auth]
+      operationId: issueCsrfToken
+      summary: Set the readable XSRF-TOKEN cookie
+      description: |
+        Web only. Needed before the first refresh or logout when the cookie is missing.
+        The cookie has `Path=/`, so that a page can read it.
+      security: []
+      responses:
+        "204": { description: Cookie set }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Sign in on the web
+      description: |
+        Sets the refresh token in an `HttpOnly` cookie.
+        401 `INVALID_CREDENTIALS` covers an unknown email and a wrong password alike.
+        403 `ACCOUNT_DISABLED`, `SHOP_SUSPENDED` or `SHOP_CLOSED` is given only once the password is proven.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/refresh:
+    post:
+      tags: [auth]
+      operationId: refreshSession
+      summary: Exchange the refresh cookie for a new session token
+      description: |
+        Reads only the cookie and the `X-XSRF-TOKEN` header.
+        401 `SESSION_ENDED` means the user has to sign in again, whatever the reason.
+      security:
+        - refreshCookie: []
+          csrfToken: []
+      responses:
+        "200":
+          description: New access token, and a new refresh cookie
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: End the web session
+      description: |
+        Ends the session behind the cookie, even if the token was already used, and clears the cookie.
+        Succeeds even if there is no session left. If `sessionId` is given and the cookie belongs to another session,
+        nothing happens to either: someone else has signed in from another tab in the meantime.
+      parameters:
+        - name: sessionId
+          in: query
+          description: The session this page means to end.
+          schema: { type: string, format: uuid }
+      security:
+        - refreshCookie: []
+          csrfToken: []
+      responses:
+        "204": { description: Signed out }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/mobile/login:
+    post:
+      tags: [auth]
+      operationId: mobileLogin
+      summary: Sign in from the phone app
+      description: Same rules as the web sign-in. The refresh token comes in the body and no cookie is set.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MobileSession" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/mobile/refresh:
+    post:
+      tags: [auth]
+      operationId: mobileRefresh
+      summary: Exchange a mobile refresh token
+      description: |
+        Accepts only tokens issued by the mobile sign-in.
+        The token that was exchanged last can be sent again until the new one is used or has expired: the answer may have
+        been lost in a cellar. A token expires 14 days after it was issued, and at the latest with its session, after 90
+        days. Any older one ends the session.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RefreshRequest" }
+      responses:
+        "200":
+          description: New access and refresh tokens
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MobileSession" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/mobile/logout:
+    post:
+      tags: [auth]
+      operationId: mobileLogout
+      summary: End a mobile session
+      description: Ends the session even if the token was already used. Succeeds even if there is no session left.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RefreshRequest" }
+      responses:
+        "204": { description: Signed out }
+        default: { $ref: "#/components/responses/Error" }
+
+  /users/me:
+    get:
+      tags: [users]
+      operationId: getCurrentUser
+      summary: The signed-in user and their shop
+      description: "Roles: any."
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CurrentUser" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [users]
+      operationId: updateCurrentUser
+      summary: Change one's own name
+      description: "Roles: any."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateCurrentUserRequest" }
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CurrentUser" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /users/me/email-change:
+    post:
+      tags: [users]
+      operationId: requestEmailChange
+      summary: Ask for another email address
+      description: |
+        Roles: any. Always 202 once the password is right, whether or not the address has an account. The new address
+        gets a link, valid for one hour. Nothing changes until it is used. A wrong password is a 400 on
+        `currentPassword`, and counts towards the same lock as sign-in. 429 `RATE_LIMITED` after 3 requests of this
+        user for one address in an hour, or 10 in a day.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangeEmailRequest" }
+      responses:
+        "202": { description: An email is on its way to the new address }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /users/me/password:
+    put:
+      tags: [users]
+      operationId: changePassword
+      summary: Change the signed-in user's password
+      description: |
+        Roles: any. Ends the user's other sessions and keeps this one.
+        A wrong current password is a 400 on `currentPassword`, and counts towards the same lock as sign-in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangePasswordRequest" }
+      responses:
+        "204": { description: Password changed }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /users/me/deletion:
+    post:
+      tags: [users]
+      operationId: deleteOwnAccount
+      summary: Delete the signed-in user's account for good
+      description: |
+        Roles: any. At once: all sessions end, and email, name and password are erased. Work, files and the audit log stay
+        with the shop, and say "deleted account" where the name was, in the language that the shop has at that moment. The
+        address can be used for a new account. A wrong password is a 400 on `currentPassword`, and counts towards the same
+        lock as sign-in.
+
+        Every active owner who stays gets an email that an account of the shop was deleted, and on which day. It does not
+        say whose.
+
+        409 `LAST_OWNER` for the only active owner: such a shop is closed with `closeShop`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeleteOwnAccountRequest" }
+      responses:
+        "204": { description: Account erased }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /users/me/push-device:
+    put:
+      tags: [users]
+      operationId: registerPushDevice
+      summary: Send notifications to this phone
+      description: |
+        Roles: any. Belongs to the session of the request and ends with it, however that happens, so there is nothing to
+        take back when signing out. Replaces what this session said before, and takes the address away from any other
+        session that has it. Call it after every start of the app: the operating system may change the address. Succeeds
+        also when the server has no push service, and nothing is sent then. 401 `UNAUTHENTICATED` also if the session ends
+        at the same moment, and then nothing is kept.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PushDeviceRequest" }
+      responses:
+        "204": { description: Registered }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [users]
+      operationId: forgetPushDevice
+      summary: Send no more notifications to this phone
+      description: |
+        Roles: any. Ends what `registerPushDevice` said for the session of the request, and only for that one. Succeeds
+        also when there was nothing. The session goes on, and can register again.
+      responses:
+        "204": { description: Nothing is sent to this session any more }
+        default: { $ref: "#/components/responses/Error" }
+
+  /users:
+    get:
+      tags: [users]
+      operationId: listUsers
+      summary: List the team
+      description: "Roles: OWNER."
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - name: sort
+          in: query
+          schema: { $ref: "#/components/schemas/UserSort", default: FULL_NAME }
+        - name: direction
+          in: query
+          schema: { $ref: "#/components/schemas/SortDirection", default: ASC }
+      responses:
+        "200":
+          description: One page of users
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserPage" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /users/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [users]
+      operationId: getUser
+      summary: Get a colleague
+      description: "Roles: OWNER."
+      responses:
+        "200":
+          description: User
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [users]
+      operationId: updateUser
+      summary: Change a colleague's name, role or access
+      description: |
+        Roles: OWNER. A new role applies from the user's next request. Deactivating ends all their sessions. Deactivating
+        an owner or taking the role away also ends the invitations they have sent.
+        409 `LAST_OWNER` if the shop would be left without an active owner.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateUserRequest" }
+      responses:
+        "200":
+          description: User updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [users]
+      operationId: deleteUser
+      summary: Remove a colleague
+      description: |
+        Roles: OWNER. Ends their sessions and the invitations they have sent, and frees the email. Their name stays on
+        past work.
+        409 `LAST_OWNER` if the shop would be left without an active owner.
+      responses:
+        "204": { description: User removed }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /invitations:
+    get:
+      tags: [users]
+      operationId: listInvitations
+      summary: Invitations that nobody has accepted yet
+      description: |
+        Roles: OWNER. Newest first. Expired ones stay in the list until they are withdrawn or sent again, and are deleted 30
+        days after they expired.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: One page of invitations
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvitationPage" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [users]
+      operationId: inviteUser
+      summary: Invite a colleague by email
+      description: |
+        Roles: OWNER. The link is valid for 7 days. Inviting an address again replaces its invitation and sends a new
+        link. 409 `EMAIL_TAKEN` only if the address belongs to someone in this shop. If it has an account elsewhere,
+        the answer is the same as for any other address, and the email explains it to the person. 429 `RATE_LIMITED`
+        after 3 invitations of the shop for one address in an hour, or 20 in a day; the one before then stays.
+
+        An invitation ends when the owner who sent it is removed, deactivated, no longer an owner, or has deleted the
+        account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InviteUserRequest" }
+      responses:
+        "201":
+          description: Invitation saved, and an email is on its way
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Invitation" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /invitations/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      tags: [users]
+      operationId: withdrawInvitation
+      summary: Withdraw an invitation
+      description: "Roles: OWNER. Its link stops working."
+      responses:
+        "204": { description: Invitation withdrawn }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /shop:
+    get:
+      tags: [shop]
+      operationId: getShop
+      summary: Shop details
+      description: "Roles: any."
+      responses:
+        "200":
+          description: Shop
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Shop" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [shop]
+      operationId: updateShop
+      summary: Change shop details
+      description: "Roles: OWNER. 409 `CURRENCY_LOCKED` for another currency once the shop has amounts in the old one."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateShopRequest" }
+      responses:
+        "200":
+          description: Shop updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Shop" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /shop/settings:
+    get:
+      tags: [shop]
+      operationId: getShopSettings
+      summary: Opening hours and messages to customers
+      description: "Roles: any."
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShopSettings" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [shop]
+      operationId: updateShopSettings
+      summary: Change opening hours and messages to customers
+      description: |
+        Roles: OWNER. A shop without a phone number cannot switch messages on: `INVALID_VALUE` on `notices`, because a customer has to
+        be able to reach whoever writes to them.
+
+        The same for a phone number that begins with `090`, however it is written: calls to it cost extra.
+        Of two numbers in one field neither may.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateShopSettingsRequest" }
+      responses:
+        "200":
+          description: Settings saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShopSettings" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /shop/terms:
+    put:
+      tags: [shop]
+      operationId: acceptTerms
+      summary: Accept the terms and the processing agreement for the shop
+      description: |
+        Roles: OWNER. For the version in `termsToAccept` of `CurrentUser`. Once is enough for a shop, whichever owner it was, and a
+        second time changes nothing. 409 `STALE_VERSION` if another version counts by now, or none: load the user again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AcceptTermsRequest" }
+      responses:
+        "204": { description: Accepted }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /shop/logo:
+    delete:
+      tags: [shop]
+      operationId: deleteShopLogo
+      summary: Remove the logo
+      description: "Roles: OWNER. Succeeds even if there is none."
+      responses:
+        "204": { description: No logo }
+        default: { $ref: "#/components/responses/Error" }
+
+  /shop/closure:
+    post:
+      tags: [shop]
+      operationId: closeShop
+      summary: Close the shop and have everything deleted
+      description: |
+        Roles: OWNER. At once: all sessions end, share links stop working, and signing in answers `SHOP_CLOSED`. After
+        30 days everything is erased for good. Until then a platform admin can open the shop again. All owners get an
+        email with the date, and so does whoever was one in the last 30 days. A wrong password is a 400 on `currentPassword`, and counts towards the same lock as
+        sign-in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CloseShopRequest" }
+      responses:
+        "200":
+          description: Shop closed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShopClosure" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /customers:
+    get:
+      tags: [customers]
+      operationId: listCustomers
+      summary: List and search customers
+      description: "Roles: any."
+      parameters:
+        - name: q
+          in: query
+          description: Searches name, phone and email, with the same rules as the vehicle search.
+          schema: { type: string, maxLength: 100 }
+        - name: archived
+          in: query
+          description: Only archived customers if true, only the others if false.
+          schema: { type: boolean, default: false }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - name: sort
+          in: query
+          schema: { $ref: "#/components/schemas/CustomerSort", default: NAME }
+        - name: direction
+          in: query
+          schema: { $ref: "#/components/schemas/SortDirection", default: ASC }
+      responses:
+        "200":
+          description: One page of customers
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomerPage" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [customers]
+      operationId: createCustomer
+      summary: Add a customer
+      description: "Roles: OWNER, MECHANIC. Two customers may have the same name and phone."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateCustomerRequest" }
+      responses:
+        "201":
+          description: Customer created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Customer" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /customers/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [customers]
+      operationId: getCustomer
+      summary: Get a customer
+      description: "Roles: any. Their vehicles are at `GET /vehicles?customerId=`."
+      responses:
+        "200":
+          description: Customer
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Customer" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [customers]
+      operationId: updateCustomer
+      summary: Change a customer
+      description: "Roles: OWNER, MECHANIC."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateCustomerRequest" }
+      responses:
+        "200":
+          description: Customer updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Customer" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /customers/{id}/erasure:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [customers]
+      operationId: getCustomerErasure
+      summary: How much would go with a customer
+      description: "Roles: OWNER. Erases nothing. What the shop has deleted already goes too, and is not counted here."
+      responses:
+        "200":
+          description: What `eraseCustomer` would take with it
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomerErasure" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [customers]
+      operationId: eraseCustomer
+      summary: Erase a customer for good
+      description: |
+        Roles: OWNER. For a request under the GDPR; to tidy up, archive instead. Deletes the customer, the vehicles they
+        own now with their whole history, and the files and share links of those. A vehicle that belongs to someone else
+        by now stays, without a trace of this customer. Nothing can be brought back. All owners get an email that a
+        customer was erased, which does not say whom.
+
+        A wrong password is a 400 on `currentPassword`, and counts towards the same lock as sign-in. A customer who does
+        not exist is a 404 before the password is looked at. A shop can erase 5 customers in 24 hours. An erasure counts
+        as one, plus one for each other customer who had one of its vehicles in the last 30 days, and one for each of its
+        vehicles that had no customer until then. Beyond that it is a 429 `RATE_LIMITED`, and nothing is erased.
+        `Retry-After` can be up to 30 days, because one that is too much alone has to wait for these changes.
+        `getCustomerErasure` says which of the two it is.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EraseCustomerRequest" }
+      responses:
+        "204": { description: Customer erased }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /customers/{id}/archive:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [customers]
+      operationId: archiveCustomer
+      summary: Hide a customer from lists and search
+      description: "Roles: OWNER, MECHANIC. Their vehicles stay. Archiving twice changes nothing."
+      responses:
+        "200":
+          description: Customer archived
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Customer" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /customers/{id}/restore:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [customers]
+      operationId: restoreCustomer
+      summary: Bring an archived customer back
+      description: "Roles: OWNER, MECHANIC. Changes nothing for one who is not archived."
+      responses:
+        "200":
+          description: Customer restored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Customer" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /customers/{id}/export:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [customers]
+      operationId: exportCustomer
+      summary: Everything the shop has stored about a customer
+      description: |
+        Roles: OWNER. For a request under the GDPR. The vehicles they own now, all work on those, and work they brought
+        other vehicles in for. Files are named here and downloaded from the page of the vehicle. Counts as an export.
+        400 `EXPORT_TOO_LARGE` for more than 10,000 vehicles, jobs or files.
+      responses:
+        "200":
+          description: Data of the customer
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomerExport" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /vehicles:
+    get:
+      tags: [vehicles]
+      operationId: listVehicles
+      summary: List and search vehicles
+      description: "Roles: any."
+      parameters:
+        - name: q
+          in: query
+          description: |
+            Searches plate, VIN, brand, model, customer name and phone. Case, diacritics and punctuation do not
+            matter, and every word has to match. Blank lists everything. Other text without any letter or digit
+            finds nothing.
+            A phone number is found however its country code is written, here and in what is stored: `07…`, `+40…` and
+            `0040…` are the same.
+          schema: { type: string, maxLength: 100 }
+        - name: customerId
+          in: query
+          description: An id that does not exist in the shop gives an empty page.
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - name: sort
+          in: query
+          schema: { $ref: "#/components/schemas/VehicleSort", default: CREATED_AT }
+        - name: direction
+          in: query
+          schema: { $ref: "#/components/schemas/SortDirection", default: DESC }
+      responses:
+        "200":
+          description: One page of vehicles
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VehiclePage" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [vehicles]
+      operationId: createVehicle
+      summary: Add a vehicle
+      description: |
+        Roles: OWNER, MECHANIC. 404 `CUSTOMER_NOT_FOUND` if the customer does not exist in the shop. An archived customer
+        may get a vehicle, and stays archived.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateVehicleRequest" }
+      responses:
+        "201":
+          description: Vehicle created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Vehicle" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /vehicles/vin-check:
+    post:
+      tags: [vehicles]
+      operationId: checkVin
+      summary: What a VIN says, before the vehicle is saved
+      description: |
+        Roles: OWNER, MECHANIC. A VIN with the wrong form is a 400. The brand comes from a list in the API, so the VIN
+        goes nowhere else, and is left out when the list does not have it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VinCheckRequest" }
+      responses:
+        "200":
+          description: What is known
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VinCheck" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /vehicles/{id}/customer:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    put:
+      tags: [vehicles]
+      operationId: changeVehicleCustomer
+      summary: Give a vehicle another owner
+      description: |
+        Roles: OWNER, MECHANIC. The history stays with the vehicle. With `TRANSFER`, past work keeps the customer who
+        brought the vehicle in, and its share links stop working. With `CORRECTION`, past work that names the wrong
+        customer gets the right one, and the links go on working. A vehicle without a customer hands its first one to all
+        its past work, in both modes. The links follow the mode then too. 404 `CUSTOMER_NOT_FOUND` if the customer does not exist in the shop. An archived customer may get a
+        vehicle, and stays archived. The audit log has `CUSTOMER_CHANGED` for a transfer and `CUSTOMER_CORRECTED` for a
+        correction.
+
+        403 also for a mechanic if an `INVOICED` job would get another customer by this. Nothing changes then, and an
+        owner can do it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangeVehicleCustomerRequest" }
+      responses:
+        "200":
+          description: Vehicle updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Vehicle" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /vehicles/{id}/report.pdf:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [documents]
+      operationId: getVehicleReport
+      summary: Service history as a PDF
+      description: |
+        Roles: any. Finished work only (`DONE`, `INVOICED`), newest first, at most the last 500 jobs. Names the
+        customer of today.
+      parameters:
+        - $ref: "#/components/parameters/Language"
+      responses:
+        "200":
+          description: PDF
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /vehicles/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [vehicles]
+      operationId: getVehicle
+      summary: Get a vehicle
+      description: "Roles: any."
+      responses:
+        "200":
+          description: Vehicle
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Vehicle" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [vehicles]
+      operationId: updateVehicle
+      summary: Change a vehicle
+      description: |
+        Roles: OWNER, MECHANIC. The customer has an operation of its own. 409 `MILEAGE_CONFLICT` if `mileageKm` is lower
+        than the last known one, or left out although one is known. An owner can save it anyway with
+        `mileageOverrideReason`; anyone else who sends a reason gets 403.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateVehicleRequest" }
+      responses:
+        "200":
+          description: Vehicle updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Vehicle" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [vehicles]
+      operationId: deleteVehicle
+      summary: Delete a vehicle and its service history
+      description: "Roles: OWNER. The plate and VIN can be registered again."
+      responses:
+        "204": { description: Vehicle deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /appointments:
+    get:
+      tags: [appointments]
+      operationId: getCalendar
+      summary: Appointments and time off of some days
+      description: |
+        Roles: any. By start, then by `id`. Filters combine. An id that does not exist in the shop gives an empty calendar.
+        Time off is there whatever the filter for the vehicle says, and with `mechanicId` only for that colleague and the
+        whole shop. At most 366 days and 1,000 appointments: `complete` says whether there were more.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: First day, inclusive
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          description: Last day, inclusive. Earlier than `from`, or more than 365 days later, is a 400.
+          schema: { type: string, format: date }
+        - name: mechanicId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: vehicleId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The calendar
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Calendar" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [appointments]
+      operationId: createAppointment
+      summary: Book an appointment
+      description: |
+        Roles: OWNER, MECHANIC, for any colleague or for nobody yet. 404 `VEHICLE_NOT_FOUND` or `USER_NOT_FOUND`. The customer
+        is the one the vehicle has now. Without a vehicle `contactName` is `REQUIRED`.
+
+        409 `MECHANIC_BUSY`, with `TAKEN` on `startTime`, if the colleague has another appointment that is `CONFIRMED` or
+        `IN_SHOP`, or time off, at that time. One may begin when the other ends. An appointment that is only `REQUESTED` keeps nobody busy.
+
+        A day before today, or more than two years ahead, is `OUT_OF_RANGE`. So are an end that is not after the start, and a
+        time that the clock skips in spring.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateAppointmentRequest" }
+      responses:
+        "201":
+          description: Appointment booked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Appointment" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /appointments/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [appointments]
+      operationId: getAppointment
+      summary: One appointment
+      description: "Roles: any."
+      responses:
+        "200":
+          description: Appointment
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Appointment" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [appointments]
+      operationId: updateAppointment
+      summary: Move, change or cancel an appointment
+      description: |
+        Roles: OWNER, MECHANIC. Same rules and refusals as `createAppointment`. The day is only checked if it changes. Any
+        status can follow any other: people press the wrong button, and nothing else hangs on it. An appointment is
+        cancelled with the status `CANCELLED` and never deleted. Another vehicle brings its customer along.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateAppointmentRequest" }
+      responses:
+        "200":
+          description: Appointment updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Appointment" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /time-off:
+    post:
+      tags: [appointments]
+      operationId: createTimeOff
+      summary: Note that a colleague is away, or that the shop is closed
+      description: |
+        Roles: OWNER. Whole days, at most 60. Without `mechanicId` it is the whole shop, which is shown in the calendar and
+        refuses nothing. For a colleague 409 `MECHANIC_BUSY`, with `TAKEN` on `fromDay`, if they have an appointment then: it
+        has to be moved first. 404 `USER_NOT_FOUND`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateTimeOffRequest" }
+      responses:
+        "201":
+          description: Time off noted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TimeOff" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /time-off/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      tags: [appointments]
+      operationId: deleteTimeOff
+      summary: Take time off back
+      description: "Roles: OWNER."
+      responses:
+        "204": { description: Gone }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /vehicles/{id}/maintenance:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [reminders]
+      operationId: listMaintenance
+      summary: What a vehicle needs again, and when
+      description: |
+        Roles: any. The first due first, those without a day last. One for each type of work, so there is no paging. At most 200
+        are listed. The papers of the vehicle are on the vehicle itself.
+      responses:
+        "200":
+          description: Maintenance of the vehicle
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MaintenancePlan" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /vehicles/{id}/maintenance/{jobTemplateId}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - name: jobTemplateId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [reminders]
+      operationId: setMaintenance
+      summary: Give a vehicle its own interval, or note work that was done elsewhere
+      description: |
+        Roles: OWNER, MECHANIC. 404 `VEHICLE_NOT_FOUND` or `JOB_TEMPLATE_NOT_FOUND`.
+
+        With an interval, the vehicle keeps it as its own. Without one it follows the template, and `intervalKm` is `REQUIRED` if
+        the template has none. `doneOn` and `doneKm` say when this was last done in another shop. `doneOn` is `REQUIRED` if this
+        shop has never done it. The later of the two counts, so a job done here after that wins.
+
+        Send the `version` of the maintenance that is there. If there is one and `version` is left out or old, 409
+        `STALE_VERSION`.
+
+        Maintenance that is there without `lastDoneOn` can get another interval of its own without `doneOn`. It then still has no
+        last time, and nothing is due.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetMaintenanceRequest" }
+      responses:
+        "200":
+          description: Maintenance saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Maintenance" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [reminders]
+      operationId: deleteMaintenance
+      summary: Stop reminding of this work for a vehicle
+      description: "Roles: OWNER, MECHANIC. It begins again with the next job of this type."
+      responses:
+        "204": { description: Stopped }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /reminders:
+    get:
+      tags: [reminders]
+      operationId: listDueVehicles
+      summary: Vehicles that need something soon
+      description: |
+        Roles: any. Vehicles with something due in the next 30 days, or overdue for up to 60, by the earliest of these days and
+        then by `id`. Left out are vehicles without a customer and those of archived customers.
+      parameters:
+        - name: told
+          in: query
+          description: |
+            `false`: only vehicles with something that the customer has not heard of from the shop. That is the list of whom to
+            call. `true`: only those of which the customer knows everything. Left out: all.
+          schema: { type: boolean }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: One page of vehicles
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DueVehiclePage" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /vehicles/{id}/told:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [reminders]
+      operationId: markCustomerTold
+      summary: Note that somebody has spoken to the customer
+      description: |
+        Roles: OWNER, MECHANIC. For everything that `listDueVehicles` shows for this vehicle now. It goes into the log of messages
+        as `PHONE`, and no more messages follow about the same thing. Doing it again changes nothing.
+
+        429 `RATE_LIMITED` if the shop has noted 1,000 things in the last 24 hours.
+      responses:
+        "204": { description: Noted }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /messages:
+    get:
+      tags: [reminders]
+      operationId: listMessages
+      summary: What customers were told, or will be
+      description: |
+        Roles: any. Newest first. Filters combine. An id that does not exist in the shop gives an empty page. Messages of erased
+        customers are not in it. Older than 24 months are deleted.
+      parameters:
+        - name: customerId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: appointmentId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: vehicleId
+          in: query
+          description: Also those that a former owner of the vehicle got.
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/MessageStatus" }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: One page of messages
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomerMessagePage" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /appointments/{id}/outlook:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [reminders]
+      operationId: getAppointmentOutlook
+      summary: What the customer of an appointment knows of it, and what they will hear
+      description: |
+        Roles: any. For the page of one appointment. Worked out now, by the code that plans and sends the messages, and it changes
+        without a new version of the appointment. Whoever has saved the appointment asks again. 404 `APPOINTMENT_NOT_FOUND`.
+      responses:
+        "200":
+          description: Outlook
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AppointmentOutlook" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /vehicles/{id}/outlook:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [reminders]
+      operationId: getVehicleOutlook
+      summary: What the customer of a vehicle has heard of its papers and maintenance, and will hear
+      description: |
+        Roles: any. For the page of the vehicle, next to `listMaintenance`. Only what its customer of now has heard counts. 404
+        `VEHICLE_NOT_FOUND`.
+      responses:
+        "200":
+          description: Outlook
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VehicleOutlook" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /customers/{id}/reach:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [reminders]
+      operationId: getCustomerReach
+      summary: Whether messages reach a customer, and how
+      description: "Roles: any. 404 `CUSTOMER_NOT_FOUND`."
+      responses:
+        "200":
+          description: The way, or what is in it
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomerReach" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /shop/settings/messages:
+    get:
+      tags: [shop]
+      operationId: getMessageExamples
+      summary: Every message that customers can get, as they get it
+      description: |
+        Roles: OWNER. With the name, phone and language of the shop as they are now, and a made-up vehicle, day and
+        link. The words are those of the server, so this is what an owner agrees to. All kinds, also those that are off.
+      responses:
+        "200":
+          description: Messages
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessageExamples" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /messages/link/lookup:
+    post:
+      tags: [reminders]
+      operationId: lookUpMessageLink
+      summary: Which shop a link in a message belongs to
+      description: |
+        For the customer, who has no account. 404 `LINK_NOT_VALID` if the token is unknown, or the customer was erased. Works also
+        if the shop is suspended or closed.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LinkRequest" }
+      responses:
+        "200":
+          description: The shop
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessageLink" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /messages/link/stop:
+    post:
+      tags: [reminders]
+      operationId: stopMessages
+      summary: Stop all messages of a shop
+      description: |
+        Takes back the consent for SMS, email and offers at once, and drops what waits. The link works again and again, and a
+        second time changes nothing. 404 `LINK_NOT_VALID` as in `lookUpMessageLink`.
+
+        For every customer of this shop with the address that the message went to, or with the email or phone of its customer: it
+        is a person who says no, whatever the shop has noted them as.
+
+        429 `RATE_LIMITED` also if another stop for the same shop takes too long. Some of the customers are stopped by then, and
+        the same link does the rest when it is pressed again.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LinkRequest" }
+      responses:
+        "204": { description: No more messages }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /today:
+    get:
+      tags: [reports]
+      operationId: getToday
+      summary: The numbers of the morning
+      description: |
+        Roles: any. The appointments of the day come from `getCalendar`, the open jobs from `listServiceRecords`. Mechanics do not
+        get `thisMonth` and `lastMonth`.
+      responses:
+        "200":
+          description: Numbers
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Today" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /reports/work:
+    get:
+      tags: [reports]
+      operationId: getWorkReport
+      summary: Finished work of a period
+      description: |
+        Roles: OWNER, READ_ONLY. Counts jobs that are `DONE` or `INVOICED`, on their `serviceDate`, whenever they were entered or
+        invoiced. Amounts are what the jobs say, not what was paid. Work of erased customers is not in it.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: First day, inclusive
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          description: Last day, inclusive. Earlier than `from`, or more than 365 days later, is a 400.
+          schema: { type: string, format: date }
+      responses:
+        "200":
+          description: Report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkReport" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /service-records:
+    get:
+      tags: [service-records]
+      operationId: listServiceRecords
+      summary: List and search work
+      description: |
+        Roles: any. Filters combine. An id that does not exist in the shop gives an empty page. With `vehicleId` this is
+        the timeline of a vehicle.
+      parameters:
+        - name: q
+          in: query
+          description: |
+            Same rules as the vehicle search. Each word may be in the description, in one of the vehicle fields that
+            search covers, or in the customer's name, phone or email.
+          schema: { type: string, maxLength: 100 }
+        - name: vehicleId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: customerId
+          in: query
+          description: Who brought the vehicle in.
+          schema: { type: string, format: uuid }
+        - name: mechanicId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/ServiceRecordStatus" }
+        - name: from
+          in: query
+          description: First service date, inclusive
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: Last service date, inclusive. Earlier than `from` is a 400.
+          schema: { type: string, format: date }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - name: sort
+          in: query
+          schema: { $ref: "#/components/schemas/ServiceRecordSort", default: SERVICE_DATE }
+        - name: direction
+          in: query
+          schema: { $ref: "#/components/schemas/SortDirection", default: DESC }
+      responses:
+        "200":
+          description: One page of service records
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceRecordPage" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [service-records]
+      operationId: createServiceRecord
+      summary: Record work done on a vehicle
+      description: |
+        Roles: OWNER, MECHANIC. `mechanicId` is the person who did the work, whatever their role. An owner may name
+        any colleague. A mechanic may only name themselves, and gets 403 otherwise.
+        404 `VEHICLE_NOT_FOUND` or `USER_NOT_FOUND` if one of them does not exist in the shop.
+
+        The customer is the one the vehicle has now. The total is the sum of the lines, each rounded to two decimals,
+        half up. A mechanic who sets `INVOICED` gets 403.
+
+        409 `MILEAGE_CONFLICT` if the mileage does not fit. The newest job, by day and then by order of entry, may not have
+        less than the last known mileage of the vehicle. A job for an older day is compared with the nearest earlier and
+        the nearest later day that has work, and has to lie between the two. If the later one has less, the odometer was
+        replaced in between, and it may belong to either. So after a new odometer nobody needs a reason again. An owner can save it anyway with `mileageOverrideReason`, which goes into the audit log. Anyone
+        else who sends a reason gets 403.
+
+        `jobTemplateIds` says which types of work this was. When the job is finished, the vehicle is reminded of them anew. Ids
+        that do not exist in the shop are left out, so that a job from a phone is not lost over a deleted template.
+
+        `appointmentId` ties the job to its appointment. That one becomes `IN_SHOP` if it was `CONFIRMED`, and `DONE` with the job.
+        An appointment without a vehicle gets this one, with its customer. If there is no such appointment in the shop, or if
+        it is for another vehicle by now, the job is saved without it: it may have been written hours ago without a signal.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateServiceRecordRequest" }
+      responses:
+        "201":
+          description: Service record created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceRecord" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /service-records/{id}/report.pdf:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [documents]
+      operationId: getServiceRecordReport
+      summary: One job as a PDF
+      description: "Roles: any. In any status. The PDF says so if the work is not finished."
+      parameters:
+        - $ref: "#/components/parameters/Language"
+      responses:
+        "200":
+          description: PDF
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /service-records/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [service-records]
+      operationId: getServiceRecord
+      summary: Get a service record
+      description: "Roles: any."
+      responses:
+        "200":
+          description: Service record
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceRecord" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [service-records]
+      operationId: updateServiceRecord
+      summary: Correct a service record
+      description: |
+        Roles: OWNER, MECHANIC. The vehicle does not change. Only an owner may change `mechanicId`; a mechanic who sends
+        a different one gets 403. A colleague who has since been removed may stay on the record.
+        The lines are replaced as a whole. Any status may follow any other, but only an owner may set `INVOICED` or
+        change a record that has it; a mechanic gets 403. The mileage is checked as for a new record, but only if the
+        mileage or the day changes. That also holds for correcting a mileage that was typed too high: it takes an owner.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateServiceRecordRequest" }
+      responses:
+        "200":
+          description: Service record updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceRecord" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [service-records]
+      operationId: deleteServiceRecord
+      summary: Delete a service record
+      description: "Roles: OWNER."
+      responses:
+        "204": { description: Service record deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /job-templates:
+    get:
+      tags: [job-templates]
+      operationId: listJobTemplates
+      summary: List the common jobs
+      description: "Roles: any. By name."
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: One page of templates, with their lines
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobTemplatePage" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [job-templates]
+      operationId: createJobTemplate
+      summary: Add a common job
+      description: "Roles: OWNER. 409 `TEMPLATE_NAME_TAKEN`; case and diacritics do not make a name different."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateJobTemplateRequest" }
+      responses:
+        "201":
+          description: Template created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobTemplate" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /job-templates/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [job-templates]
+      operationId: getJobTemplate
+      summary: Get a common job
+      description: "Roles: any."
+      responses:
+        "200":
+          description: Template
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobTemplate" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [job-templates]
+      operationId: updateJobTemplate
+      summary: Change a common job
+      description: "Roles: OWNER. Work that was filled in from it does not change."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateJobTemplateRequest" }
+      responses:
+        "200":
+          description: Template updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobTemplate" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [job-templates]
+      operationId: deleteJobTemplate
+      summary: Delete a common job
+      description: "Roles: OWNER."
+      responses:
+        "204": { description: Template deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /uploads/attachments:
+    post:
+      tags: [files]
+      operationId: uploadAttachment
+      summary: Add a photo or a document to a vehicle or a job
+      description: |
+        Roles: OWNER, MECHANIC. The body is the file itself, at most 10 MB. Its first bytes have to match the content
+        type. The API checks and scans the file before it stores it.
+
+        - 400 `FILE_NOT_ACCEPTED`: not a real JPEG, PNG or PDF, or the scan found something.
+        - 404 `VEHICLE_NOT_FOUND`, or `SERVICE_RECORD_NOT_FOUND` also if the job belongs to another vehicle.
+        - 409 `STORAGE_FULL`: the shop has used its 5 GB, or more than 10 GB of its deleted files still wait for their 30
+          days.
+        - 503 `UPLOADS_UNAVAILABLE`: the storage or the scanner does not answer or is not configured, or a platform admin has
+          switched uploads off. An app keeps the photo and tries again later.
+
+        Renew the access token first if it has less than a minute left. nginx refuses an expired one while the file is
+        still being sent, and Safari then reports a network error instead of the 401.
+      parameters:
+        - name: vehicleId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: serviceRecordId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: kind
+          in: query
+          schema: { $ref: "#/components/schemas/AttachmentKind", default: OTHER }
+        - name: fileName
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: { type: string, format: binary }
+          image/png:
+            schema: { type: string, format: binary }
+          application/pdf:
+            schema: { type: string, format: binary }
+      responses:
+        "201":
+          description: File stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Attachment" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /uploads/logo:
+    put:
+      tags: [files]
+      operationId: uploadShopLogo
+      summary: Set the shop's logo
+      description: |
+        Roles: OWNER. Replaces the one before. At most 1 MB (413) and 2000 by 2000 pixels, otherwise 400
+        `FILE_NOT_ACCEPTED`. The API opens the picture and keeps only a PNG of at most 625 by 250 pixels, drawn from it.
+        One that cannot be opened within 3 seconds is a 400 `FILE_NOT_ACCEPTED` too, and the one before stays. 429
+        `RATE_LIMITED` while other logos are being opened. The other rules and answers are those of `uploadAttachment`.
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: { type: string, format: binary }
+          image/png:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: Shop with the new logo
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Shop" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /attachments:
+    get:
+      tags: [files]
+      operationId: listAttachments
+      summary: Files of a vehicle or a job
+      description: |
+        Roles: any. Newest first. An id that does not exist in the shop gives an empty page. Each `url` works for five
+        minutes, for anyone who has it: ask again instead of keeping it.
+      parameters:
+        - name: vehicleId
+          in: query
+          description: Includes the files of the vehicle's jobs.
+          required: true
+          schema: { type: string, format: uuid }
+        - name: serviceRecordId
+          in: query
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: One page of files
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AttachmentPage" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /attachments/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      tags: [files]
+      operationId: deleteAttachment
+      summary: Delete a file
+      description: "Roles: OWNER, MECHANIC. A mechanic may delete only what they uploaded, and gets 403 otherwise."
+      responses:
+        "204": { description: File deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /offline-copy:
+    get:
+      tags: [offline]
+      operationId: getOfflineCopy
+      summary: Everything a phone keeps for places without a signal
+      description: |
+        Roles: any. Always the whole copy, never only what is new: what was deleted or erased is simply missing in the next
+        one. Send the `ETag` of the last answer in `If-None-Match`. If nothing has changed the answer is 304 without a
+        body.
+
+        - `vehicles`: at most 5,000, the ones changed last.
+        - `serviceRecords`: all that are `DRAFT` or `IN_PROGRESS`, and those of the last 30 days. At most 500, newest first.
+        - `jobTemplates`: at most 200, by name.
+        - `appointments`: of today and the next three days, at most 200, by start.
+
+        429 `RATE_LIMITED` if too many copies are being sent at that moment, in the shop or in all shops together. That
+        never refuses a 304.
+      parameters:
+        - name: If-None-Match
+          in: header
+          schema: { type: string, maxLength: 100 }
+      responses:
+        "200":
+          description: The copy
+          headers:
+            ETag:
+              required: true
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OfflineCopy" }
+        "304": { description: The phone already has it }
+        default: { $ref: "#/components/responses/Error" }
+
+  /search:
+    get:
+      tags: [search]
+      operationId: search
+      summary: Find customers, vehicles and jobs as you type
+      description: |
+        Roles: any. At most five of each. Every word has to match, with the same rules as the vehicle search. Customers
+        by name, phone and email, without the archived ones; vehicles as in their list; jobs by description, newest
+        first.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 2, maxLength: 100 }
+      responses:
+        "200":
+          description: What was found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchResults" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /share-links:
+    get:
+      tags: [documents]
+      operationId: listShareLinks
+      summary: Share links of a vehicle that still work
+      description: "Roles: OWNER, MECHANIC. Newest first. The address of a link is shown only once, when it is made."
+      parameters:
+        - name: vehicleId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: One page of share links
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShareLinkPage" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [documents]
+      operationId: createShareLink
+      summary: Make a link that shows a vehicle's history, or one job, without an account
+      description: |
+        Roles: OWNER, MECHANIC. 404 `VEHICLE_NOT_FOUND`, or `SERVICE_RECORD_NOT_FOUND` also if the job belongs to another
+        vehicle. A link for a job that is not finished can be made, and its report is empty until the job is done. A link
+        goes on working when the colleague who made it leaves.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateShareLinkRequest" }
+      responses:
+        "201":
+          description: Share link, with its address
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NewShareLink" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /share-links/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      tags: [documents]
+      operationId: deleteShareLink
+      summary: Stop a share link
+      description: "Roles: OWNER, MECHANIC."
+      responses:
+        "204": { description: The link no longer works }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /share/report:
+    post:
+      tags: [documents]
+      operationId: openShareLink
+      summary: What a share link shows
+      description: |
+        Finished work only. Never the customer, the mechanic, notes or files. 404 `LINK_NOT_VALID` also if the vehicle or
+        the job is gone, the vehicle was transferred, or the shop is suspended or closed.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LinkRequest" }
+      responses:
+        "200":
+          description: Report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SharedReport" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /share/report.pdf:
+    post:
+      tags: [documents]
+      operationId: downloadSharedReport
+      summary: The same as a PDF
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Language"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LinkRequest" }
+      responses:
+        "200":
+          description: PDF
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /exports/customers.csv:
+    get:
+      tags: [documents]
+      operationId: exportCustomers
+      summary: All customers as CSV
+      description: |
+        Roles: OWNER. Archived ones too. UTF-8 with a byte order mark, separated by semicolons, with a decimal comma for
+        `RO` and a point for `EN`. A cell that starts with `=`, `+`, `-`, `@`, a tab or a line break gets an apostrophe in
+        front. 400 `EXPORT_TOO_LARGE` for more than 50,000 rows.
+      parameters:
+        - $ref: "#/components/parameters/Language"
+      responses:
+        "200":
+          description: CSV
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /exports/vehicles.csv:
+    get:
+      tags: [documents]
+      operationId: exportVehicles
+      summary: All vehicles as CSV
+      description: "Roles: OWNER. Same rules as `exportCustomers`."
+      parameters:
+        - $ref: "#/components/parameters/Language"
+      responses:
+        "200":
+          description: CSV
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /exports/service-records.csv:
+    get:
+      tags: [documents]
+      operationId: exportServiceRecords
+      summary: Work as CSV, one row for each job
+      description: "Roles: OWNER. Same rules as `exportCustomers`."
+      parameters:
+        - $ref: "#/components/parameters/Language"
+        - name: from
+          in: query
+          description: First service date, inclusive
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: Last service date, inclusive. Earlier than `from` is a 400.
+          schema: { type: string, format: date }
+      responses:
+        "200":
+          description: CSV
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /audit-log:
+    get:
+      tags: [audit-log]
+      operationId: listAuditLog
+      summary: Who did what, and when
+      description: "Roles: OWNER. Newest first. Filters combine. An id that does not exist gives an empty page."
+      parameters:
+        - name: subjectId
+          in: query
+          description: Everything that happened to one customer, vehicle, job or colleague.
+          schema: { type: string, format: uuid }
+        - name: userId
+          in: query
+          description: Everything that one colleague did.
+          schema: { type: string, format: uuid }
+        - name: action
+          in: query
+          schema: { $ref: "#/components/schemas/AuditAction" }
+        - name: from
+          in: query
+          description: First day in the shop's time zone, inclusive
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: Last day in the shop's time zone, inclusive. Earlier than `from` is a 400.
+          schema: { type: string, format: date }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: One page of entries
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditEntryPage" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/sessions:
+    post:
+      tags: [admin]
+      operationId: signInAdmin
+      summary: Sign in as a platform admin
+      description: |
+        The accounts of shops do not work here, and those of admins work nowhere else. The token is opaque, lasts one hour
+        and cannot be renewed. No cookie is set.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "201":
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminSession" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/sessions/current:
+    delete:
+      tags: [admin]
+      operationId: signOutAdmin
+      summary: End the admin session
+      security:
+        - adminToken: []
+      responses:
+        "204": { description: Signed out }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/shops:
+    get:
+      tags: [admin]
+      operationId: listShops
+      summary: Shops and how much they use
+      description: Names of shops and numbers. Nothing about their customers, vehicles, work or people.
+      security:
+        - adminToken: []
+      parameters:
+        - name: q
+          in: query
+          description: Searches the name of the shop, with the same rules as the vehicle search.
+          schema: { type: string, maxLength: 100 }
+        - name: state
+          in: query
+          schema: { $ref: "#/components/schemas/ShopState" }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - name: sort
+          in: query
+          schema: { $ref: "#/components/schemas/AdminShopSort", default: CREATED_AT }
+        - name: direction
+          in: query
+          schema: { $ref: "#/components/schemas/SortDirection", default: DESC }
+      responses:
+        "200":
+          description: One page of shops
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminShopPage" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/shops/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [admin]
+      operationId: getAdminShop
+      summary: One shop and how much it uses
+      security:
+        - adminToken: []
+      responses:
+        "200":
+          description: Shop
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminShop" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/shops/{id}/suspend:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [admin]
+      operationId: suspendShop
+      summary: Lock a shop out
+      description: Ends all its sessions and stops its share links. Its data stays. The owners see the reason in their log.
+      security:
+        - adminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangeShopStateRequest" }
+      responses:
+        "200":
+          description: Shop suspended
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminShop" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/shops/{id}/reactivate:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [admin]
+      operationId: reactivateShop
+      summary: Let a shop back in
+      description: Also opens a closed shop again, as long as it has not been erased.
+      security:
+        - adminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangeShopStateRequest" }
+      responses:
+        "200":
+          description: Shop active
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminShop" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/shops/{id}/messages/block:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [admin]
+      operationId: blockShopMessages
+      summary: Stop the messages of a shop to its customers
+      description: |
+        Everything else goes on working for the shop. What waits is dropped when it is due, and customers are on the list to call.
+        The owners see the reason in their log, and in the settings that it is so. They cannot undo it. A second time changes
+        nothing.
+      security:
+        - adminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangeShopStateRequest" }
+      responses:
+        "200":
+          description: No more messages
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminShop" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/shops/{id}/messages/allow:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [admin]
+      operationId: allowShopMessages
+      summary: Let a shop write to its customers again
+      description: |
+        As its settings say, which have stayed as they were or as the owner has changed them meanwhile. What is due then and was not
+        written down before is sent.
+      security:
+        - adminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangeShopStateRequest" }
+      responses:
+        "200":
+          description: Messages may leave
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminShop" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/features:
+    get:
+      tags: [admin]
+      operationId: listFeatures
+      summary: What can be switched off for everybody
+      description: |
+        All of them, in the order of `Feature`. `enabled` says what an admin allows. A feature without its settings on the server,
+        such as SMS without a provider, stays off whatever this says.
+      security:
+        - adminToken: []
+      responses:
+        "200":
+          description: Features
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/FeatureState" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/features/{feature}:
+    put:
+      tags: [admin]
+      operationId: switchFeature
+      summary: Switch a feature off or on for everybody
+      description: |
+        Counts within 10 seconds on every instance, without a deploy. What is already so stays as it is, and the reason is not
+        noted then. If two admins differ at the same moment, the last one counts and both are in `changes`.
+      security:
+        - adminToken: []
+      parameters:
+        - name: feature
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/Feature" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SwitchFeatureRequest" }
+      responses:
+        "200":
+          description: As it is now
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FeatureState" }
+        default: { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    adminToken:
+      type: http
+      scheme: bearer
+      description: From `signInAdmin`. Not a JWT.
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: refresh_token
+    csrfToken:
+      type: apiKey
+      in: header
+      name: X-XSRF-TOKEN
+      description: Same value as the readable `XSRF-TOKEN` cookie.
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: Made by the client for each thing it wants done, and sent again with every repeat of the same request.
+      schema: { type: string, format: uuid }
+    Page:
+      name: page
+      in: query
+      description: Zero-based. A page past the end is empty, not an error.
+      schema: { type: integer, format: int32, minimum: 0, maximum: 10000, default: 0 }
+    Size:
+      name: size
+      in: query
+      schema: { type: integer, format: int32, minimum: 1, maximum: 100, default: 20 }
+    Language:
+      name: language
+      in: query
+      description: Without it, the shop's language.
+      schema: { $ref: "#/components/schemas/Language" }
+
+  responses:
+    Unauthenticated:
+      description: "`UNAUTHENTICATED`, `INVALID_CREDENTIALS` or `SESSION_ENDED`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Forbidden:
+      description: "`FORBIDDEN`, `CSRF_FAILED`, `ACCOUNT_DISABLED`, `SHOP_SUSPENDED`, `SHOP_CLOSED` or `REGISTRATION_CLOSED`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    NotFound:
+      description: "`LINK_NOT_VALID`, or one of the codes that end in `_NOT_FOUND`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Conflict:
+      description: |
+        `EMAIL_TAKEN`, `LICENSE_PLATE_TAKEN`, `VIN_TAKEN` and `TEMPLATE_NAME_TAKEN` name the field in `fieldErrors` with
+        code `TAKEN`, `MILEAGE_CONFLICT` with code `OUT_OF_ORDER`. `STALE_VERSION`, `LAST_OWNER`, `CURRENCY_LOCKED` and
+        `STORAGE_FULL` concern the whole resource.
+        `MECHANIC_BUSY` names `startTime` or `fromDay` with code `TAKEN`.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    TooManyRequests:
+      description: "`TOO_MANY_ATTEMPTS` after repeated wrong passwords, `RATE_LIMITED` otherwise"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Unavailable:
+      description: "`UPLOADS_UNAVAILABLE`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Error:
+      description: Any other error, listed in the error catalogue
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+
+  schemas:
+    Features:
+      type: object
+      required: [registration, uploads]
+      properties:
+        registration: { type: boolean, description: Whether new shops can be made. }
+        uploads: { type: boolean, description: "Whether photos, documents and logos can be sent. Files that are there can be read either way." }
+
+    LegalDocumentKind:
+      type: string
+      enum: [TERMS, PRIVACY, DATA_PROCESSING, COOKIES]
+
+    LegalDocument:
+      type: object
+      required: [document, version, draft, title, sections]
+      properties:
+        document: { $ref: "#/components/schemas/LegalDocumentKind" }
+        version: { type: string, format: date, description: The day from which this text counts. }
+        draft:
+          type: boolean
+          description: |
+            No lawyer has approved this version yet, or the server does not say who the operator is. The page says so above the text,
+            and nobody is asked to accept it.
+        title: { type: string }
+        sections:
+          type: array
+          items: { $ref: "#/components/schemas/LegalSection" }
+
+    LegalSection:
+      type: object
+      required: [blocks]
+      properties:
+        heading: { type: string, description: Left out for what stands before the first heading. }
+        blocks:
+          type: array
+          items: { $ref: "#/components/schemas/LegalBlock" }
+
+    LegalBlock:
+      type: object
+      description: |
+        Plain text, never HTML. `PARAGRAPH` has `text`, `LIST` has `items`, `TABLE` has `header` and `rows`, each row with as many
+        cells as the header.
+      required: [kind]
+      properties:
+        kind: { $ref: "#/components/schemas/LegalBlockKind" }
+        text: { type: string }
+        items:
+          type: array
+          items: { type: string }
+        header:
+          type: array
+          items: { type: string }
+        rows:
+          type: array
+          items:
+            type: array
+            items: { type: string }
+
+    LegalBlockKind:
+      type: string
+      enum: [PARAGRAPH, LIST, TABLE]
+
+    AcceptTermsRequest:
+      type: object
+      required: [version]
+      properties:
+        version: { type: string, format: date }
+
+    Feature:
+      type: string
+      description: |
+        What a platform admin can switch off for all shops at once.
+
+        - `REGISTRATION`: new shops. Off, `registerShop`, `lookUpRegistration` and `confirmRegistration` answer 403
+          `REGISTRATION_CLOSED`. Colleagues can still be invited.
+        - `CUSTOMER_MESSAGES`: all messages to customers. Off, every shop has the barrier `PAUSED`.
+        - `SMS`: off, as if the server had no provider. Who has agreed to email gets that.
+        - `UPLOADS`: off, as if the server had no storage for new files. Those that are there can be read.
+        - `PHONE_NOTIFICATIONS`: notifications to colleagues. Off, none leaves and none comes later. The pages have it all.
+      enum: [REGISTRATION, CUSTOMER_MESSAGES, SMS, UPLOADS, PHONE_NOTIFICATIONS]
+
+    FeatureState:
+      type: object
+      required: [feature, enabled, changes]
+      properties:
+        feature: { $ref: "#/components/schemas/Feature" }
+        enabled: { type: boolean, description: True until somebody switches it off for the first time. }
+        changes:
+          type: array
+          description: The last ten, newest first.
+          items: { $ref: "#/components/schemas/FeatureChange" }
+
+    FeatureChange:
+      type: object
+      required: [enabled, reason, changedAt]
+      properties:
+        enabled: { type: boolean }
+        reason: { type: string }
+        changedAt: { type: string, format: date-time }
+        changedBy: { type: string, description: Email of the platform admin. Left out if the account is gone. }
+
+    SwitchFeatureRequest:
+      type: object
+      required: [enabled, reason]
+      properties:
+        enabled: { type: boolean }
+        reason: { type: string, minLength: 3, maxLength: 500, description: Only platform admins read it. }
+
+    ApiError:
+      type: object
+      required: [status, code, message, fieldErrors, requestId]
+      properties:
+        status: { type: integer, format: int32 }
+        code: { $ref: "#/components/schemas/ErrorCode" }
+        message:
+          type: string
+          description: In English, for developers. Clients show their own text for `code`.
+        fieldErrors:
+          type: array
+          description: Empty unless a specific field is at fault. At most one entry per field.
+          items: { $ref: "#/components/schemas/FieldError" }
+        requestId: { type: string }
+
+    ErrorCode:
+      type: string
+      enum:
+        - VALIDATION_FAILED
+        - MALFORMED_REQUEST
+        - UNAUTHENTICATED
+        - INVALID_CREDENTIALS
+        - SESSION_ENDED
+        - FORBIDDEN
+        - CSRF_FAILED
+        - ACCOUNT_DISABLED
+        - SHOP_SUSPENDED
+        - SHOP_CLOSED
+        - REGISTRATION_CLOSED
+        - NOT_FOUND
+        - CUSTOMER_NOT_FOUND
+        - VEHICLE_NOT_FOUND
+        - SERVICE_RECORD_NOT_FOUND
+        - JOB_TEMPLATE_NOT_FOUND
+        - MAINTENANCE_NOT_FOUND
+        - APPOINTMENT_NOT_FOUND
+        - TIME_OFF_NOT_FOUND
+        - ATTACHMENT_NOT_FOUND
+        - SHARE_LINK_NOT_FOUND
+        - USER_NOT_FOUND
+        - INVITATION_NOT_FOUND
+        - SHOP_NOT_FOUND
+        - LINK_NOT_VALID
+        - METHOD_NOT_ALLOWED
+        - NOT_ACCEPTABLE
+        - EMAIL_TAKEN
+        - LICENSE_PLATE_TAKEN
+        - VIN_TAKEN
+        - TEMPLATE_NAME_TAKEN
+        - MECHANIC_BUSY
+        - STALE_VERSION
+        - LAST_OWNER
+        - MILEAGE_CONFLICT
+        - CURRENCY_LOCKED
+        - STORAGE_FULL
+        - FILE_NOT_ACCEPTED
+        - EXPORT_TOO_LARGE
+        - PAYLOAD_TOO_LARGE
+        - UNSUPPORTED_MEDIA_TYPE
+        - CLIENT_TOO_OLD
+        - TOO_MANY_ATTEMPTS
+        - RATE_LIMITED
+        - INTERNAL_ERROR
+        - UPLOADS_UNAVAILABLE
+
+    FieldError:
+      type: object
+      required: [field, code, message]
+      properties:
+        field:
+          type: string
+          description: JSON property, query parameter or path parameter, spelled as the client sent it.
+        code: { $ref: "#/components/schemas/FieldErrorCode" }
+        message: { type: string }
+
+    FieldErrorCode:
+      type: string
+      description: Explained in the error catalogue. If several apply to one field, the first in this list is sent.
+      enum:
+        - REQUIRED
+        - TOO_SHORT
+        - TOO_LONG
+        - INVALID_FORMAT
+        - INVALID_VALUE
+        - OUT_OF_RANGE
+        - TOO_MANY_DECIMALS
+        - IN_FUTURE
+        - OUT_OF_ORDER
+        - TAKEN
+        - BREACHED_PASSWORD
+        - INCORRECT_PASSWORD
+
+    Role:
+      type: string
+      enum: [OWNER, MECHANIC, READ_ONLY]
+
+    SortDirection:
+      type: string
+      enum: [ASC, DESC]
+
+    Language:
+      type: string
+      enum: [RO, EN]
+
+    Email:
+      type: string
+      maxLength: 254
+      pattern: "^(?=[^@]{1,64}@)[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z][A-Za-z0-9-]{0,61}[A-Za-z0-9]$"
+      description: |
+        Letters without diacritics, digits and the usual signs, because not every mail server takes more. A domain with
+        other letters is accepted in the form that starts with `xn--`.
+
+    Password:
+      type: string
+      minLength: 12
+      maxLength: 72
+      description: At most 72 bytes in UTF-8, so a letter such as ș counts twice. Known leaked passwords are refused.
+
+    Phone:
+      type: string
+      pattern: "^[0-9+()./ -]{5,30}$"
+
+    RegisterRequest:
+      type: object
+      required: [email, language]
+      properties:
+        email: { $ref: "#/components/schemas/Email" }
+        language:
+          description: Of the email.
+          $ref: "#/components/schemas/Language"
+
+    RegistrationPreview:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string }
+        termsVersion:
+          type: string
+          format: date
+          description: |
+            The version of the terms and the processing agreement that the owner has to accept with a tick. Left out as long as the
+            texts are a draft: then the page only links to them.
+
+    ConfirmRegistrationRequest:
+      type: object
+      required: [token, shopName, fullName, password, language]
+      properties:
+        token: { type: string, minLength: 1, maxLength: 200 }
+        shopName: { type: string, minLength: 1, maxLength: 120 }
+        fullName: { type: string, minLength: 1, maxLength: 120 }
+        password: { $ref: "#/components/schemas/Password" }
+        language:
+          description: Of the shop to begin with.
+          $ref: "#/components/schemas/Language"
+        acceptedTerms:
+          type: string
+          format: date
+          description: |
+            `termsVersion` of `RegistrationPreview`, if the owner has ticked it. Without it, or with another version than the one that
+            counts now, the shop is created as well, and the owner is asked after signing in (`termsToAccept`).
+
+    LinkRequest:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string, minLength: 1, maxLength: 200 }
+
+    EmailChangePreview:
+      type: object
+      required: [shopName]
+      properties:
+        shopName: { type: string }
+
+    ConfirmEmailChangeRequest:
+      type: object
+      required: [token, password]
+      properties:
+        token: { type: string, minLength: 1, maxLength: 200 }
+        password: { type: string, minLength: 1, maxLength: 200 }
+
+    PasswordResetRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { $ref: "#/components/schemas/Email" }
+
+    ResetPasswordRequest:
+      type: object
+      required: [token, newPassword]
+      properties:
+        token: { type: string, minLength: 1, maxLength: 200 }
+        newPassword: { $ref: "#/components/schemas/Password" }
+
+    InvitationPreview:
+      type: object
+      required: [shopName, email, role]
+      properties:
+        shopName: { type: string }
+        email: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+
+    AcceptInvitationRequest:
+      type: object
+      required: [token, fullName, password]
+      properties:
+        token: { type: string, minLength: 1, maxLength: 200 }
+        fullName: { type: string, minLength: 1, maxLength: 120 }
+        password: { $ref: "#/components/schemas/Password" }
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, minLength: 1, maxLength: 254 }
+        password: { type: string, minLength: 1, maxLength: 200 }
+
+    RefreshRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken: { type: string, minLength: 1, maxLength: 200 }
+
+    Session:
+      type: object
+      required: [sessionId, accessToken, expiresInSeconds, user]
+      properties:
+        sessionId: { type: string, format: uuid }
+        accessToken: { type: string }
+        expiresInSeconds: { type: integer, format: int32 }
+        user: { $ref: "#/components/schemas/CurrentUser" }
+
+    MobileSession:
+      type: object
+      required: [accessToken, expiresInSeconds, refreshToken, user]
+      properties:
+        accessToken: { type: string }
+        expiresInSeconds: { type: integer, format: int32 }
+        refreshToken: { type: string }
+        user: { $ref: "#/components/schemas/CurrentUser" }
+
+    CurrentUser:
+      type: object
+      required: [id, fullName, email, role, shop, version]
+      properties:
+        id: { type: string, format: uuid }
+        fullName: { type: string }
+        email: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        shop: { $ref: "#/components/schemas/ShopSummary" }
+        version: { type: integer, format: int32 }
+        termsToAccept:
+          type: string
+          format: date
+          description: |
+            Only for an owner whose shop has not accepted the terms and the processing agreement that count now: their version. Show
+            it until it is accepted (`acceptTerms`), and keep nobody from working meanwhile.
+
+    UpdateCurrentUserRequest:
+      type: object
+      required: [fullName, version]
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 120 }
+        version: { type: integer, format: int32 }
+
+    ChangeEmailRequest:
+      type: object
+      required: [newEmail, currentPassword]
+      properties:
+        newEmail: { $ref: "#/components/schemas/Email" }
+        currentPassword: { type: string, minLength: 1, maxLength: 200 }
+
+    ShopSummary:
+      type: object
+      required: [id, name, currency, timeZone, language]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        city: { type: string }
+        currency: { $ref: "#/components/schemas/Currency" }
+        timeZone: { type: string, description: IANA name }
+        language: { $ref: "#/components/schemas/Language" }
+        labourRate: { type: number, description: "Price of an hour, for new lines of labour." }
+
+    Currency:
+      type: string
+      description: ISO 4217
+      enum: [RON, EUR]
+
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword: { type: string, minLength: 1, maxLength: 200 }
+        newPassword: { $ref: "#/components/schemas/Password" }
+
+    UserSort:
+      type: string
+      enum: [FULL_NAME, CREATED_AT]
+
+    User:
+      type: object
+      required: [id, fullName, email, role, active, createdAt, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        fullName: { type: string }
+        email: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        active: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, format: int32 }
+
+    UserPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/User" }
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
+
+    InviteUserRequest:
+      type: object
+      required: [email, role]
+      properties:
+        email: { $ref: "#/components/schemas/Email" }
+        role: { $ref: "#/components/schemas/Role" }
+
+    Invitation:
+      type: object
+      required: [id, email, role, createdAt, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+
+    InvitationPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Invitation" }
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
+
+    UpdateUserRequest:
+      type: object
+      required: [fullName, role, active, version]
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 120 }
+        role: { $ref: "#/components/schemas/Role" }
+        active: { type: boolean }
+        version: { type: integer, format: int32 }
+
+    Shop:
+      type: object
+      required: [id, name, currency, timeZone, language, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        taxId: { type: string }
+        phone: { type: string }
+        email: { type: string }
+        website: { type: string }
+        address: { type: string }
+        city: { type: string }
+        currency: { $ref: "#/components/schemas/Currency" }
+        timeZone: { type: string, description: IANA name. Not editable. }
+        language: { $ref: "#/components/schemas/Language" }
+        labourRate: { type: number }
+        reportFooter: { type: string }
+        logoUrl: { type: string, description: Works for five minutes. }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, format: int32 }
+
+    UpdateShopRequest:
+      type: object
+      required: [name, currency, language, version]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        taxId: { type: string, maxLength: 20 }
+        phone: { $ref: "#/components/schemas/Phone" }
+        email: { $ref: "#/components/schemas/Email" }
+        website:
+          type: string
+          maxLength: 200
+          pattern: "^https?://[^\\s]+$"
+        address: { type: string, maxLength: 200 }
+        city: { type: string, maxLength: 80 }
+        currency: { $ref: "#/components/schemas/Currency" }
+        language:
+          description: Of emails, and of PDF and CSV files when nothing else is asked for.
+          $ref: "#/components/schemas/Language"
+        labourRate: { type: number, minimum: 0, maximum: 9999999999.99, description: At most two decimals. }
+        reportFooter: { type: string, maxLength: 500, description: "Printed under each PDF, such as warranty terms." }
+        version: { type: integer, format: int32 }
+
+    CloseShopRequest:
+      type: object
+      required: [currentPassword]
+      properties:
+        currentPassword: { type: string, minLength: 1, maxLength: 200 }
+
+    ShopClosure:
+      type: object
+      required: [erasedAfter]
+      properties:
+        erasedAfter: { type: string, format: date-time }
+
+    CustomerSort:
+      type: string
+      enum: [NAME, CREATED_AT]
+
+    ContactChannel:
+      type: string
+      enum: [PHONE, SMS, EMAIL]
+
+    Customer:
+      type: object
+      required: [id, name, vehicleCount, createdAt, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        phone: { type: string }
+        email: { type: string }
+        address: { type: string }
+        notes: { type: string }
+        preferredChannel: { $ref: "#/components/schemas/ContactChannel" }
+        smsConsentAt: { type: string, format: date-time, description: Left out without consent. }
+        emailConsentAt: { type: string, format: date-time, description: Left out without consent. }
+        marketingConsentAt: { type: string, format: date-time, description: Left out without consent. }
+        messagesStoppedAt:
+          type: string
+          format: date-time
+          description: When they stopped all messages with the link in one. Left out once a new consent is noted.
+        vehicleCount: { type: integer, format: int32 }
+        archivedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, format: int32 }
+
+    CustomerPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Customer" }
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
+
+    CreateCustomerRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        phone: { $ref: "#/components/schemas/Phone" }
+        email: { $ref: "#/components/schemas/Email" }
+        address: { type: string, maxLength: 200 }
+        notes: { type: string, maxLength: 2000 }
+        preferredChannel: { $ref: "#/components/schemas/ContactChannel" }
+        smsConsent:
+          type: boolean
+          default: false
+          description: |
+            May get messages about their vehicles by SMS. The time is kept from when it was first given.
+            SMS go only to Romanian mobile numbers. Without everything that is neither a digit nor a plus, `phone` has to be `07` and
+            eight digits, or the same with `+4`, `004` or `4` before it. With any other number the consent is kept, and no SMS
+            is sent.
+            The zero in brackets, as in "+40 (0)744 123 456", does no harm.
+            People write two numbers into one field, such as "0744 123 456 / 0745 111 222". SMS go to the first mobile one. If some
+            digits belong to no number, none is sent.
+        emailConsent: { type: boolean, default: false, description: The same by email. }
+        marketingConsent: { type: boolean, default: false, description: May also get offers. }
+
+    UpdateCustomerRequest:
+      type: object
+      description: |
+        Same field rules as `CreateCustomerRequest`.
+        **A consent belongs to the address that was there.** With another `email` or another `phone` the one for it ends, unless this
+        request has it as true: then it was given again, for the new address, and its time is that of this request. So a client takes
+        the tick away when somebody changes the address, and the person ticks it again. A phone that is only written in another way
+        is the same one.
+      required: [name, version]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        phone: { $ref: "#/components/schemas/Phone" }
+        email: { $ref: "#/components/schemas/Email" }
+        address: { type: string, maxLength: 200 }
+        notes: { type: string, maxLength: 2000 }
+        preferredChannel: { $ref: "#/components/schemas/ContactChannel" }
+        smsConsent: { type: boolean, default: false }
+        emailConsent: { type: boolean, default: false }
+        marketingConsent: { type: boolean, default: false }
+        version: { type: integer, format: int32 }
+
+    CustomerSummary:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        phone: { type: string }
+
+    CustomerErasure:
+      type: object
+      required: [vehicles, serviceRecords, attachments]
+      properties:
+        vehicles: { type: integer, format: int32 }
+        serviceRecords: { type: integer, format: int32 }
+        attachments: { type: integer, format: int32 }
+        refusal:
+          description: Why `eraseCustomer` would be a 429 now. Left out if it would work.
+          $ref: "#/components/schemas/ErasureRefusal"
+
+    ErasureRefusal:
+      type: string
+      description: |
+        `DAILY_LIMIT`: too much for today, together with the erasures of the last 24 hours. `VEHICLES_MOVED`: too much
+        alone, because too many of its vehicles came from others in the last 30 days.
+      enum: [DAILY_LIMIT, VEHICLES_MOVED]
+
+    EraseCustomerRequest:
+      type: object
+      required: [currentPassword]
+      properties:
+        currentPassword: { type: string, minLength: 1, maxLength: 200 }
+
+    CustomerExport:
+      type: object
+      required: [exportedAt, shopName, customer, vehicles, serviceRecords, attachments, appointments, messages]
+      properties:
+        exportedAt: { type: string, format: date-time }
+        shopName: { type: string }
+        customer: { $ref: "#/components/schemas/Customer" }
+        vehicles:
+          type: array
+          items: { $ref: "#/components/schemas/Vehicle" }
+        serviceRecords:
+          type: array
+          items: { $ref: "#/components/schemas/ServiceRecord" }
+        attachments:
+          type: array
+          items: { $ref: "#/components/schemas/ExportedAttachment" }
+        appointments:
+          type: array
+          items: { $ref: "#/components/schemas/Appointment" }
+        messages:
+          type: array
+          items: { $ref: "#/components/schemas/CustomerMessage" }
+
+    ExportedAttachment:
+      type: object
+      required: [vehicleId, fileName, contentType, sizeBytes, createdAt]
+      properties:
+        vehicleId: { type: string, format: uuid }
+        serviceRecordId: { type: string, format: uuid }
+        fileName: { type: string }
+        contentType: { type: string }
+        sizeBytes: { type: integer, format: int32 }
+        createdAt: { type: string, format: date-time }
+
+    VehicleSort:
+      type: string
+      description: Vehicles without a year or customer come last in both directions.
+      enum: [CREATED_AT, LICENSE_PLATE, BRAND, YEAR, CUSTOMER_NAME]
+
+    Vehicle:
+      type: object
+      required: [id, licensePlate, brand, model, createdAt, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        licensePlate: { type: string, description: "Normalised, for example CJ12STF. Clients add the spaces." }
+        vin: { type: string }
+        brand: { type: string }
+        model: { type: string }
+        year: { type: integer, format: int32 }
+        engine: { type: string }
+        fuel: { $ref: "#/components/schemas/Fuel" }
+        colour: { type: string }
+        mileageKm: { type: integer, format: int32, description: The last known one. Saving the newest job sets it. }
+        notes: { type: string }
+        inspectionExpiresOn: { type: string, format: date, description: ITP }
+        insuranceExpiresOn: { type: string, format: date, description: RCA }
+        roadTaxExpiresOn: { type: string, format: date, description: Rovinieta }
+        customer: { $ref: "#/components/schemas/CustomerSummary" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, format: int32 }
+
+    Fuel:
+      type: string
+      enum: [PETROL, DIESEL, LPG, CNG, HYBRID, PLUG_IN_HYBRID, ELECTRIC, OTHER]
+
+    VehiclePage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Vehicle" }
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
+
+    CreateVehicleRequest:
+      type: object
+      required: [licensePlate, brand, model]
+      properties:
+        licensePlate:
+          type: string
+          minLength: 1
+          maxLength: 20
+          description: |
+            Uppercased and stripped to letters and digits. Letters such as the German Ü stay.
+            The result must have 2 to 12 characters.
+        vin:
+          type: string
+          maxLength: 25
+          description: Uppercased and stripped of spaces and hyphens. The result must have 17 characters, without I, O and Q.
+        brand: { type: string, minLength: 1, maxLength: 60 }
+        model: { type: string, minLength: 1, maxLength: 60 }
+        year: { type: integer, format: int32, minimum: 1900, description: At most next year. }
+        engine: { type: string, maxLength: 60 }
+        fuel: { $ref: "#/components/schemas/Fuel" }
+        colour: { type: string, maxLength: 40 }
+        mileageKm: { type: integer, format: int32, minimum: 0, maximum: 9999999 }
+        notes: { type: string, maxLength: 2000 }
+        inspectionExpiresOn: { type: string, format: date, description: From 1950-01-01 to 2100-12-31. }
+        insuranceExpiresOn: { type: string, format: date, description: From 1950-01-01 to 2100-12-31. }
+        roadTaxExpiresOn: { type: string, format: date, description: From 1950-01-01 to 2100-12-31. }
+        customerId: { type: string, format: uuid }
+
+    UpdateVehicleRequest:
+      type: object
+      description: Same field rules as `CreateVehicleRequest`.
+      required: [licensePlate, brand, model, version]
+      properties:
+        licensePlate: { type: string, minLength: 1, maxLength: 20 }
+        vin: { type: string, maxLength: 25 }
+        brand: { type: string, minLength: 1, maxLength: 60 }
+        model: { type: string, minLength: 1, maxLength: 60 }
+        year: { type: integer, format: int32, minimum: 1900 }
+        engine: { type: string, maxLength: 60 }
+        fuel: { $ref: "#/components/schemas/Fuel" }
+        colour: { type: string, maxLength: 40 }
+        mileageKm: { type: integer, format: int32, minimum: 0, maximum: 9999999 }
+        notes: { type: string, maxLength: 2000 }
+        inspectionExpiresOn: { type: string, format: date, description: From 1950-01-01 to 2100-12-31. }
+        insuranceExpiresOn: { type: string, format: date, description: From 1950-01-01 to 2100-12-31. }
+        roadTaxExpiresOn: { type: string, format: date, description: From 1950-01-01 to 2100-12-31. }
+        mileageOverrideReason: { $ref: "#/components/schemas/MileageOverrideReason" }
+        version: { type: integer, format: int32 }
+
+    MileageOverrideReason:
+      type: string
+      minLength: 3
+      maxLength: 500
+      description: Why a lower mileage is right, such as a new odometer. Ignored if there is no conflict.
+
+    ChangeVehicleCustomerRequest:
+      type: object
+      required: [mode, version]
+      properties:
+        customerId: { type: string, format: uuid, description: Without it the vehicle has no customer. }
+        mode:
+          type: string
+          enum: [TRANSFER, CORRECTION]
+        version: { type: integer, format: int32 }
+
+    VinCheckRequest:
+      type: object
+      required: [vin]
+      properties:
+        vin: { type: string, minLength: 1, maxLength: 25 }
+
+    VinCheck:
+      type: object
+      required: [vin]
+      properties:
+        vin: { type: string, description: Normalised. }
+        brand: { type: string }
+        vehicle:
+          description: The one that already has this VIN in the shop.
+          $ref: "#/components/schemas/VehicleSummary"
+
+    ServiceRecordSort:
+      type: string
+      enum: [SERVICE_DATE, MILEAGE_KM, TOTAL]
+
+    VehicleSummary:
+      type: object
+      required: [id, licensePlate, brand, model]
+      properties:
+        id: { type: string, format: uuid }
+        licensePlate: { type: string }
+        brand: { type: string }
+        model: { type: string }
+
+    MechanicSummary:
+      type: object
+      required: [id, fullName]
+      properties:
+        id: { type: string, format: uuid }
+        fullName:
+          type: string
+          description: |
+            Stays available after the user is removed. For someone who has deleted their account it is "Cont șters" or
+            "Deleted account".
+
+    ServiceRecord:
+      type: object
+      required:
+        [id, vehicle, mechanic, serviceDate, mileageKm, description, status, lines, jobTemplates, total, createdAt, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        vehicle: { $ref: "#/components/schemas/VehicleSummary" }
+        mechanic: { $ref: "#/components/schemas/MechanicSummary" }
+        serviceDate: { type: string, format: date }
+        customer: { $ref: "#/components/schemas/CustomerSummary" }
+        mileageKm: { type: integer, format: int32 }
+        description: { type: string }
+        status: { $ref: "#/components/schemas/ServiceRecordStatus" }
+        warrantyNote: { type: string }
+        lines:
+          type: array
+          items: { $ref: "#/components/schemas/WorkLine" }
+        jobTemplates:
+          type: array
+          description: Which types of work this was. Deleted templates are not in it.
+          items: { $ref: "#/components/schemas/JobTemplateSummary" }
+        total: { type: number, description: Sum of the lines in the shop's currency. }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, format: int32 }
+
+    ServiceRecordItem:
+      type: object
+      description: A service record in a list, without its lines.
+      required: [id, vehicle, mechanic, serviceDate, mileageKm, description, status, total, createdAt, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        vehicle: { $ref: "#/components/schemas/VehicleSummary" }
+        customer: { $ref: "#/components/schemas/CustomerSummary" }
+        mechanic: { $ref: "#/components/schemas/MechanicSummary" }
+        serviceDate: { type: string, format: date }
+        mileageKm: { type: integer, format: int32 }
+        description: { type: string }
+        status: { $ref: "#/components/schemas/ServiceRecordStatus" }
+        warrantyNote: { type: string }
+        total: { type: number }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, format: int32 }
+
+    ServiceRecordStatus:
+      type: string
+      enum: [DRAFT, IN_PROGRESS, DONE, INVOICED]
+
+    WorkLineKind:
+      type: string
+      enum: [LABOR, PART]
+
+    WorkLine:
+      type: object
+      required: [kind, description, quantity, unitPrice, lineTotal]
+      properties:
+        kind: { $ref: "#/components/schemas/WorkLineKind" }
+        description: { type: string }
+        quantity: { type: number }
+        unitPrice: { type: number }
+        lineTotal: { type: number }
+
+    WorkLineInput:
+      type: object
+      required: [kind, description, quantity, unitPrice]
+      properties:
+        kind: { $ref: "#/components/schemas/WorkLineKind" }
+        description: { type: string, minLength: 1, maxLength: 200 }
+        quantity: { type: number, minimum: 0.001, maximum: 999999.999, description: At most three decimals. }
+        unitPrice: { type: number, minimum: 0, maximum: 9999999999.99, description: At most two decimals. }
+
+    ServiceRecordPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ServiceRecordItem" }
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
+
+    CreateServiceRecordRequest:
+      type: object
+      required: [vehicleId, mechanicId, serviceDate, mileageKm, description, status]
+      properties:
+        vehicleId: { type: string, format: uuid }
+        mechanicId: { type: string, format: uuid }
+        serviceDate: { type: string, format: date, description: From 1950-01-01 to today in the shop's time zone. }
+        mileageKm: { type: integer, format: int32, minimum: 0, maximum: 9999999 }
+        description: { type: string, minLength: 1, maxLength: 4000 }
+        status: { $ref: "#/components/schemas/ServiceRecordStatus" }
+        warrantyNote: { type: string, maxLength: 200 }
+        lines:
+          type: array
+          maxItems: 50
+          description: |
+            In the order they are shown. May be empty or left out. An error in one is reported on `lines[2].quantity`. If
+            the total would be over 9999999999.99, the error is `OUT_OF_RANGE` on `lines`.
+          items: { $ref: "#/components/schemas/WorkLineInput" }
+        jobTemplateIds:
+          type: array
+          maxItems: 10
+          items: { type: string, format: uuid }
+        appointmentId: { type: string, format: uuid }
+        mileageOverrideReason: { $ref: "#/components/schemas/MileageOverrideReason" }
+
+    UpdateServiceRecordRequest:
+      type: object
+      description: Same field rules as `CreateServiceRecordRequest`.
+      required: [mechanicId, serviceDate, mileageKm, description, status, version]
+      properties:
+        mechanicId: { type: string, format: uuid }
+        serviceDate: { type: string, format: date, description: From 1950-01-01 to today in the shop's time zone. }
+        mileageKm: { type: integer, format: int32, minimum: 0, maximum: 9999999 }
+        description: { type: string, minLength: 1, maxLength: 4000 }
+        status: { $ref: "#/components/schemas/ServiceRecordStatus" }
+        warrantyNote: { type: string, maxLength: 200 }
+        lines:
+          type: array
+          maxItems: 50
+          description: |
+            In the order they are shown. May be empty or left out. An error in one is reported on `lines[2].quantity`. If
+            the total would be over 9999999999.99, the error is `OUT_OF_RANGE` on `lines`.
+          items: { $ref: "#/components/schemas/WorkLineInput" }
+        jobTemplateIds:
+          type: array
+          maxItems: 10
+          description: Stay as they are if they are left out.
+          items: { type: string, format: uuid }
+        mileageOverrideReason: { $ref: "#/components/schemas/MileageOverrideReason" }
+        version: { type: integer, format: int32 }
+
+    JobTemplate:
+      type: object
+      required: [id, name, lines, maintenance, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string }
+        warrantyNote: { type: string }
+        lines:
+          type: array
+          items: { $ref: "#/components/schemas/JobTemplateLine" }
+        maintenance: { $ref: "#/components/schemas/MaintenanceInterval" }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, format: int32 }
+
+    JobTemplateLine:
+      type: object
+      required: [kind, description, quantity]
+      properties:
+        kind: { $ref: "#/components/schemas/WorkLineKind" }
+        description: { type: string, minLength: 1, maxLength: 200 }
+        quantity: { type: number, minimum: 0.001, maximum: 999999.999, description: At most three decimals. }
+        unitPrice:
+          type: number
+          minimum: 0
+          maximum: 9999999999.99
+          description: At most two decimals. Without it, labour takes the shop's rate and a part waits for its price.
+
+    JobTemplatePage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/JobTemplate" }
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
+
+    CreateJobTemplateRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: string, maxLength: 4000 }
+        warrantyNote: { type: string, maxLength: 200 }
+        lines:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/JobTemplateLine" }
+        maintenance: { $ref: "#/components/schemas/MaintenanceInterval" }
+
+    UpdateJobTemplateRequest:
+      type: object
+      description: Same field rules as `CreateJobTemplateRequest`.
+      required: [name, version]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: string, maxLength: 4000 }
+        warrantyNote: { type: string, maxLength: 200 }
+        lines:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/JobTemplateLine" }
+        maintenance:
+          description: Stays as it is if it is left out. Applies to a vehicle from the next job of this type on.
+          $ref: "#/components/schemas/MaintenanceInterval"
+        version: { type: integer, format: int32 }
+
+    TimeOfDay:
+      type: string
+      description: On the clock of the shop.
+      pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+
+    AppointmentStatus:
+      type: string
+      description: |
+        `REQUESTED` was asked for and not promised yet. `CONFIRMED` and `IN_SHOP` keep the mechanic busy, the others do not.
+      enum: [REQUESTED, CONFIRMED, IN_SHOP, DONE, CANCELLED, NO_SHOW]
+
+    Appointment:
+      type: object
+      required: [id, day, startTime, endTime, status, createdAt, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        day: { type: string, format: date }
+        startTime: { $ref: "#/components/schemas/TimeOfDay" }
+        endTime: { $ref: "#/components/schemas/TimeOfDay" }
+        status: { $ref: "#/components/schemas/AppointmentStatus" }
+        mechanic:
+          description: Left out while nobody has been chosen.
+          $ref: "#/components/schemas/MechanicSummary"
+        vehicle: { $ref: "#/components/schemas/VehicleSummary" }
+        customer:
+          description: Who has the appointment. Stays when the vehicle gets another owner.
+          $ref: "#/components/schemas/CustomerSummary"
+        contactName: { type: string, description: Emptied 30 days after the appointment. }
+        contactPhone: { type: string }
+        notes: { type: string }
+        serviceRecordId: { type: string, format: uuid, description: The job that came of it. }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, format: int32 }
+
+    CreateAppointmentRequest:
+      type: object
+      required: [day, startTime, endTime, status]
+      properties:
+        day: { type: string, format: date }
+        startTime: { $ref: "#/components/schemas/TimeOfDay" }
+        endTime: { $ref: "#/components/schemas/TimeOfDay" }
+        status: { $ref: "#/components/schemas/AppointmentStatus" }
+        mechanicId: { type: string, format: uuid }
+        vehicleId: { type: string, format: uuid }
+        contactName: { type: string, maxLength: 120, description: Ignored with a vehicle. }
+        contactPhone: { $ref: "#/components/schemas/Phone" }
+        notes: { type: string, maxLength: 500, description: What there is to do. Customers never see it. }
+
+    UpdateAppointmentRequest:
+      type: object
+      description: Same field rules as `CreateAppointmentRequest`.
+      required: [day, startTime, endTime, status, version]
+      properties:
+        day: { type: string, format: date }
+        startTime: { $ref: "#/components/schemas/TimeOfDay" }
+        endTime: { $ref: "#/components/schemas/TimeOfDay" }
+        status: { $ref: "#/components/schemas/AppointmentStatus" }
+        mechanicId: { type: string, format: uuid }
+        vehicleId: { type: string, format: uuid }
+        contactName: { type: string, maxLength: 120 }
+        contactPhone: { $ref: "#/components/schemas/Phone" }
+        notes: { type: string, maxLength: 500 }
+        version: { type: integer, format: int32 }
+
+    TimeOff:
+      type: object
+      required: [id, fromDay, toDay]
+      properties:
+        id: { type: string, format: uuid }
+        mechanic:
+          description: Left out if the whole shop is closed.
+          $ref: "#/components/schemas/MechanicSummary"
+        fromDay: { type: string, format: date }
+        toDay: { type: string, format: date, description: Inclusive. }
+        notes: { type: string }
+
+    CreateTimeOffRequest:
+      type: object
+      required: [fromDay, toDay]
+      properties:
+        mechanicId: { type: string, format: uuid }
+        fromDay: { type: string, format: date }
+        toDay: { type: string, format: date, description: "Inclusive. Before `fromDay`, before today, or more than 59 days after `fromDay` is `OUT_OF_RANGE`." }
+        notes: { type: string, maxLength: 500 }
+
+    Calendar:
+      type: object
+      required: [complete, appointments, timeOff, mechanics]
+      properties:
+        complete: { type: boolean, description: False if a limit left something out. }
+        appointments:
+          type: array
+          items: { $ref: "#/components/schemas/Appointment" }
+        timeOff:
+          type: array
+          items: { $ref: "#/components/schemas/TimeOff" }
+        mechanics:
+          type: array
+          description: Active owners and mechanics by name, for the columns and for choosing one.
+          items: { $ref: "#/components/schemas/MechanicSummary" }
+
+    NoticeKind:
+      type: string
+      enum: [APPOINTMENT, INSPECTION, INSURANCE, ROAD_TAX, MAINTENANCE]
+
+    Weekday:
+      type: string
+      enum: [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY]
+
+    OpeningHours:
+      type: object
+      required: [weekday, opens, closes]
+      properties:
+        weekday: { $ref: "#/components/schemas/Weekday" }
+        opens: { $ref: "#/components/schemas/TimeOfDay" }
+        closes: { $ref: "#/components/schemas/TimeOfDay" }
+
+    SmsUsage:
+      type: object
+      description: |
+        `used` and `limit` are the true numbers also if `available` is false. From `used` equal to `limit` on, customers who
+        agreed to email get that, and the others nothing until `countedUntil`.
+
+        A shop has fewer for its first 14 days together, and both numbers are about those days until they are over.
+      required: [available, used, limit, countedUntil]
+      properties:
+        available: { type: boolean, description: "False if the server has no SMS provider, or if a platform admin has switched SMS off." }
+        used: { type: integer, format: int32, description: "Parts this month, on the calendar of the shop." }
+        limit: { type: integer, format: int32, description: Parts a month. A message has one or two. }
+        countedUntil:
+          type: string
+          format: date
+          description: |
+            The day from which both numbers are about a new time, on the calendar of the shop: the first of the next month, or for a new
+            shop the day on which its first 14 days are over. From then on they are about the month that this day is in.
+
+    ShopSettings:
+      type: object
+      required: [openingHours, notices, sms, version]
+      properties:
+        openingHours:
+          type: array
+          description: By weekday. A day without an entry is closed. Monday to Friday, 08:00 to 17:00, until somebody changes them.
+          items: { $ref: "#/components/schemas/OpeningHours" }
+        notices:
+          type: array
+          description: What customers who have agreed get messages about. Empty at first.
+          items: { $ref: "#/components/schemas/NoticeKind" }
+        sms: { $ref: "#/components/schemas/SmsUsage" }
+        version: { type: integer, format: int32, description: -1 as long as nobody has saved any. }
+        barrier:
+          description: Why this shop sends nothing at all, whatever `notices` says. One of the first three, or left out.
+          $ref: "#/components/schemas/MessageBarrier"
+
+    UpdateShopSettingsRequest:
+      type: object
+      required: [openingHours, notices, version]
+      properties:
+        openingHours:
+          type: array
+          maxItems: 7
+          description: "One for each weekday at most, or `INVALID_VALUE` on `openingHours[1].weekday`. `closes` has to be after `opens`."
+          items: { $ref: "#/components/schemas/OpeningHours" }
+        notices:
+          type: array
+          maxItems: 5
+          items: { $ref: "#/components/schemas/NoticeKind" }
+        version: { type: integer, format: int32 }
+
+    JobTemplateSummary:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+
+    MaintenanceInterval:
+      type: object
+      description: Whichever is reached first. Empty for work that does not come back by itself.
+      properties:
+        intervalKm: { type: integer, format: int32, minimum: 500, maximum: 500000 }
+        intervalMonths: { type: integer, format: int32, minimum: 1, maximum: 240 }
+
+    Maintenance:
+      type: object
+      required: [jobTemplate, ownInterval, estimated, version]
+      properties:
+        jobTemplate: { $ref: "#/components/schemas/JobTemplateSummary" }
+        intervalKm: { type: integer, format: int32 }
+        intervalMonths: { type: integer, format: int32 }
+        ownInterval: { type: boolean, description: "False if it follows the template, from the next job on." }
+        lastDoneOn:
+          type: string
+          format: date
+          description: |
+            Left out if no finished job of this type is left and the vehicle has an interval of its own. That is kept for the next
+            one. Until then there is neither a next time nor `dueOn`, and nobody is reminded.
+        lastDoneKm: { type: integer, format: int32 }
+        lastServiceRecordId: { type: string, format: uuid, description: Left out if it was done elsewhere. }
+        nextDueOn: { type: string, format: date, description: By months. }
+        nextDueKm: { type: integer, format: int32, description: By kilometres. }
+        dueOn:
+          type: string
+          format: date
+          description: The day that counts, which is the earlier one. Left out if there are only kilometres and nobody can say when.
+        estimated: { type: boolean, description: "Whether `dueOn` is worked out from how the vehicle was driven so far." }
+        version: { type: integer, format: int32 }
+
+    MaintenancePlan:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Maintenance" }
+
+    SetMaintenanceRequest:
+      type: object
+      properties:
+        intervalKm: { type: integer, format: int32, minimum: 500, maximum: 500000 }
+        intervalMonths: { type: integer, format: int32, minimum: 1, maximum: 240 }
+        doneOn: { type: string, format: date, description: From 1950-01-01 to today in the shop's time zone. }
+        doneKm: { type: integer, format: int32, minimum: 0, maximum: 9999999 }
+        version: { type: integer, format: int32, description: Left out for the first time. }
+
+    DueItem:
+      type: object
+      required: [kind, dueOn, estimated]
+      properties:
+        kind: { $ref: "#/components/schemas/NoticeKind" }
+        dueOn: { type: string, format: date }
+        dueKm: { type: integer, format: int32 }
+        estimated: { type: boolean }
+        jobTemplate:
+          description: For `MAINTENANCE`.
+          $ref: "#/components/schemas/JobTemplateSummary"
+        told:
+          description: The last time the customer heard of it, or will. Left out if never.
+          $ref: "#/components/schemas/Told"
+
+    Told:
+      type: object
+      required: [channel, status, at]
+      properties:
+        channel: { $ref: "#/components/schemas/ContactChannel" }
+        status: { $ref: "#/components/schemas/MessageStatus" }
+        at: { type: string, format: date-time }
+
+    DueVehicle:
+      type: object
+      required: [vehicle, customer, due]
+      properties:
+        vehicle: { $ref: "#/components/schemas/VehicleSummary" }
+        customer: { $ref: "#/components/schemas/CustomerSummary" }
+        mileageKm: { type: integer, format: int32 }
+        due:
+          type: array
+          description: The earliest first.
+          items: { $ref: "#/components/schemas/DueItem" }
+
+    DueVehiclePage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/DueVehicle" }
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
+
+    MessageKind:
+      type: string
+      enum: [INSPECTION, INSURANCE, ROAD_TAX, MAINTENANCE, APPOINTMENT, APPOINTMENT_REMINDER]
+
+    MessageStatus:
+      type: string
+      description: |
+        `SENT` means that the provider has taken it. `UNKNOWN` means that there was no clear answer: it may have arrived, and it is
+        never sent again.
+      enum: [WAITING, UNKNOWN, SENT, FAILED, SKIPPED]
+
+    MessageReason:
+      type: string
+      description: |
+        Why it is `FAILED`: `ADDRESS_REFUSED`, `GAVE_UP`. Why it is `SKIPPED`: `CHANGED`, it was no longer true; `STOPPED`, no consent
+        any more; `SHOP_LIMIT`, `CUSTOMER_LIMIT`; `RESTORED`, it may have been sent before the database was restored.
+
+        `ADDRESS_REFUSED` is also a number that cannot get an SMS. `SHOP_LIMIT` is also the limit for SMS, of the shop for a
+        month or of all shops for a day, if the customer has not agreed to email. When all shops together have used up the day,
+        a reminder of a paper or of work stays `WAITING` instead, with the time at which there is room again, if that is not too late.
+      enum: [ADDRESS_REFUSED, GAVE_UP, CHANGED, STOPPED, SHOP_LIMIT, CUSTOMER_LIMIT, RESTORED, NOT_ALLOWED]
+
+    CustomerMessage:
+      type: object
+      required: [id, kind, aboutOn, channel, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/MessageKind" }
+        aboutOn: { type: string, format: date, description: The day it is about. }
+        channel:
+          description: While it is `WAITING`, the one that is expected. It is chosen again when the message leaves.
+          $ref: "#/components/schemas/ContactChannel"
+        status: { $ref: "#/components/schemas/MessageStatus" }
+        reason:
+          description: |
+            `NOT_ALLOWED` is `SKIPPED`: a platform admin has stopped the messages of the shop or suspended it, its phone begins
+            with `090`, or the server sends no SMS any more and the customer cannot be written to in another way. The customer does
+            not know, so somebody has to call.
+          $ref: "#/components/schemas/MessageReason"
+        vehicle:
+          description: Left out if it was deleted.
+          $ref: "#/components/schemas/VehicleSummary"
+        jobTemplate: { $ref: "#/components/schemas/JobTemplateSummary" }
+        recipient:
+          type: string
+          description: |
+            The number or address that was used.
+            Of an SMS it is `+40` and nine digits, however the number is written on the customer. One that cannot get an SMS is
+            there as it was typed.
+        by:
+          description: The colleague who called.
+          $ref: "#/components/schemas/MechanicSummary"
+        createdAt: { type: string, format: date-time }
+        dueAt: { type: string, format: date-time, description: "When it leaves, while it is `WAITING`." }
+        sentAt: { type: string, format: date-time }
+
+    CustomerMessagePage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/CustomerMessage" }
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
+
+    MessageBarrier:
+      type: string
+      description: |
+        Why no message reaches a customer. If several apply, the first in this list.
+
+        - `BLOCKED_BY_PLATFORM`: a platform admin has stopped all messages of this shop. `PREMIUM_NUMBER`: the phone of the shop
+          begins with `090`, so it sends none. `PAUSED`: a platform admin has switched messages off for all shops, for a time.
+          What waited before leaves afterwards, if it is still true. These three are about the shop.
+        - `NO_CUSTOMER`: the appointment has no customer from the list.
+        - `ARCHIVED`: the customer is.
+        - `SWITCHED_OFF`: the shop does not send messages about this. For a customer: about nothing.
+        - `STOPPED`: they used the link in a message. `NO_CONSENT`: they have not agreed to SMS or email.
+        - `ADDRESS_REFUSED`: the email or number they agreed to was refused before. `NO_MOBILE_NUMBER`: their number cannot get an
+          SMS. `SMS_OFF`: they agreed only to SMS, and this server sends none, or none for now. `NO_ADDRESS`: what they agreed to is missing.
+        - `LIMIT`: the shop or the customer has had too many today, the shop has no SMS left this month, or all shops together
+          have used up the SMS of the day.
+        - `TOO_LATE`: it would leave only when they have to be here already, or count on it.
+        - `NOT_TOLD`: no message about this has reached them, and none follows. The list of messages says why, if there was one.
+        - `NO_ANSWER`: the last message may have arrived or not.
+
+        The last four are only about an appointment.
+      enum: [BLOCKED_BY_PLATFORM, PREMIUM_NUMBER, PAUSED, NO_CUSTOMER, ARCHIVED, SWITCHED_OFF, STOPPED, NO_CONSENT, ADDRESS_REFUSED,
+        NO_MOBILE_NUMBER, SMS_OFF, NO_ADDRESS, LIMIT, TOO_LATE, NOT_TOLD, NO_ANSWER]
+
+    AppointmentNews:
+      type: string
+      description: "`REMINDER` comes the day before, or on the day itself, if they have heard nothing since."
+      enum: [CONFIRMED, MOVED, CANCELLED, REMINDER]
+
+    AppointmentMessage:
+      type: object
+      required: [news, channel, at]
+      properties:
+        news: { $ref: "#/components/schemas/AppointmentNews" }
+        channel: { $ref: "#/components/schemas/ContactChannel" }
+        at: { type: string, format: date-time, description: When it leaves at the earliest. }
+
+    AnnouncementOutlook:
+      type: object
+      description: |
+        **With `barrier` somebody has to call.** With both, a message comes, but too late or perhaps for the second time. Empty: the
+        customer knows what is true, or there is nothing to tell.
+      properties:
+        message: { $ref: "#/components/schemas/AppointmentMessage" }
+        barrier: { $ref: "#/components/schemas/MessageBarrier" }
+
+    FormerCustomer:
+      type: object
+      required: [customer, day]
+      properties:
+        customer: { $ref: "#/components/schemas/CustomerSummary" }
+        day: { type: string, format: date, description: "The day that they were told, on the calendar of the shop." }
+
+    AppointmentOutlook:
+      type: object
+      required: [now, formerCustomers]
+      properties:
+        announced:
+          description: |
+            The time on which the customer of now counts because of a message, also if nobody can say whether that one arrived. Left out
+            if they were told none, or that it is cancelled.
+          $ref: "#/components/schemas/AnnouncedTime"
+        now:
+          description: As the appointment is saved. Empty if it is over, or if it is only `REQUESTED`.
+          $ref: "#/components/schemas/AnnouncementOutlook"
+        formerCustomers:
+          type: array
+          description: |
+            Who had the appointment before, was told a day by a message, and not that it is cancelled. Nothing is sent to them, so
+            somebody has to call. Each until that day is over, whatever has become of the appointment. Mostly empty.
+          items: { $ref: "#/components/schemas/FormerCustomer" }
+        ifConfirmed:
+          description: What confirming it now would bring. Only if it is `REQUESTED` and ahead.
+          $ref: "#/components/schemas/AnnouncementOutlook"
+        ifCancelled:
+          description: What cancelling it now would bring. Only if it is `REQUESTED` or `CONFIRMED` and ahead.
+          $ref: "#/components/schemas/AnnouncementOutlook"
+
+    AnnouncedTime:
+      type: object
+      required: [day, startTime]
+      properties:
+        day: { type: string, format: date }
+        startTime: { $ref: "#/components/schemas/TimeOfDay" }
+
+    NextReminder:
+      type: object
+      description: The limits for messages can move it by some days.
+      required: [day, channel]
+      properties:
+        day: { type: string, format: date, description: On the calendar of the shop. }
+        channel: { $ref: "#/components/schemas/ContactChannel" }
+
+    ReminderOutlook:
+      type: object
+      required: [kind]
+      properties:
+        kind: { $ref: "#/components/schemas/NoticeKind" }
+        jobTemplateId: { type: string, format: uuid, description: For `MAINTENANCE`. }
+        told:
+          description: As in `listDueVehicles`. Left out if never.
+          $ref: "#/components/schemas/Told"
+        next:
+          description: The first one that is not written down yet. Left out if none follows.
+          $ref: "#/components/schemas/NextReminder"
+
+    VehicleOutlook:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: One for each paper and each type of maintenance that has `told` or `next`.
+          items: { $ref: "#/components/schemas/ReminderOutlook" }
+
+    CustomerReach:
+      type: object
+      description: |
+        Either `channel` or `barrier`. The channel is the one that the next message is expected to take.
+      properties:
+        channel: { $ref: "#/components/schemas/ContactChannel" }
+        barrier: { $ref: "#/components/schemas/MessageBarrier" }
+        addressStoppedAt:
+          type: string
+          format: date-time
+          description: |
+            When somebody last stopped the messages of this shop who is noted as another customer with the same email or phone. Messages
+            still go out if this customer has agreed, so the page says to keep the consent only if they have asked for it. Left
+            out if there is nobody.
+
+    MessageExample:
+      type: object
+      required: [notice, subject, email, sms]
+      properties:
+        notice: { $ref: "#/components/schemas/NoticeKind" }
+        subject: { type: string, description: Of the email. It is the sentence of this message. }
+        email: { type: string, description: "The whole text of the email, with line breaks." }
+        sms: { type: string, description: The whole SMS. }
+
+    MessageExamples:
+      type: object
+      required: [senderName, items]
+      properties:
+        senderName: { type: string, description: Who an email is from. Answers go to the email of the shop. }
+        items:
+          type: array
+          description: Every sentence there is, in the order of `NoticeKind`.
+          items: { $ref: "#/components/schemas/MessageExample" }
+
+    MessageLink:
+      type: object
+      description: Nothing about the customer, because a message can reach the wrong phone.
+      required: [shopName, language, stopped]
+      properties:
+        shopName: { type: string }
+        shopPhone: { type: string }
+        language: { $ref: "#/components/schemas/Language" }
+        stopped: { type: boolean, description: Whether there are no more messages already. }
+
+    JobsAndTotal:
+      type: object
+      required: [jobs, total]
+      properties:
+        jobs: { type: integer, format: int32 }
+        total: { type: number, description: In the shop's currency. }
+
+    Today:
+      type: object
+      required: [day, vehiclesToCall]
+      properties:
+        day: { type: string, format: date, description: In the shop's time zone. }
+        vehiclesToCall: { type: integer, format: int32, description: "`totalItems` of `listDueVehicles` with `told=false`." }
+        thisMonth:
+          description: From the first day until today, counted as in `getWorkReport`.
+          $ref: "#/components/schemas/JobsAndTotal"
+        lastMonth:
+          description: |
+            The same days of the month before. On the 31st that may be the 28th.
+            The last day that counts has the same number as today, or is the last one of that month if it is shorter: 12
+            December on 12 January, and 28 February on 31 March.
+          $ref: "#/components/schemas/JobsAndTotal"
+
+    MonthOfWork:
+      type: object
+      required: [month, jobs, total]
+      properties:
+        month: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
+        jobs: { type: integer, format: int32 }
+        total: { type: number }
+
+    TypeOfWork:
+      type: object
+      description: Without an amount, because a job of two types has only one total.
+      required: [jobTemplate, jobs]
+      properties:
+        jobTemplate: { $ref: "#/components/schemas/JobTemplateSummary" }
+        jobs: { type: integer, format: int32 }
+
+    CustomerOfReport:
+      type: object
+      required: [customer, jobs, total]
+      properties:
+        customer: { $ref: "#/components/schemas/CustomerSummary" }
+        jobs: { type: integer, format: int32 }
+        total: { type: number }
+
+    WorkReport:
+      type: object
+      required: [from, to, jobs, total, months, types, jobsWithoutType, customers]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        jobs: { type: integer, format: int32 }
+        total: { type: number }
+        months:
+          type: array
+          description: Every month of the period, also one without work. The first and the last may be cut.
+          items: { $ref: "#/components/schemas/MonthOfWork" }
+        types:
+          type: array
+          description: The ten most common.
+          items: { $ref: "#/components/schemas/TypeOfWork" }
+        jobsWithoutType: { type: integer, format: int32 }
+        customers:
+          type: array
+          description: The ten with the highest total.
+          items: { $ref: "#/components/schemas/CustomerOfReport" }
+
+    AttachmentKind:
+      type: string
+      enum: [BEFORE, AFTER, OTHER]
+
+    Attachment:
+      type: object
+      required: [id, vehicleId, kind, fileName, contentType, sizeBytes, uploadedBy, createdAt, url]
+      properties:
+        id: { type: string, format: uuid }
+        vehicleId: { type: string, format: uuid }
+        serviceRecordId: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/AttachmentKind" }
+        fileName: { type: string }
+        contentType: { type: string }
+        sizeBytes: { type: integer, format: int32 }
+        uploadedBy: { $ref: "#/components/schemas/MechanicSummary" }
+        createdAt: { type: string, format: date-time }
+        url: { type: string, description: Signed address in the storage. Works for five minutes. }
+
+    AttachmentPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Attachment" }
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
+
+    SearchResults:
+      type: object
+      required: [customers, vehicles, serviceRecords]
+      properties:
+        customers:
+          type: array
+          items: { $ref: "#/components/schemas/CustomerSummary" }
+        vehicles:
+          type: array
+          items: { $ref: "#/components/schemas/FoundVehicle" }
+        serviceRecords:
+          type: array
+          items: { $ref: "#/components/schemas/FoundServiceRecord" }
+
+    FoundVehicle:
+      type: object
+      required: [id, licensePlate, brand, model]
+      properties:
+        id: { type: string, format: uuid }
+        licensePlate: { type: string }
+        brand: { type: string }
+        model: { type: string }
+        customerName: { type: string }
+
+    FoundServiceRecord:
+      type: object
+      required: [id, vehicle, serviceDate, description]
+      properties:
+        id: { type: string, format: uuid }
+        vehicle: { $ref: "#/components/schemas/VehicleSummary" }
+        serviceDate: { type: string, format: date }
+        description: { type: string }
+
+    ShareLink:
+      type: object
+      required: [id, vehicleId, createdAt, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        vehicleId: { type: string, format: uuid }
+        serviceRecordId: { type: string, format: uuid, description: "If set, the link shows only this job." }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+
+    ShareLinkPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ShareLink" }
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
+
+    NewShareLink:
+      type: object
+      required: [link, url]
+      properties:
+        link: { $ref: "#/components/schemas/ShareLink" }
+        url: { type: string, description: "Shown this once. The database has only a hash of its token." }
+
+    CreateShareLinkRequest:
+      type: object
+      required: [vehicleId]
+      properties:
+        vehicleId: { type: string, format: uuid }
+        serviceRecordId: { type: string, format: uuid }
+        expiresInDays: { type: integer, format: int32, minimum: 1, maximum: 90, default: 30 }
+
+    SharedReport:
+      type: object
+      required: [shop, vehicle, jobs, currency, language, expiresAt]
+      properties:
+        shop: { $ref: "#/components/schemas/SharedShop" }
+        vehicle: { $ref: "#/components/schemas/SharedVehicle" }
+        jobs:
+          type: array
+          description: Newest first, at most 500.
+          items: { $ref: "#/components/schemas/SharedJob" }
+        currency: { $ref: "#/components/schemas/Currency" }
+        language: { $ref: "#/components/schemas/Language" }
+        expiresAt: { type: string, format: date-time }
+
+    SharedShop:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        phone: { type: string }
+        email: { type: string }
+        website: { type: string }
+        address: { type: string }
+        city: { type: string }
+        logoUrl: { type: string, description: Works for five minutes. }
+
+    SharedVehicle:
+      type: object
+      required: [licensePlate, brand, model]
+      properties:
+        licensePlate: { type: string }
+        vin: { type: string }
+        brand: { type: string }
+        model: { type: string }
+        year: { type: integer, format: int32 }
+        engine: { type: string }
+        fuel: { $ref: "#/components/schemas/Fuel" }
+
+    SharedJob:
+      type: object
+      required: [serviceDate, mileageKm, description, lines, total]
+      properties:
+        serviceDate: { type: string, format: date }
+        mileageKm: { type: integer, format: int32 }
+        description: { type: string }
+        warrantyNote: { type: string }
+        lines:
+          type: array
+          items: { $ref: "#/components/schemas/WorkLine" }
+        total: { type: number }
+
+    AuditAction:
+      type: string
+      enum:
+        - CREATED
+        - UPDATED
+        - DELETED
+        - ARCHIVED
+        - RESTORED
+        - ERASED
+        - CUSTOMER_CHANGED
+        - CUSTOMER_CORRECTED
+        - MILEAGE_OVERRIDDEN
+        - SIGNED_IN
+        - PASSWORD_CHANGED
+        - EMAIL_CHANGED
+        - INVITATION_ACCEPTED
+        - EXPORTED
+        - SUSPENDED
+        - REACTIVATED
+        - CLOSED
+        - MESSAGES_BLOCKED
+        - MESSAGES_ALLOWED
+
+    AuditSubject:
+      type: string
+      enum: [SHOP, USER, INVITATION, CUSTOMER, VEHICLE, SERVICE_RECORD, JOB_TEMPLATE, ATTACHMENT, SHARE_LINK, APPOINTMENT]
+
+    AuditActor:
+      type: string
+      enum: [USER, SYSTEM, PLATFORM_ADMIN, CUSTOMER]
+
+    AuditEntry:
+      type: object
+      required: [id, occurredAt, actor, action, subject, subjectId, changes]
+      properties:
+        id: { type: string, format: uuid }
+        occurredAt: { type: string, format: date-time }
+        actor: { $ref: "#/components/schemas/AuditActor" }
+        user:
+          description: Set when `actor` is `USER`.
+          $ref: "#/components/schemas/MechanicSummary"
+        action: { $ref: "#/components/schemas/AuditAction" }
+        subject: { $ref: "#/components/schemas/AuditSubject" }
+        subjectId: { type: string, format: uuid, description: May no longer exist. }
+        changes:
+          type: array
+          items: { $ref: "#/components/schemas/AuditChange" }
+        reason: { type: string }
+
+    AuditField:
+      type: string
+      description: |
+        Named like the fields of the API. `lines` is the number of lines, and `logo` says that there is another one or none.
+        After going back to an earlier release a client may see one that is not here: show it as another detail.
+      enum:
+        - active
+        - address
+        - appointmentId
+        - brand
+        - city
+        - colour
+        - contactName
+        - contactPhone
+        - contentType
+        - currency
+        - customerId
+        - day
+        - description
+        - doneKm
+        - doneOn
+        - email
+        - emailConsent
+        - endTime
+        - engine
+        - expiresAt
+        - fileName
+        - fromDay
+        - fuel
+        - fullName
+        - inspectionExpiresOn
+        - insuranceExpiresOn
+        - intervalKm
+        - intervalMonths
+        - jobTemplateId
+        - jobTemplateIds
+        - kind
+        - labourRate
+        - language
+        - licensePlate
+        - lines
+        - logo
+        - marketingConsent
+        - mechanicId
+        - mileageKm
+        - model
+        - name
+        - notes
+        - notices
+        - openingHours
+        - phone
+        - preferredChannel
+        - reportFooter
+        - roadTaxExpiresOn
+        - role
+        - serviceDate
+        - serviceRecordId
+        - sizeBytes
+        - smsConsent
+        - startTime
+        - status
+        - taxId
+        - toDay
+        - total
+        - vehicleId
+        - vin
+        - warrantyNote
+        - website
+        - year
+
+    AuditChange:
+      type: object
+      description: Names and free text are never in the log, so for those there is only the name of the field.
+      required: [field]
+      properties:
+        field: { $ref: "#/components/schemas/AuditField" }
+        before: { type: string }
+        after: { type: string }
+
+    AuditEntryPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AuditEntry" }
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
+
+    AdminSession:
+      type: object
+      required: [token, expiresAt]
+      properties:
+        token: { type: string }
+        expiresAt: { type: string, format: date-time }
+
+    ShopState:
+      type: string
+      enum: [ACTIVE, SUSPENDED, CLOSED]
+
+    AdminShopSort:
+      type: string
+      enum: [NAME, CREATED_AT]
+
+    AdminShop:
+      type: object
+      required: [id, name, state, createdAt, users, customers, vehicles, serviceRecords, storedBytes, smsLast30Days, messagesSentLast30Days,
+        messagesRefusedLast30Days, customersStoppedLast30Days, version]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        state: { $ref: "#/components/schemas/ShopState" }
+        createdAt: { type: string, format: date-time }
+        closedAt: { type: string, format: date-time }
+        lastSignInAt: { type: string, format: date-time, description: "Of a session that is not over yet or ended lately." }
+        users: { type: integer, format: int64 }
+        customers: { type: integer, format: int64 }
+        vehicles: { type: integer, format: int64 }
+        serviceRecords: { type: integer, format: int64 }
+        storedBytes: { type: integer, format: int64 }
+        smsLast30Days: { type: integer, format: int64, description: "Parts that were sent, which is what the provider bills." }
+        messagesSentLast30Days: { type: integer, format: int64, description: "Emails and SMS, also those without a clear answer." }
+        messagesRefusedLast30Days: { type: integer, format: int64, description: Because the address does not take any. }
+        customersStoppedLast30Days:
+          type: integer
+          format: int64
+          description: |
+            How many customers the link in a message has stopped. It counts stops and not people: whoever is noted three times with the
+            same address counts as three. From the log, so a consent that is ticked again does not hide it.
+        messagesBlockedAt:
+          type: string
+          format: date-time
+          description: When a platform admin stopped the messages of this shop to its customers. Left out if they may leave.
+        version: { type: integer, format: int32 }
+
+    AdminShopPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AdminShop" }
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
+
+    ChangeShopStateRequest:
+      type: object
+      required: [reason, version]
+      properties:
+        reason: { type: string, minLength: 3, maxLength: 500 }
+        version: { type: integer, format: int32 }
+
+    DeleteOwnAccountRequest:
+      type: object
+      required: [currentPassword]
+      properties:
+        currentPassword: { type: string, minLength: 1, maxLength: 200 }
+
+    PushDeviceRequest:
+      type: object
+      required: [platform, token]
+      properties:
+        platform: { $ref: "#/components/schemas/PushPlatform" }
+        token:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          pattern: "^[\\x21-\\x7E]+$"
+          description: From APNs on iOS and from FCM on Android. Printable ASCII without spaces.
+
+    PushPlatform:
+      type: string
+      enum: [IOS, ANDROID]
+
+    OfflineCopy:
+      type: object
+      required: [complete, vehicles, serviceRecords, jobTemplates, appointments]
+      properties:
+        complete: { type: boolean, description: False if a limit left something out. }
+        vehicles:
+          type: array
+          items: { $ref: "#/components/schemas/Vehicle" }
+        serviceRecords:
+          type: array
+          items: { $ref: "#/components/schemas/ServiceRecord" }
+        jobTemplates:
+          type: array
+          items: { $ref: "#/components/schemas/JobTemplate" }
+        appointments:
+          type: array
+          description: Of today and the next three days, at most 200.
+          items: { $ref: "#/components/schemas/Appointment" }

@@ -1,0 +1,14 @@
+Confirm your address for CarService
+
+Hello,
+
+Someone asked for a CarService shop account with this email address.
+If it was you, open the link and choose a name for your shop and a password:
+
+{site}/confirm-registration#{token}
+
+The link works for 48 hours, once. If you got more than one, each of them works, not only the newest.
+
+If it was not you, there is nothing to do. No account is created without a confirmation.
+
+CarService

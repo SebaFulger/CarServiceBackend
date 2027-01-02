@@ -1,0 +1,12 @@
+Adresa are deja un cont CarService
+
+Bună,
+
+Cineva a vrut să folosească această adresă de email pentru contul său CarService, dar adresa are deja un alt cont.
+Nu s-a schimbat nimic.
+
+O adresă poate avea un singur cont. Dacă ai fost tu, alege altă adresă.
+
+Dacă nu ai fost tu, nu face nimic.
+
+CarService

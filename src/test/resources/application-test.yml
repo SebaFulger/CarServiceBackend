@@ -1,0 +1,65 @@
+# For integration tests. Everything not set here runs as in production.
+spring:
+  mail:
+    host: localhost
+
+server:
+  tomcat:
+    # Otherwise every hundredth answer of a connection says "Connection: close", and tests that compare two answers fail by chance.
+    max-keep-alive-requests: -1
+
+app:
+  jwt:
+    keys:
+      - id: test
+        secret: ${random.value}${random.value}
+  session:
+    cleanup-cron: "-"
+  site:
+    url: https://carservice.test
+  mail:
+    from: CarService <no-reply@carservice.test>
+    support: ajutor@carservice.test
+    secure: false
+    # Postman sends them when a test wants it.
+    send-cron: "-"
+    cleanup-cron: "-"
+  messages:
+    # Messenger plans and sends them when a test wants it.
+    plan-cron: "-"
+    send-cron: "-"
+  push:
+    # MorningIT runs it when it wants to.
+    morning-cron: "-"
+  sms:
+    # SmsServer answers. What it does not say within the time is no answer.
+    provider: smsapi
+    token: sms-token-of-the-tests
+    sender: CarService
+    timeout: 1s
+  invitations:
+    per-day: 1000
+  email-changes:
+    per-day: 1000
+  rate-limits:
+    # All tests share one address. RateLimitIT sets its own limits.
+    account-requests-per-hour: 1000000
+    sign-ins-per-minute: 1000000
+    refreshes-per-minute: 1000000
+    links-per-minute: 1000000
+    documents-per-minute: 1000000
+    other-per-minute: 1000000
+  storage:
+    # DeletionJobIT runs it when it wants to.
+    cleanup-cron: "-"
+    timeout: 3s
+  erasure:
+    # ErasureJobIT runs it when it wants to.
+    cron: "-"
+  scanner: clamav
+  scanner-host: localhost
+  scanner-timeout: 3s
+  admin:
+    # All tests share one address. AdminSignInIT sets its own limit.
+    sign-ins-per-minute: 1000000
+    requests-per-minute: 1000000
