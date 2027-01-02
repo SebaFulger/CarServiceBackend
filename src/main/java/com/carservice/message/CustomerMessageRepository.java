@@ -144,13 +144,12 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
     List<UUID> findAppointmentsOfRestoredNotices(Limit limit);
 
     /**
-     * Those of these addresses that have said for good that they take nothing, whichever customer has them.
-     *
-     * @param addresses as they are compared, like the answer
+     * Those of these addresses that have said for good that they take nothing, whichever customer has them. As they were used
+     * and not as mailboxes: a server can know ion@ and refuse ion+service@.
      */
     @Query("""
-            select distinct cast(function('mailbox_key', m.recipient) as string) from CustomerMessage m
-            where function('mailbox_key', m.recipient) in :addresses and m.reason = ADDRESS_REFUSED""")
+            select distinct m.recipient from CustomerMessage m
+            where m.recipient in :addresses and m.reason = ADDRESS_REFUSED""")
     Set<String> findRefused(Collection<String> addresses);
 
     @Query(ABOUT_PAPER + "INSPECTION and m.occasion in ("
@@ -250,7 +249,7 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
             m.channel = SMS and m.customerId in (
                 select c.id from Customer c
                 where c.emailConsentAt is null or c.email is null
-                   or exists (select 1 from CustomerMessage f where function('mailbox_key', f.recipient) = function('mailbox_key', c.email) and f.reason = ADDRESS_REFUSED))
+                   or exists (select 1 from CustomerMessage f where f.recipient = c.email and f.reason = ADDRESS_REFUSED))
             and\s""";
 
     String WAITING_REMINDERS = """

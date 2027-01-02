@@ -97,7 +97,7 @@ interface DueRepository extends Repository<Vehicle, UUID> {
     String REACHABLE = """
              c.emailConsentAt is not null and c.email is not null
              and not exists (select 1 from CustomerMessage f
-                             where function('mailbox_key', f.recipient) = function('mailbox_key', c.email) and f.reason = ADDRESS_REFUSED)
+                             where f.recipient = c.email and f.reason = ADDRESS_REFUSED)
              or :withSms = true and c.smsConsentAt is not null and c.phone is not null
             """;
 
