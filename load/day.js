@@ -242,7 +242,8 @@ const screens = {
       vehicleId: id,
       mechanicId: me.id,
       serviceDate: today,
-      mileageKm: vehicle.json('mileageKm') + 10,
+      // A car that a run before this one has made has none yet.
+      mileageKm: (vehicle.json('mileageKm') ?? 0) + 10,
       description: `Schimb ulei și filtre, verificat frânele (load ${RUN} ${key})`,
       status: pick(['IN_PROGRESS', 'DONE']),
       jobTemplateIds: [pick(shop.types)],
