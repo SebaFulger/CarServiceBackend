@@ -3,6 +3,8 @@
 # nothing. Once a week and before a launch, and not in check.sh: the image is large, and the pages hardly change.
 #   zap.sh                     the stack of compose.yaml, started for it and removed again
 #   zap.sh https://<address>   a site that is running, such as staging. Only one of our own
+# Without an address it visits over HTTP. What only HTTPS has, above all HSTS and the certificate, it cannot see there:
+# ci/check/https.sh looks at that in every run.
 # It fails on every warning that is not in zap.conf with a reason.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."

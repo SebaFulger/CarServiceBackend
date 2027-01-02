@@ -21,6 +21,13 @@ services:
     networks: [front, data, monitoring, services]
   db:
     volumes: ["${WORK}/load:/load:ro"]
+  backups:
+    image: ${BACKUPS_IMAGE:?}
+  copies:
+    image: ${BACKUPS_IMAGE}
+  # Nobody trusts the certificate of pebble. With this address it does not ask who has signed it, and it goes nowhere itself.
+  blackbox-exporter:
+    environment: { ACME_DIRECTORY: https://acme-staging-v02.api.letsencrypt.org/directory }
   grafana:
     ports: !reset []
 

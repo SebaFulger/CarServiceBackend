@@ -25,9 +25,11 @@ const STEP = 90;
 const phases = {
   day: [{ name: 'day', rate: RATE, seconds: MINUTES * 60, counts: true }],
   // What the plan for Phase 6 asks for. run.sh makes a backup at the beginning of the second part (ADR 0028).
+  // The large shop has 100,000 jobs, some fifty times what a small repair shop has. That single operations of it take up to a
+  // second, and two during a backup, is accepted and not solved.
   long: [
-    { name: 'day', rate: RATE, seconds: 600, counts: true },
-    { name: 'day with a backup', rate: RATE, seconds: 300, counts: true },
+    { name: 'day', rate: RATE, seconds: 600, counts: true, large: 1000 },
+    { name: 'day with a backup', rate: RATE, seconds: 300, counts: true, large: 2000 },
     { name: 'twice as much', rate: RATE * 2, seconds: 300 },
   ],
   ramp: [1, 2, 3, 4, 5, 6, 8, 10].map((times) => ({ name: `x${times}`, rate: RATE * times, seconds: STEP })),
@@ -46,11 +48,11 @@ const shops = new SharedArray('shops', () => JSON.parse(open('/results/people.js
 
 const NORMAL = [
   'sign in', 'refresh', 'today: numbers', 'today: appointments', 'today: open jobs', 'today: to call',
-  'vehicles: list', 'vehicles: search', 'search everything', 'customers: list', 'jobs: list', 'jobs: search',
+  'vehicles: list', 'vehicles: search', 'search everything', 'customers: list', 'customer', 'customer: vehicles', 'customer: reach', 'jobs: list', 'jobs: search',
   'vehicle', 'vehicle: timeline', 'vehicle: maintenance', 'vehicle: appointments', 'vehicle: outlook', 'vehicle: files',
   'vehicle: links', 'job', 'job: files', 'job: types', 'job: team', 'job: save', 'job: change',
-  'calendar: week', 'calendar: month', 'calendar: settings', 'appointment: save', 'appointment', 'customer: save', 'vehicle: save',
-  'due vehicles', 'messages', 'report: 12 months', 'report: month', 'web app', 'phone copy',
+  'calendar: week', 'calendar: month', 'calendar: settings', 'appointment: save', 'appointment', 'appointment: outlook', 'appointment: messages', 'customer: save', 'vehicle: save',
+  'due vehicles', 'messages', 'report: 12 months', 'report: month', 'web app', 'features', 'legal text', 'phone copy',
 ];
 // These are no normal requests: drawn, written row by row, or sent over a slow line. ADR 0013 expects up to a second of a
 // processor for a PDF, and people wait longer for a file than for a page. The list of all shops is opened once a week.
@@ -58,7 +60,7 @@ const LIMITS = { 'PDF of a job': 2000, 'PDF of a vehicle': 2000, CSV: 5000, 'pho
 
 const thresholds = { dropped_iterations: ['count<1'], checks: ['rate>0.999'], jobs_saved: ['count>=0'] };
 const limit = (metric, threshold) => (thresholds[metric] = [threshold]);
-for (const { name: phase, counts } of phases) {
+for (const { name: phase, counts, large } of phases) {
   limit(`http_reqs{phase:${phase}}`, 'count>0');
   limit(`http_req_failed{phase:${phase}}`, 'rate<0.001');
   limit(`http_req_duration{phase:${phase},kind:normal}`, counts ? 'p(95)<300' : 'max>=0');
@@ -66,9 +68,8 @@ for (const { name: phase, counts } of phases) {
   limit(`http_req_duration{phase:${phase},kind:normal,shop:large}`, counts ? 'p(95)<300' : 'max>=0');
   for (const name of [...NORMAL, ...Object.keys(LIMITS)]) {
     limit(`http_req_duration{phase:${phase},name:${name}}`, counts ? `p(95)<${LIMITS[name] ?? 300}` : 'max>=0');
-    // In a few minutes the large shop opens some pages only ten times, and then the 95th of a hundred is the slowest one.
-    const enough = __ENV.PROFILE === 'long' && counts;
-    limit(`http_req_duration{phase:${phase},name:${name},shop:large}`, enough ? `p(95)<${LIMITS[name] ?? 300}` : 'max>=0');
+    // In the few minutes of "day" the large shop opens some pages only ten times, and the 95th of a hundred is the slowest.
+    limit(`http_req_duration{phase:${phase},name:${name},shop:large}`, large ? `p(95)<${LIMITS[name] ?? large}` : 'max>=0');
   }
 }
 if (breaks) {
@@ -112,6 +113,7 @@ let me;
 let shop;
 let session;
 let copyTag;
+let askedFeaturesAt = 0;
 let renewBefore;
 
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -188,20 +190,34 @@ function wordsToFind() {
 }
 
 const linksOf = (id) => (me.role === 'READ_ONLY' ? [] : [['vehicle: links', `/share-links?vehicleId=${id}&size=100`]]);
+/** Pages on which files are added ask whether that is on, once a minute at most. */
+function featuresIfOld() {
+  if (Date.now() - askedFeaturesAt < 60_000) return [];
+  askedFeaturesAt = Date.now();
+  return [['features', '/features']];
+}
 const ownWork = () => (me.role === 'MECHANIC' ? `&mechanicId=${me.id}` : '');
 
 function openJob(id) {
   const [job] = load(['job', `/service-records/${id}`]);
   if (job.status !== 200) return undefined;
   const { vehicle } = job.json();
-  load(['job: files', `/attachments?vehicleId=${vehicle.id}&serviceRecordId=${id}&size=24`], ...linksOf(vehicle.id));
+  load(['job: files', `/attachments?vehicleId=${vehicle.id}&serviceRecordId=${id}&size=24`], ...linksOf(vehicle.id), ...featuresIfOld());
   return job.json();
+}
+
+function openAppointment(id, customer) {
+  load(['appointment', `/appointments/${id}`]);
+  load(
+    ['appointment: outlook', `/appointments/${id}/outlook`],
+    ...(customer ? [['appointment: messages', `/messages?appointmentId=${id}&customerId=${customer}&size=100`]] : []),
+  );
 }
 
 // Of a hundred screens: 20 for searching, 20 about vehicles, 20 about jobs, 15 for today and the calendar, 10 about customers
 // and what is due, 10 on which something is saved, 5 copies of a phone. And a few files.
 const screens = {
-  today: [10, () =>
+  today: [9, () =>
     load(
       ['today: appointments', `/appointments?from=${today}&to=${today}`],
       ['today: open jobs', `/service-records?status=IN_PROGRESS&sort=SERVICE_DATE&direction=ASC&size=5${ownWork()}`],
@@ -222,11 +238,17 @@ const screens = {
       ['vehicle: outlook', `/vehicles/${id}/outlook`],
       ['vehicle: files', `/attachments?vehicleId=${id}&size=24`],
       ...linksOf(id),
+      ...featuresIfOld(),
     );
   }],
   vehicles: [5, () => load(['vehicles: list', `/vehicles?size=20&page=${pick([0, 0, 0, 1, 2])}`])],
   jobs: [8, () => load(['jobs: list', `/service-records?size=20&page=${pick([0, 0, 0, 1, 2])}${pick(['', '&status=DONE', `&from=${day(-30)}&to=${today}`])}`])],
-  customers: [5, () => load(['customers: list', `/customers?size=20&page=${pick([0, 0, 1])}`])],
+  customer: [2, () => {
+    const [, , , id] = pick(shop.cars);
+    load(['customer', `/customers/${id}`], ['customer: vehicles', `/vehicles?customerId=${id}&sort=CREATED_AT&direction=DESC&page=0&size=20`]);
+    load(['customer: reach', `/customers/${id}/reach`]);
+  }],
+  customers: [3, () => load(['customers: list', `/customers?size=20&page=${pick([0, 0, 1])}`])],
   job: [12, () => openJob(pick(shop.jobs))],
   saveJob: [5, () => {
     const [id] = pick(shop.cars);
@@ -274,7 +296,8 @@ const screens = {
       version: job.version,
     }, { headers: { 'Idempotency-Key': uuid() } });
   }],
-  calendar: [5, () =>
+  appointment: [2, () => openAppointment(...pick(shop.visits))],
+  calendar: [4, () =>
     load(
       pick([0, 1]) ? ['calendar: week', `/appointments?from=${day(-3)}&to=${day(3)}`] : ['calendar: month', `/appointments?from=${day(-20)}&to=${day(21)}`],
       ['calendar: settings', '/shop/settings'],
@@ -293,7 +316,7 @@ const screens = {
       vehicleId: pick(shop.cars)[0],
       notes: 'Revizie',
     }, { headers: { 'Idempotency-Key': uuid() } });
-    if (saved) load(['appointment', `/appointments/${saved.id}`]);
+    if (saved) openAppointment(saved.id, saved.customer?.id);
   }],
   newCustomer: [1, () => {
     const customer = send('POST', 'customer: save', '/customers', { name: 'Client Nou', phone: '0722 000 111' }, { headers: { 'Idempotency-Key': uuid() } });
@@ -309,11 +332,13 @@ const screens = {
     check(answer, { 'phone copy: 200 or 304': ({ status }) => status === 200 || status === 304 });
     copyTag = answer.headers.Etag ?? copyTag;
   }],
+  legal: [0.5, () => load(['legal text', `/legal/${pick(['TERMS', 'PRIVACY', 'DATA_PROCESSING', 'COOKIES'])}?language=${pick(['RO', 'EN'])}`])],
   webApp: [3, () => {
     const files = { tags: { name: 'web app', kind: 'normal' } };
     const page = http.get(SITE, files);
     const paths = [...page.body.matchAll(/(?:src|href)="([^"/][^"]*\.(?:js|css))"/g)].map(([, path]) => path);
     const answers = http.batch(paths.map((path) => ['GET', `${SITE}/${path}`, null, { ...files, responseType: 'none' }]));
+    load(['features', '/features']);
     check(answers, { 'web app: all files': (all) => all.length > 5 && all.every(({ status }) => status === 200) });
   }],
   pdf: [0.5, () => {

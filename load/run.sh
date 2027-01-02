@@ -8,14 +8,14 @@
 #   run.sh flood   somebody fills the memory of nginx from 5 addresses, and then from 20, nine minutes
 #   run.sh down    removes all of it
 # SERVER=small is 2 processors, SERVER=large is 4. RATE is how many screens are opened in a second. With these two, up asks
-# for another server, and keeps the data that is there: DB_MEMORY=1536m, and DISK_READS=5000 for a disk that reads only so many
+# for another server, and keeps the data that is there: DB_MEMORY=512m, and DISK_READS=5000 for a disk that reads only so many
 # blocks in a second. The one of a laptop is so fast that it hides how often PostgreSQL has to read.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 case ${SERVER:-small} in
-  small) SERVER_CPUS=0-1 CLIENT_CPUS=2-9 ;;
-  large) SERVER_CPUS=0-3 CLIENT_CPUS=4-9 ;;
+  small) SERVER_CPUS=${SERVER_CPUS:-0-1} CLIENT_CPUS=${CLIENT_CPUS:-2-9} ;;
+  large) SERVER_CPUS=${SERVER_CPUS:-0-3} CLIENT_CPUS=${CLIENT_CPUS:-4-9} ;;
   *) echo "SERVER is small or large" >&2; exit 2 ;;
 esac
 # Mounted into the containers, and the same for each command until down.
@@ -23,8 +23,9 @@ WORK=${WORK:-${TMPDIR:-/tmp}/carservice-load}
 WORK=${WORK%/}
 API_IMAGE=${API_IMAGE:-carservice-load-api}
 WEB_IMAGE=${WEB_IMAGE:-carservice-load-web}
+BACKUPS_IMAGE=${BACKUPS_IMAGE:-carservice-load-backups}
 DEPLOY_USER=$(id -u):$(id -g)
-export SERVER_CPUS CLIENT_CPUS WORK API_IMAGE WEB_IMAGE DEPLOY_USER
+export SERVER_CPUS CLIENT_CPUS WORK API_IMAGE WEB_IMAGE BACKUPS_IMAGE DEPLOY_USER
 
 compose() {
   RELEASE=load docker compose --project-name carservice-load --env-file "$WORK/.env" \
@@ -39,16 +40,15 @@ copy_scripts() {
   cp load/*.js load/*.mjs load/*.sh load/*.sql ci/check/pebble.json ci/check/pebble-ca.pem "$WORK/load"
 }
 
-# The limits for memory are those of deploy/compose.yaml. By default Docker allows as much swap again.
+# The limits for memory are those of deploy/compose.yaml, which allows no swap either.
 describe_server() {
   awk -v cpus="$SERVER_CPUS" -v db="${DB_MEMORY-}" -v reads="${DISK_READS-}" -v disk="${DISK:-/dev/vdb}" '
     BEGIN { print "services:" }
     /^[a-z]/ { services = /^services:/ }
-    services && /^  [a-z-]+:$/ { name = $1 }
-    services && /^    mem_limit:/ {
-      memory = name == "db:" && db != "" ? db : $2
-      printf "  %s\n    cpuset: \"%s\"\n    mem_limit: %s\n    memswap_limit: %s\n", name, cpus, memory, memory
-      if (name == "db:" && reads != "") printf "    blkio_config: { device_read_iops: [{ path: %s, rate: %s }] }\n", disk, reads
+    services && /^  [a-z-]+:$/ {
+      printf "  %s\n    cpuset: \"%s\"\n", $1, cpus
+      if ($1 == "db:" && db != "") printf "    mem_limit: %s\n    memswap_limit: %s\n", db, db
+      if ($1 == "db:" && reads != "") printf "    blkio_config: { device_read_iops: [{ path: %s, rate: %s }] }\n", disk, reads
     }' deploy/compose.yaml >"$WORK/server.yaml"
 }
 
@@ -56,6 +56,7 @@ up() {
   if [[ -z ${SKIP_BUILD-} ]]; then
     docker build --tag "$API_IMAGE" .
     docker build --tag "$WEB_IMAGE" "../car-service-frontend l"
+    docker build --tag "$BACKUPS_IMAGE" deploy/backups
   fi
   if [[ -f $WORK/server.yaml ]]; then
     describe_server
@@ -64,7 +65,7 @@ up() {
     return
   fi
   # The folders of a server, see docs/runbook.md. Every password is new and dies with the stack.
-  mkdir -p "$WORK/releases/load" "$WORK/db" "$WORK/backups"
+  mkdir -p "$WORK/releases/load" "$WORK/db" "$WORK/backups" "$WORK/outgoing" "$WORK/metrics"
   cp -R deploy/. "$WORK/releases/load"
   cp deploy/db/create-role.sh "$WORK/db"
   sed -e 's/^SITE_DOMAIN=.*/SITE_DOMAIN=carservice.test/' -e 's/^SENTRY_ENVIRONMENT=.*/SENTRY_ENVIRONMENT=load/' \
@@ -92,10 +93,10 @@ SETTINGS
   copy_scripts
   compose up --detach --wait --wait-timeout 300
   # Nobody plans messages or watches while the data comes in, and PostgreSQL may use the whole machine for it.
-  compose stop api backups prometheus grafana
+  compose stop api backups prometheus
   docker update --cpuset-cpus '' --memory 4g --memory-swap 4g "$(compose ps --quiet db)" >/dev/null
   time psql --file /load/volume.sql
-  compose up --detach --wait --wait-timeout 300 --force-recreate db api backups prometheus grafana web
+  compose up --detach --wait --wait-timeout 300 --force-recreate db api backups prometheus web
 }
 
 # Every five seconds: what each container of the server uses, and how many requests wait for a connection to the database.
@@ -115,6 +116,19 @@ disk_reads() {
     | awk '{ for (i = 2; i <= NF; i++) { split($i, n, "="); if (n[1] == "rbytes") mb += n[2] / 1e6; if (n[1] == "rios") reads += n[2] } } END { printf "%d %d", mb, reads }'
 }
 
+# What Prometheus thought of it, by the rules of deploy/alerts.yml: what would have been an email, and how near two others came.
+ask_prometheus() { compose exec -T prometheus promtool query instant http://127.0.0.1:9090 "$1" </dev/null; }
+alerts_of() {
+  local seconds=$1 normal="job='api',uri!~'/actuator.*|.*/(uploads|exports|auth|admin)/.*|.*[.]pdf|.*/export'"
+  echo "The worst share of answers over 300 ms (an alert is above 0.05), and the most requests that waited for a connection:"
+  ask_prometheus "max_over_time((1 - sum(increase(http_server_requests_seconds_bucket{$normal,le='0.3'}[10m])) / sum(increase(http_server_requests_seconds_count{$normal}[10m])))[${seconds}s:15s])"
+  ask_prometheus "max_over_time(hikaricp_connections_pending{job='api'}[${seconds}s])"
+  echo "Alerts that fired meanwhile:"
+  ask_prometheus "count by (alertname) (count_over_time(ALERTS{alertstate='firing',alertname!='Heartbeat'}[${seconds}s]))" | tee "$WORK/results/alerts"
+  echo "Alerts that only began:"
+  ask_prometheus "count by (alertname) (count_over_time(ALERTS{alertstate='pending'}[${seconds}s]))"
+}
+
 press() {
   copy_scripts
   psql --file /load/people.sql >"$WORK/results/people.json"
@@ -132,6 +146,11 @@ press() {
   sort -k2,2 -k3,3gr "$WORK/results/server.txt" | awk '!seen[$2]++ { $1 = ""; print " " $0 }'
   after=$(disk_reads)
   echo "PostgreSQL read $(((${after% *} - ${before% *}) / 1000)) GB from the disk, in $((${after#* } - ${before#* })) reads."
+  alerts_of "$(($(date +%s) - run))"
+  if [[ ($1 == day || $1 == long) && -s $WORK/results/alerts ]]; then
+    echo "An alert fired in the busiest hour." >&2
+    status=1
+  fi
   saved=$(cat "$WORK/results/jobs")
   stored=$(psql --tuples-only --no-align --command \
     "SELECT count(*) || ' ' || count(DISTINCT description) FROM service_records WHERE description LIKE '%(load $run %' AND created_at > now() - interval '1 day'")
