@@ -3,6 +3,11 @@ spring:
   mail:
     host: localhost
 
+server:
+  tomcat:
+    # Otherwise every hundredth answer of a connection says "Connection: close", and tests that compare two answers fail by chance.
+    max-keep-alive-requests: -1
+
 app:
   jwt:
     keys:
