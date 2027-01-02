@@ -22,26 +22,27 @@ final class MailServerAnswer {
     /** An answer with "no" in it. There is no code if the server went away in the middle. */
     private static final int LOWEST_REFUSAL = 400;
 
-    private static final int LOWEST_REFUSAL_FOR_GOOD = 500;
-
-    /** The server has something against us and not against the address, such as our network on a blocklist (RFC 3463). */
-    private static final Pattern POLICY = Pattern.compile("\\b5\\.7\\.\\d");
+    /**
+     * That there is no such mailbox, or that it takes nothing (RFC 3463). Everything else, and an answer without such a code, can
+     * be about us: a sender that the server does not know, no sign-in, a quota, a blocklist. Then a wrong setting of ours would
+     * throw away every email. Only at the beginning, because the rest can quote the address.
+     */
+    private static final Pattern NO_SUCH_MAILBOX = Pattern.compile("^5\\d\\d[ -]5\\.(1\\.([1-6]|10)|2\\.[12])(?!\\d)");
 
     private MailServerAnswer() {}
 
     /** Whatever is not a clear no counts as no answer. */
     static Delivery to(MailException failure) {
-        if (failure instanceof MailParseException || failure instanceof MailPreparationException) {
-            return Delivery.REFUSED_FOR_GOOD;
-        }
-        if (failure instanceof MailAuthenticationException) {
+        boolean nobodyWasAsked = failure instanceof MailParseException || failure instanceof MailPreparationException;
+        if (nobodyWasAsked || failure instanceof MailAuthenticationException) {
             return Delivery.REFUSED_FOR_NOW;
         }
         List<Exception> reasons = reasonsOf(failure);
         for (Exception reason : reasons) {
             if (reason instanceof SMTPAddressFailedException address && address.getReturnCode() >= LOWEST_REFUSAL) {
-                boolean forGood = address.getReturnCode() >= LOWEST_REFUSAL_FOR_GOOD
-                        && !POLICY.matcher(String.valueOf(address.getMessage())).find();
+                boolean forGood = NO_SUCH_MAILBOX
+                        .matcher(String.valueOf(address.getMessage()))
+                        .find();
                 return forGood ? Delivery.REFUSED_FOR_GOOD : Delivery.REFUSED_FOR_NOW;
             }
         }
