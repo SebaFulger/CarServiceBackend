@@ -1,5 +1,6 @@
 package com.carservice.mail;
 
+import com.carservice.common.Delivery;
 import com.carservice.tenancy.TenantScope;
 import java.util.Arrays;
 import java.util.List;
@@ -49,7 +50,13 @@ class EmailJob {
         } catch (MailException e) {
             // Not the exception itself: its message quotes the recipient.
             log.warn("Email {} could not be sent: {}", due.id(), MailServerAnswer.nameOf(e));
-            giveUpAfterTheLastAttempt(due);
+            if (MailServerAnswer.to(e) == Delivery.REFUSED_FOR_GOOD) {
+                // Anyone can name an address that does not exist, and the alert is about those that wait. Closed and
+                // not deleted, because it still counts towards the limits.
+                queue.close(due.id());
+            } else {
+                giveUpAfterTheLastAttempt(due);
+            }
         } catch (RuntimeException e) {
             log.error("Email {} could not be written", due.id(), e);
             giveUpAfterTheLastAttempt(due);

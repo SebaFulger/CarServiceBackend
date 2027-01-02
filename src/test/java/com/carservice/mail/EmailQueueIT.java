@@ -120,6 +120,59 @@ class EmailQueueIT {
         assertThat(waiting()).isZero();
     }
 
+    /** Anyone can name an address that does not exist, and must not set off the alert with it. */
+    @Test
+    void triesAnAddressThatIsRefusedForGoodOnlyOnce(CapturedOutput log) {
+        jdbc.sql("DELETE FROM outgoing_emails WHERE sent_at IS NULL").update();
+        String email = newEmail();
+        server.refuse(email, "550 5.1.1 <" + email + "> unknown");
+        askForShop(email);
+        postman.deliver();
+        UUID id = idOf(email);
+
+        clock.advance(Duration.ofMinutes(20));
+        postman.deliver();
+
+        assertThat(waiting()).isZero();
+        assertThat(attemptsOf(id)).isEqualTo(1);
+        assertThat(log).containsOnlyOnce(id + " could not be sent: ").doesNotContain(email);
+    }
+
+    /** As with those that arrive: three in an hour, and then it is open again for whoever has a mailbox by then. */
+    @Test
+    void countsARefusedEmailTowardsTheLimitForAnHour() {
+        String email = newEmail();
+        server.refuse(email, "550 5.1.1 unknown");
+        for (int i = 0; i < 5; i++) {
+            askForShop(email);
+            postman.deliver();
+        }
+        assertThat(jdbc.sql("SELECT sum(attempts) FROM outgoing_emails WHERE recipient = ?")
+                        .param(email)
+                        .query(Integer.class)
+                        .single())
+                .isEqualTo(3);
+
+        server.takeAgain(email);
+        clock.advance(Duration.ofHours(1));
+        shops.askForShop(email);
+    }
+
+    /** A wrong setting of ours must lose nothing. */
+    @Test
+    void keepsAnEmailWhileTheServerRefusesUs() {
+        String email = newEmail();
+        server.refuse(email, "554 5.7.1 <" + email + ">: Relay access denied");
+        askForShop(email);
+        postman.deliver();
+        assertThat(mailbox.unopened(email)).isEmpty();
+
+        server.takeAgain(email);
+        clock.advance(Duration.ofMinutes(5));
+
+        assertThat(mailbox.unopened(email)).hasSize(1);
+    }
+
     @Test
     void waitsLongerEachTimeAndGivesUpAfterADay(CapturedOutput log) {
         postman.deliver();
