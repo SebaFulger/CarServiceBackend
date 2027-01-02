@@ -143,10 +143,14 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
             where m.kind = APPOINTMENT and m.reason = RESTORED and m.subjectId is not null order by m.subjectId""")
     List<UUID> findAppointmentsOfRestoredNotices(Limit limit);
 
-    /** Those of these addresses that have said for good that they take nothing, whichever customer has them. */
+    /**
+     * Those of these addresses that have said for good that they take nothing, whichever customer has them.
+     *
+     * @param addresses as they are compared, like the answer
+     */
     @Query("""
-            select distinct m.recipient from CustomerMessage m
-            where m.recipient in :addresses and m.reason = ADDRESS_REFUSED""")
+            select distinct cast(function('mailbox_key', m.recipient) as string) from CustomerMessage m
+            where function('mailbox_key', m.recipient) in :addresses and m.reason = ADDRESS_REFUSED""")
     Set<String> findRefused(Collection<String> addresses);
 
     @Query(ABOUT_PAPER + "INSPECTION and m.occasion in ("
@@ -212,7 +216,7 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
     long countLeft(Instant since, Instant plannedSince);
 
     /** To one of these addresses, whichever customers have it. */
-    @Query(LEFT + " and m.recipient in :addresses")
+    @Query(LEFT + " and function('mailbox_key', m.recipient) in :addresses")
     long countLeftTo(Collection<String> addresses, Instant since, Instant plannedSince);
 
     /** When calls were noted since then, newest first. Also those of customers who were erased since. */
@@ -246,7 +250,7 @@ interface CustomerMessageRepository extends Repository<CustomerMessage, UUID> {
             m.channel = SMS and m.customerId in (
                 select c.id from Customer c
                 where c.emailConsentAt is null or c.email is null
-                   or exists (select 1 from CustomerMessage f where f.recipient = c.email and f.reason = ADDRESS_REFUSED))
+                   or exists (select 1 from CustomerMessage f where function('mailbox_key', f.recipient) = function('mailbox_key', c.email) and f.reason = ADDRESS_REFUSED))
             and\s""";
 
     String WAITING_REMINDERS = """

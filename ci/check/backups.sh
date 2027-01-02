@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The backups of a server: one is made every night, a night without one is noticed, they go after 30 days, and one that
-# is restored brings everything back. An hour takes a second here.
+# The backups of a server: one is made every four hours, a time without one is noticed, they go after 3 or 30 days, and one that
+# is restored brings everything back. Each pause takes a second here.
 set -euo pipefail
 # shellcheck source=ci/check/tools.sh
 source ci/check/tools.sh
@@ -20,6 +20,8 @@ night_falls() {
   for file in "$backups"/*Z-nightly.dump; do
     mv "$file" "$backups/$(days_ago 2 %Y%m%dT%H%M%SZ)-nightly.dump"
   done
+  # If this check runs over 01, 05, 09, 13, 17 or 21 UTC, there is one of these too.
+  find "$backups" -name '*Z-between.dump' -delete
 }
 wait_for() {
   for _ in $(seq 40); do
@@ -142,6 +144,12 @@ calendar() {
   sql "SELECT string_agg(right(id::text, 1) || ' ' || coalesce(right(mechanic_id::text, 2), 'nobody'), ', ' ORDER BY id)
        FROM appointments WHERE id::text LIKE '00000000-0000-7000-f100-%'"
 }
+# switch <feature> <on>: a platform admin switches it. The reason has what a dump writes in another way.
+switch() {
+  sql "INSERT INTO feature_changes (id, feature, enabled, reason, admin_id, changed_at)
+       VALUES (gen_random_uuid(), '$1', $2, E'A tab\\t and a \\\\ line\\n', gen_random_uuid(), now())"
+}
+switches() { sql "SELECT string_agg(feature || ' ' || enabled || ' ' || (reason = E'A tab\\t and a \\\\ line\\n'), ', ' ORDER BY changed_at) FROM feature_changes"; }
 archived() { sql "SELECT string_agg(name, ' ' ORDER BY name) FROM customers WHERE archived_at IS NOT NULL"; }
 discard() { on_server "$ANSWERS/server/releases/r1-1/discard-unknown-files.sh" "$ANSWERS/bucket" >"$ANSWERS/discard" 2>&1; }
 
@@ -155,6 +163,7 @@ look || fail "a new server has no backup: $(cat "$ANSWERS/look")"
 # As on a new server, where the database that is replaced has nothing in it.
 restore "$(find "$backups" -name '*Z-nightly.dump')" || { cat "$ANSWERS/restore" >&2; fail "restore.sh does not work on an empty database"; }
 grep -q 'create-admin.sh <email>' "$ANSWERS/restore" || fail "nobody can sign in at /admin after a restore, and restore.sh does not say so: $(cat "$ANSWERS/restore")"
+grep -q 'There is no .*/removed-admins' "$ANSWERS/restore" || fail "nothing says which accounts of the platform were removed, and restore.sh does not say so: $(cat "$ANSWERS/restore")"
 rm "$backups"/*-restore.dump
 sql "INSERT INTO shops (id, name, phone, logo_key, currency, time_zone, status, version, created_at, updated_at)
      VALUES ('$shop', 'Before', '0744123456', '$logo', 'RON', 'Europe/Bucharest', 'ACTIVE', 0, now(), now());
@@ -229,6 +238,10 @@ admin 1
 admin 2
 sql "INSERT INTO push_devices (session_id, user_id, platform, token, updated_at) VALUES ('$shop', '$shop', 'IOS', 'x', now())"
 sql "UPDATE shops SET messages_blocked_at = now() WHERE id = '$closed'"
+# Only as long as no migration makes this table.
+sql "CREATE TABLE IF NOT EXISTS feature_changes (id uuid PRIMARY KEY, feature varchar(30) NOT NULL, enabled boolean NOT NULL,
+       reason varchar(500) NOT NULL, admin_id uuid NOT NULL, changed_at timestamptz NOT NULL)"
+switch SMS true
 night_falls
 wait_for is_saved || fail "nobody made a backup in the night"
 sql "DELETE FROM customer_messages;
@@ -284,8 +297,16 @@ sql "DELETE FROM appointments WHERE kind = 'TIME_OFF' AND right(mechanic_id::tex
      UPDATE appointments SET mechanic_id = NULL WHERE starts_at > now() AND right(mechanic_id::text, 2) IN ('11', '14')"
 # Of the accounts of the platform the first is removed, the second gets another password, and the third is new.
 on_server "$ANSWERS/server/releases/r1-1/create-admin.sh" --remove a1@restore.test >/dev/null || fail "create-admin.sh cannot remove an account"
+# Somebody has edited the list: the id is written in another way, and psql would take the last two lines as its own.
+removed=$ANSWERS/server/removed-admins
+{
+  printf ' %s\r\n\n' "$(tr '[:lower:]' '[:upper:]' <"$removed")"
+  printf '%s\n' marker-edited@restore.test '\.' 'delete from platform_admins;'
+} >"$removed.edited"
+mv "$removed.edited" "$removed"
 sql "UPDATE platform_admins SET password_hash = 'new' WHERE email = 'a2@restore.test'"
 admin 3
+switch SMS false
 share 3
 invite 4 "$shop"
 made INVITATION 00000000-0000-7000-e000-000000000004
@@ -312,10 +333,13 @@ restore "$good" || { cat "$ANSWERS/restore" >&2; fail "restore.sh did not work";
   || fail "after the backup colleagues have lost access and rights, or changed password and address, and after a restore they are: $(team "$shop")"
 [[ $(team "$opened") == 'u21 MECHANIC p21, u22 OWNER p22' ]] || fail "a shop whose owner has become a mechanic has after a restore: $(team "$opened")"
 [[ $(team "$suspended") == 'u31 OWNER inactive gone -, u32 OWNER p32' ]] || fail "a shop whose only owner was erased has after a restore: $(team "$suspended")"
+grep -q 'that are no id, and count for nothing: 3' "$ANSWERS/restore" || fail "the list of removed accounts has three lines that are no id, and restore.sh says: $(cat "$ANSWERS/restore")"
+if grep -q marker-edited "$ANSWERS/restore"; then fail "restore.sh shows a line of the list of removed accounts that can be an address"; fi
 [[ $(admins) == 'a2 new, before x' ]] || fail "one account of the platform was removed after the backup and one has another password, and after a restore there are: $(admins)"
 [[ $(calendar) == '1 nobody, 2 nobody, 3 16, 4 11, 6 16' ]] || fail "after a restore the calendar of colleagues who have lost access is: $(calendar)"
 [[ $(open_links) == '1, 1, 14' ]] || fail "links, invitations and new passwords that work after a restore: $(open_links)"
 [[ $(archived) == 'leaves returns' ]] || fail "one customer was archived after the backup, and after a restore these are: $(archived)"
+[[ $(switches) == 'SMS true true, SMS false true' ]] || fail "a feature was switched off after the backup, and after a restore there are: $(switches)"
 [[ $(sql "SELECT count(*) FROM platform_admin_sessions") == 0 ]] || fail "sessions of platform admins from the backup are open again"
 since_then="closed SUSPENDED $day, opened ACTIVE open, suspended SUSPENDED open"
 [[ $(states) == "$since_then" ]] || fail "after a restore the shops are: $(states)"
@@ -382,12 +406,40 @@ night_falls
 sql "ALTER ROLE backup PASSWORD 'another'"
 night_falls
 wait_for is_missed || fail "a night without a backup goes unnoticed"
-grep -q 'There is no backup of this night' "$ANSWERS/look" || fail "nobody says why there is no backup: $(cat "$ANSWERS/look")"
+grep -q 'The database is not saved' "$ANSWERS/look" || fail "nobody says why there is no backup: $(cat "$ANSWERS/look")"
 [[ -z $(nightly) ]] || fail "a night that failed left a file that looks like a backup"
 sql "ALTER ROLE backup PASSWORD 'x'"
 wait_for look || fail "after a night that failed, nobody tries again"
 [[ -n $(nightly) ]] || fail "the backups are said to be fine, but there is none"
-ok "a night without a backup is noticed, and the next hour tries again"
+ok "a time without a backup is noticed, and the next try comes soon"
+
+# --- Every four hours ---
+
+# Puts the clock of the container to <hours> and <minutes> after 01:00 UTC of tomorrow.
+tomorrow=$((($(date +%s) / 86400 + 1) * 86400 + 3600))
+clock_to() { echo $((tomorrow + $1 * 3600 + $2 * 60 - $(date +%s))) >"$ANSWERS/ahead"; }
+day=$(date -u -r "$tomorrow" +%Y%m%d 2>/dev/null || date -u -d "@$tomorrow" +%Y%m%d)
+# Hour and kind of all that were made tomorrow, and after that.
+made_tomorrow() { find "$backups" -name "$day*" -o -name "*Z-between.dump" | sed 's|.*/||' | sort | sed "s/^${day}T\(..\)....Z-/\1 /; s/\.dump//" | paste -s -d , -; }
+has_made() { [[ $(made_tomorrow) == "$1" ]]; }
+find "$backups" -name '*Z-between.dump' -delete
+clock_to 0 5
+wait_for has_made '01 nightly' || fail "after 01:00 there are: $(made_tomorrow)"
+clock_to 3 55
+sleep 3
+has_made '01 nightly' || fail "before 05:00 there are: $(made_tomorrow)"
+clock_to 4 5
+wait_for has_made '01 nightly,05 between' || fail "after 05:00 there are: $(made_tomorrow)"
+clock_to 20 5
+wait_for has_made '01 nightly,05 between,21 between' || fail "after a server was away until 21:00 there are: $(made_tomorrow)"
+clock_to 76 10
+wait_for has_made '01 nightly,21 between' || fail "of those between, the ones of the last three days are: $(made_tomorrow)"
+find "$backups" -newer "$ANSWERS/evening" \( -name '*Z-between.dump' -o -name '*Z-nightly.dump' \) -delete
+# What was sent tomorrow is not the last one of today.
+rm -f "$ANSWERS/server/outgoing/sent" "$ANSWERS/server/outgoing/encrypted"
+echo 0 >"$ANSWERS/ahead"
+wait_for look || fail "with the right clock again, nobody makes backups: $(cat "$ANSWERS/look")"
+ok "the database is saved every four hours, the one of the night stays, and the others go after three days"
 
 # --- Old ones go ---
 

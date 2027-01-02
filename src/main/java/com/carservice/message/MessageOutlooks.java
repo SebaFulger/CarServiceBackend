@@ -45,6 +45,7 @@ class MessageOutlooks {
     private final ShopSettingsRepository settings;
     private final ShopRepository shops;
     private final Channels channels;
+    private final Barriers barriers;
     private final WhatToTell whatToTell;
     private final MessageLimits limits;
     private final MessageWriter writer;
@@ -59,6 +60,7 @@ class MessageOutlooks {
             ShopSettingsRepository settings,
             ShopRepository shops,
             Channels channels,
+            Barriers barriers,
             WhatToTell whatToTell,
             MessageLimits limits,
             MessageWriter writer,
@@ -71,6 +73,7 @@ class MessageOutlooks {
         this.settings = settings;
         this.shops = shops;
         this.channels = channels;
+        this.barriers = barriers;
         this.whatToTell = whatToTell;
         this.limits = limits;
         this.writer = writer;
@@ -83,7 +86,7 @@ class MessageOutlooks {
         Customer customer =
                 customers.findById(customerId).orElseThrow(() -> new ApiException(ErrorCode.CUSTOMER_NOT_FOUND));
         Shop shop = shops.findById(me.shopId()).orElseThrow();
-        Way way = Barriers.wayOf(shop, settings.find().orElse(null), channels.reachOf(customer), null);
+        Way way = barriers.wayOf(shop, settings.find().orElse(null), channels.reachOf(customer), null);
         return new CustomerReachResponse(
                 way.isOpen() ? way.channel() : null,
                 way.barrier(),
@@ -111,7 +114,7 @@ class MessageOutlooks {
         return new VehicleOutlookResponse(needs.stream()
                 .map(need -> {
                     boolean open =
-                            Barriers.wayOf(shop, chosen, reach, need.kind()).isOpen();
+                            barriers.wayOf(shop, chosen, reach, need.kind()).isOpen();
                     NextReminder next = !open
                             ? null
                             : whatToTell

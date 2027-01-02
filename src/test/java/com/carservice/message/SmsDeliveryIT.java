@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.carservice.common.time.SqlTime;
+import com.carservice.feature.FeatureSwitches;
 import com.carservice.mail.Mailer;
 import com.carservice.mail.Mailers;
 import com.carservice.shop.ShopRepository;
@@ -102,6 +103,9 @@ class SmsDeliveryIT {
 
     @Autowired
     private Mailbox mailbox;
+
+    @Autowired
+    private FeatureSwitches switches;
 
     @Autowired
     private TestClock clock;
@@ -1086,7 +1090,7 @@ class SmsDeliveryIT {
 
     /** One of its own, so that its pause ends with the test. */
     private MessageJob instance(Mailer itsMailer) {
-        return new MessageJob(planner, queue, outbox, itsMailer, Optional.of(sms), numbers, shopRows, clock);
+        return new MessageJob(planner, queue, outbox, itsMailer, Optional.of(sms), numbers, shopRows, switches, clock);
     }
 
     private void assertNeverLeavesAgain(int asked) {

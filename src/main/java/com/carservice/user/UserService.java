@@ -6,6 +6,7 @@ import com.carservice.audit.AuditSubject;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.paging.PageResponse;
+import com.carservice.legal.TermsService;
 import com.carservice.mail.EmailQueue;
 import com.carservice.shop.ShopRepository;
 import com.carservice.tenancy.SignedInUser;
@@ -22,6 +23,7 @@ class UserService {
 
     private final UserRepository users;
     private final ShopRepository shops;
+    private final TermsService terms;
     private final InvitationService invitations;
     private final EmailQueue emails;
     private final AuditLog auditLog;
@@ -31,6 +33,7 @@ class UserService {
     UserService(
             UserRepository users,
             ShopRepository shops,
+            TermsService terms,
             InvitationService invitations,
             EmailQueue emails,
             AuditLog auditLog,
@@ -38,6 +41,7 @@ class UserService {
             Clock clock) {
         this.users = users;
         this.shops = shops;
+        this.terms = terms;
         this.invitations = invitations;
         this.emails = emails;
         this.auditLog = auditLog;
@@ -48,7 +52,7 @@ class UserService {
     @Transactional(readOnly = true)
     CurrentUserResponse getCurrent(SignedInUser me) {
         return CurrentUserResponse.from(
-                find(me.userId()), shops.findById(me.shopId()).orElseThrow());
+                find(me.userId()), shops.findById(me.shopId()).orElseThrow(), terms.versionToAskFor(me.role()));
     }
 
     @Transactional

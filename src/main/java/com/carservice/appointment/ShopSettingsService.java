@@ -26,6 +26,7 @@ class ShopSettingsService {
     private final OpeningDayRepository days;
     private final ShopRepository shops;
     private final SmsCount sms;
+    private final ShopBarriers barriers;
     private final AuditLog auditLog;
     private final Clock clock;
 
@@ -34,12 +35,14 @@ class ShopSettingsService {
             OpeningDayRepository days,
             ShopRepository shops,
             SmsCount sms,
+            ShopBarriers barriers,
             AuditLog auditLog,
             Clock clock) {
         this.settings = settings;
         this.days = days;
         this.shops = shops;
         this.sms = sms;
+        this.barriers = barriers;
         this.auditLog = auditLog;
         this.clock = clock;
     }
@@ -91,7 +94,7 @@ class ShopSettingsService {
     }
 
     private ShopSettingsResponse answer(Shop shop, List<OpeningHours> hours, List<NoticeKind> notices, int version) {
-        return new ShopSettingsResponse(hours, notices, sms.usageOf(shop.getId()), version, MessageBarrier.of(shop));
+        return new ShopSettingsResponse(hours, notices, sms.usageOf(shop.getId()), version, barriers.of(shop));
     }
 
     private static void requirePossible(List<OpeningHours> hours) {

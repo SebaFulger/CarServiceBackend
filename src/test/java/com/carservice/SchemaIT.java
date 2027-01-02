@@ -39,7 +39,9 @@ class SchemaIT {
             "appointments",
             "opening_hours",
             "shop_settings",
-            "customer_messages");
+            "customer_messages",
+            "feature_changes",
+            "terms_acceptances");
 
     /** Each car with its customer and its mileage, and each job with its total, which its lines have to add up to. */
     private static final String CARS = """
@@ -242,7 +244,7 @@ class SchemaIT {
                         SELECT relname FROM pg_class t
                         WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace
                           AND relname NOT IN ('shops', 'login_throttles', 'registrations', 'outgoing_emails',
-                                              'stored_object_deletions', 'erasures', 'push_devices', 'platform_admins', 'platform_admin_sessions',
+                                              'stored_object_deletions', 'erasures', 'push_devices', 'platform_admins', 'platform_admin_sessions', 'feature_changes',
                                               'flyway_schema_history')
                           AND\s""" + condition)
                 .query(String.class)

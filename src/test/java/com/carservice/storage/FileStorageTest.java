@@ -17,6 +17,8 @@ import static org.mockito.Mockito.when;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.web.SentFile;
+import com.carservice.feature.Feature;
+import com.carservice.feature.FeatureSwitches;
 import com.carservice.support.SentFiles;
 import com.carservice.support.TestFiles;
 import java.time.Duration;
@@ -39,11 +41,13 @@ class FileStorageTest {
     private final ObjectStore objects = mock();
     private final VirusScanner scanner = mock();
     private final ScheduledDeletions deletions = mock();
+    private final FeatureSwitches switches = mock();
     private final SentFile photo = SentFiles.of("image/jpeg", TestFiles.jpeg());
 
     @BeforeEach
     void decideAboutTheScanner() {
         when(scanner.isConfigured()).thenReturn(true);
+        when(switches.isOn(Feature.UPLOADS)).thenReturn(true);
         when(deletions.schedule(any(), any())).thenReturn(DUE);
     }
 
@@ -121,6 +125,17 @@ class FileStorageTest {
         verifyNoInteractions(objects, deletions);
     }
 
+    /** What is there can be opened all the same. */
+    @Test
+    void takesNothingWhileUploadsAreSwitchedOff() {
+        when(switches.isOn(Feature.UPLOADS)).thenReturn(false);
+        when(objects.addressOf("shop/file")).thenReturn("https://files.example/shop/file");
+
+        assertThat(storage(SETTINGS).areOpen()).isFalse();
+        assertRefused(ErrorCode.UPLOADS_UNAVAILABLE, () -> storage(SETTINGS).store(SHOP, photo, FileType.JPEG));
+        assertThat(storage(SETTINGS).addressOf("shop/file")).isPresent();
+    }
+
     @Test
     void savesNoRowForAFileThatIsBeingDeleted() {
         var stored = new StoredFile(UUID.randomUUID(), "shop/file", DUE);
@@ -164,7 +179,7 @@ class FileStorageTest {
     }
 
     private FileStorage storage(StorageProperties settings) {
-        return new FileStorage(objects, scanner, deletions, settings);
+        return new FileStorage(objects, scanner, deletions, settings, switches);
     }
 
     private static void assertRefused(ErrorCode code, Executable call) {

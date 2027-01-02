@@ -40,6 +40,11 @@ public final class Messenger {
         }
     }
 
+    /** One run of the job, whatever it leaves behind. */
+    public void sendOnce() {
+        job.sendDue();
+    }
+
     public void planAndSend(UUID shop) {
         planFor(shop);
         send();

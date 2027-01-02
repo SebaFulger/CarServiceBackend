@@ -1,6 +1,9 @@
 package com.carservice.sms;
 
+import com.carservice.legal.Processor;
+import com.carservice.legal.UsedProcessors;
 import com.carservice.mail.Mailer;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -16,6 +19,12 @@ class SmsConfig {
     @ConditionalOnProperty(name = PROVIDER, havingValue = SmsProperties.SMSAPI)
     SmsGateway smsApi(SmsProperties settings, JsonMapper json) {
         return new SmsApi(settings, json);
+    }
+
+    /** The stand-in hands nothing to anybody. */
+    @Bean
+    UsedProcessors smsProcessor(SmsProperties settings) {
+        return () -> settings.provider().equals(SmsProperties.SMSAPI) ? Set.of(Processor.SMS) : Set.of();
     }
 
     /** Never on a server: customers would get nothing, and their shops would read that they did. */

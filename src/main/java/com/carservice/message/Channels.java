@@ -4,8 +4,11 @@ import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
 
 import com.carservice.appointment.MessageBarrier;
+import com.carservice.common.MailboxKey;
 import com.carservice.customer.Customer;
 import com.carservice.customer.CustomerRepository;
+import com.carservice.feature.Feature;
+import com.carservice.feature.FeatureSwitches;
 import com.carservice.sms.MobileNumber;
 import com.carservice.sms.SmsGateway;
 import java.util.HashMap;
@@ -27,16 +30,22 @@ class Channels {
 
     private final CustomerRepository customers;
     private final CustomerMessageRepository messages;
-    private final boolean smsAvailable;
+    private final boolean smsConfigured;
+    private final FeatureSwitches switches;
 
-    Channels(CustomerRepository customers, CustomerMessageRepository messages, Optional<SmsGateway> sms) {
+    Channels(
+            CustomerRepository customers,
+            CustomerMessageRepository messages,
+            Optional<SmsGateway> sms,
+            FeatureSwitches switches) {
         this.customers = customers;
         this.messages = messages;
-        this.smsAvailable = sms.isPresent();
+        this.smsConfigured = sms.isPresent();
+        this.switches = switches;
     }
 
     boolean haveSms() {
-        return smsAvailable;
+        return smsConfigured && switches.isOn(Feature.SMS);
     }
 
     Reach reachOf(Customer customer) {
@@ -55,10 +64,11 @@ class Channels {
     private Map<UUID, Reach> reachOf(List<Customer> some) {
         Set<String> refused = messages.findRefused(
                 some.stream().flatMap(Channels::addressesOf).collect(toSet()));
-        return some.stream().collect(toMap(Customer::getId, customer -> reachOf(customer, refused)));
+        boolean smsAvailable = haveSms();
+        return some.stream().collect(toMap(Customer::getId, customer -> reachOf(customer, refused, smsAvailable)));
     }
 
-    private Reach reachOf(Customer customer, Set<String> refused) {
+    private static Reach reachOf(Customer customer, Set<String> refused, boolean smsAvailable) {
         String email = customer.agreesToEmail() ? customer.getEmail() : null;
         String phone = smsAvailable && customer.agreesToSms() ? customer.getPhone() : null;
         String mobile = mobileOf(phone).orElse(null);
@@ -68,7 +78,7 @@ class Channels {
                 refusalOf(customer),
                 customer.prefersSms(),
                 email,
-                email != null && refused.contains(email),
+                email != null && refused.contains(MailboxKey.of(email)),
                 !smsAvailable && email == null && customer.agreesToSms() && customer.getPhone() != null,
                 phone,
                 phoneRefused,
@@ -83,9 +93,10 @@ class Channels {
         return customer.getMessagesStoppedAt() == null ? MessageBarrier.NO_CONSENT : MessageBarrier.STOPPED;
     }
 
-    /** As a message has them: an email as it is stored, in small letters, and a phone as {@link MobileNumber} writes it. */
+    /** To compare with those of messages: an email as {@link MailboxKey} has it, and a phone as {@link MobileNumber} writes it. */
     private static Stream<String> addressesOf(Customer customer) {
-        return Stream.concat(Stream.ofNullable(customer.getEmail()), mobileOf(customer.getPhone()).stream());
+        return Stream.concat(
+                Stream.ofNullable(customer.getEmail()).map(MailboxKey::of), mobileOf(customer.getPhone()).stream());
     }
 
     private static Optional<String> mobileOf(@Nullable String phone) {

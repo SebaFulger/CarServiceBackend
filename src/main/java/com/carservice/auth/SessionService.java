@@ -6,6 +6,7 @@ import com.carservice.audit.AuditSubject;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.erasure.ShopClosed;
+import com.carservice.legal.TermsService;
 import com.carservice.mail.EmailQueue;
 import com.carservice.shop.Shop;
 import com.carservice.shop.ShopRepository;
@@ -44,6 +45,7 @@ class SessionService {
     private final AccountLinkRepository links;
     private final UserRepository users;
     private final ShopRepository shops;
+    private final TermsService terms;
     private final AccessTokens accessTokens;
     private final EmailQueue emails;
     private final AuditLog auditLog;
@@ -56,6 +58,7 @@ class SessionService {
             AccountLinkRepository links,
             UserRepository users,
             ShopRepository shops,
+            TermsService terms,
             AccessTokens accessTokens,
             EmailQueue emails,
             AuditLog auditLog,
@@ -66,6 +69,7 @@ class SessionService {
         this.links = links;
         this.users = users;
         this.shops = shops;
+        this.terms = terms;
         this.accessTokens = accessTokens;
         this.emails = emails;
         this.auditLog = auditLog;
@@ -220,7 +224,7 @@ class SessionService {
                 accessTokens.lifetime(),
                 next.text(),
                 Duration.between(now, expiresAt),
-                CurrentUserResponse.from(user, shop));
+                CurrentUserResponse.from(user, shop, terms.versionToAskFor(user.getRole())));
     }
 
     private static ApiException ended() {

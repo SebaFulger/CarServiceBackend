@@ -21,6 +21,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -148,6 +149,71 @@ class SharedAddressIT {
                         .query(Long.class)
                         .single())
                 .isEqualTo(452);
+    }
+
+    /** The seven of the audit, where 8 emails arrived on a day, and six of them still agreed after the stop. */
+    @Test
+    void takesOneMailboxForOneHoweverItIsSpelled() {
+        String name = "ana" + UUID.randomUUID().toString().substring(0, 8);
+        List<UUID> spellings = Stream.of(
+                        "%s@gmail.com",
+                        "a.%s@gmail.com",
+                        "a%s@gmail.com",
+                        "a.%s+1@gmail.com",
+                        "a%s+2@gmail.com",
+                        "a.%s@googlemail.com",
+                        "A.%s+x@GoogleMail.com")
+                .map(spelling -> add(with(
+                        with(with(newCustomer(), "email", spelling.replace("%s", name)), "phone", Bodies.newPhone()),
+                        "smsConsent",
+                        false)))
+                .toList();
+        List<UUID> same = spellings.subList(1, spellings.size());
+        UUID firstCar = null;
+        for (UUID customer : same) {
+            UUID car = addCar(customer);
+            addCar(customer);
+            firstCar = firstCar == null ? car : firstCar;
+        }
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(jdbc.sql("SELECT count(*) FROM customer_messages WHERE shop_id = ? AND status = 'SENT'")
+                        .param(owner.shopId())
+                        .query(Long.class)
+                        .single())
+                .isEqualTo(5);
+
+        String token = messenger.sendALink(owner.shopId(), same.getFirst(), firstCar);
+        stop(token).expect(204);
+
+        assertThat(same).allMatch(customer -> get(customer).has("messagesStoppedAt"));
+        assertThat(get(spellings.getFirst()).has("messagesStoppedAt")).isFalse();
+        assertThat(get(same.getLast()).get("email").stringValue()).contains("+x@");
+    }
+
+    @Test
+    void writesNoMoreToAnotherSpellingOfAMailboxThatWasRefused() {
+        String name = "dan" + UUID.randomUUID().toString().substring(0, 8);
+        String refused = name + "@gmail.com";
+        addCar(shops.addCustomerWithEmail(owner, refused));
+        server.refuse(refused, "550 5.1.1 unknown");
+        messenger.planAndSend(owner.shopId());
+        server.takeAgain(refused);
+
+        UUID again = shops.addCustomerWithEmail(owner, "d." + name.substring(1) + "+itp@gmail.com");
+        addCar(again);
+        messenger.planAndSend(owner.shopId());
+
+        assertThat(api.get("/customers/" + again + "/reach")
+                        .as(owner)
+                        .send()
+                        .expect(200)
+                        .json()
+                        .get("barrier")
+                        .stringValue())
+                .isEqualTo("ADDRESS_REFUSED");
+        assertThat(mailbox.unopened("d." + name.substring(1) + "+itp@gmail.com"))
+                .isEmpty();
     }
 
     @Test

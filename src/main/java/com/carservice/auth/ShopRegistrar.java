@@ -5,6 +5,7 @@ import com.carservice.audit.AuditLog;
 import com.carservice.audit.AuditSubject;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
+import com.carservice.legal.TermsService;
 import com.carservice.mail.EmailKind;
 import com.carservice.mail.EmailQueue;
 import com.carservice.shop.Shop;
@@ -23,6 +24,7 @@ class ShopRegistrar {
     private final EmailQueue emails;
     private final ShopRepository shops;
     private final UserRepository users;
+    private final TermsService terms;
     private final AuditLog auditLog;
 
     ShopRegistrar(
@@ -30,11 +32,13 @@ class ShopRegistrar {
             EmailQueue emails,
             ShopRepository shops,
             UserRepository users,
+            TermsService terms,
             AuditLog auditLog) {
         this.registrations = registrations;
         this.emails = emails;
         this.shops = shops;
         this.users = users;
+        this.terms = terms;
         this.auditLog = auditLog;
     }
 
@@ -51,6 +55,7 @@ class ShopRegistrar {
                 registrations.take(tokenHash).orElseThrow(() -> new ApiException(ErrorCode.LINK_NOT_VALID));
         Shop shop = shops.save(new Shop(confirmed.id(), chosen.shopName(), chosen.language()));
         User owner = users.save(new User(confirmed.email(), chosen.fullName(), passwordHash, Role.OWNER));
+        terms.noteForNewShop(owner.getId(), chosen.acceptedTerms());
         emails.forgetSentTo(confirmed.email());
         auditLog.recordChange(
                 owner.getId(), AuditAction.CREATED, AuditSubject.SHOP, shop.getId(), null, shop.details());

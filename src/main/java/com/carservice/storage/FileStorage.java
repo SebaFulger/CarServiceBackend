@@ -4,6 +4,9 @@ import com.carservice.common.Ids;
 import com.carservice.common.error.ApiException;
 import com.carservice.common.error.ErrorCode;
 import com.carservice.common.web.SentFile;
+import com.carservice.feature.Feature;
+import com.carservice.feature.FeatureSwitches;
+import com.carservice.feature.Uploads;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.time.Duration;
@@ -25,7 +28,7 @@ import org.springframework.util.unit.DataSize;
  * from a request. It says nothing about anyone, and an address made from it opens that one file for a few minutes.
  */
 @Component
-public class FileStorage {
+public class FileStorage implements Uploads {
 
     private static final Logger log = LoggerFactory.getLogger(FileStorage.class);
 
@@ -33,24 +36,39 @@ public class FileStorage {
     private final VirusScanner scanner;
     private final ScheduledDeletions deletions;
     private final StorageProperties settings;
+    private final FeatureSwitches switches;
 
-    FileStorage(ObjectStore objects, VirusScanner scanner, ScheduledDeletions deletions, StorageProperties settings) {
+    FileStorage(
+            ObjectStore objects,
+            VirusScanner scanner,
+            ScheduledDeletions deletions,
+            StorageProperties settings,
+            FeatureSwitches switches) {
         this.objects = objects;
         this.scanner = scanner;
         this.deletions = deletions;
         this.settings = settings;
-        if (!isOpen()) {
+        this.switches = switches;
+        if (!isSetUp()) {
             log.warn("Uploads are off. They need APP_STORAGE_ENDPOINT and APP_SCANNER, see README.md");
         }
     }
 
-    private boolean isOpen() {
+    private boolean isSetUp() {
         return settings.isConfigured() && scanner.isConfigured();
     }
 
-    /** @throws ApiException with UPLOADS_UNAVAILABLE without a storage, or if nobody has decided about the scanner */
+    @Override
+    public boolean areOpen() {
+        return isSetUp() && switches.isOn(Feature.UPLOADS);
+    }
+
+    /**
+     * @throws ApiException with UPLOADS_UNAVAILABLE without a storage, if nobody has decided about the scanner, or while a
+     *     platform admin has switched uploads off
+     */
     public void requireOpen() {
-        if (!isOpen()) {
+        if (!areOpen()) {
             throw new ApiException(ErrorCode.UPLOADS_UNAVAILABLE);
         }
     }

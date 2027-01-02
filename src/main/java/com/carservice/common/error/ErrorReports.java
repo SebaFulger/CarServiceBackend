@@ -17,7 +17,6 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
-import org.springframework.util.StringUtils;
 
 /**
  * Tells Sentry where an error happened. What it said stays in the log, because messages quote what people typed.
@@ -35,7 +34,7 @@ class ErrorReports {
 
     @PostConstruct
     void start() {
-        if (StringUtils.hasText(settings.dsn())) {
+        if (settings.areOn()) {
             startSentry(settings.dsn());
             reportLoggedErrors();
         }

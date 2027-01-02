@@ -56,6 +56,8 @@ servers:
 security:
   - bearerAuth: []
 tags:
+  - name: platform
+    description: What anyone may know about this server
   - name: auth
     description: Registration and sessions
   - name: users
@@ -90,6 +92,64 @@ tags:
     description: Platform admins. Their accounts, tokens and tables have nothing to do with the shops'.
 
 paths:
+  /health:
+    get:
+      tags: [platform]
+      operationId: getHealth
+      summary: Whether the API and its database answer
+      description: |
+        For a monitor outside of the server. 204 is the only good answer: without the database it is a 500, and without the API
+        a 502 from the proxy. Says nothing else, neither a version nor what is wrong. `HEAD` works as well.
+      security: []
+      responses:
+        "204": { description: Both answer }
+        default: { $ref: "#/components/responses/Error" }
+
+  /features:
+    get:
+      tags: [platform]
+      operationId: getFeatures
+      summary: What can be used right now
+      description: |
+        So that a page can say so before somebody fills in a form or takes a photo. Ask when the page opens, and do not keep the
+        answer for longer than a minute. If this request fails, show the page as if everything were on: the operation itself
+        still refuses.
+      security: []
+      responses:
+        "200":
+          description: Features
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Features" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /legal/{document}:
+    get:
+      tags: [platform]
+      operationId: getLegalDocument
+      summary: Terms, privacy policy, processing agreement or cookies
+      description: |
+        The text as it counts now, with the operator and the companies that work for it as this server is configured. The apps
+        show it from here too, so that an old app never shows an old text. Web pages, the same in the apps: `/terms`,
+        `/privacy`, `/data-processing`, `/cookies`.
+      security: []
+      parameters:
+        - name: document
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/LegalDocumentKind" }
+        - name: language
+          in: query
+          required: true
+          schema: { $ref: "#/components/schemas/Language" }
+      responses:
+        "200":
+          description: Document
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LegalDocument" }
+        default: { $ref: "#/components/responses/Error" }
+
   /auth/register:
     post:
       tags: [auth]
@@ -100,6 +160,8 @@ paths:
         nothing about the shop or the person is asked: anyone can name any address. The email that follows either has a
         link, valid for 48 hours, or says that the address already has an account. Every link that was sent works until
         one of them has been used. After three in an hour, no other email follows, but those three still work.
+
+        403 `REGISTRATION_CLOSED` while a platform admin has switched off new shops, whatever the email.
       security: []
       requestBody:
         required: true
@@ -108,6 +170,7 @@ paths:
             schema: { $ref: "#/components/schemas/RegisterRequest" }
       responses:
         "202": { description: An email is on its way }
+        "403": { $ref: "#/components/responses/Forbidden" }
         default: { $ref: "#/components/responses/Error" }
 
   /auth/register/lookup:
@@ -117,7 +180,8 @@ paths:
       summary: The address behind a link for a new shop
       description: |
         Called from a button on the page behind the link, because mail scanners open links by themselves. 404
-        `LINK_NOT_VALID` also if the email has got an account in the meantime.
+        `LINK_NOT_VALID` also if the email has got an account in the meantime. 403 `REGISTRATION_CLOSED` while new shops are
+        switched off, before the link is looked at. It works again afterwards, if its 48 hours are not over.
       security: []
       requestBody:
         required: true
@@ -130,6 +194,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/RegistrationPreview" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         default: { $ref: "#/components/responses/Error" }
 
@@ -140,7 +205,7 @@ paths:
       summary: Create the shop and its first owner
       description: |
         The names and the password come from whoever reads the mailbox, and from nobody else. Does not sign in. 404 `LINK_NOT_VALID` also if the email has got an account in the meantime,
-        which is what the first of several links does to the others.
+        which is what the first of several links does to the others. 403 `REGISTRATION_CLOSED` as in `lookUpRegistration`.
       security: []
       requestBody:
         required: true
@@ -149,6 +214,7 @@ paths:
             schema: { $ref: "#/components/schemas/ConfirmRegistrationRequest" }
       responses:
         "204": { description: Shop and owner created }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         default: { $ref: "#/components/responses/Error" }
 
@@ -743,6 +809,24 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ShopSettings" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /shop/terms:
+    put:
+      tags: [shop]
+      operationId: acceptTerms
+      summary: Accept the terms and the processing agreement for the shop
+      description: |
+        Roles: OWNER. For the version in `termsToAccept` of `CurrentUser`. Once is enough for a shop, whichever owner it was, and a
+        second time changes nothing. 409 `STALE_VERSION` if another version counts by now, or none: load the user again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AcceptTermsRequest" }
+      responses:
+        "204": { description: Accepted }
         "409": { $ref: "#/components/responses/Conflict" }
         default: { $ref: "#/components/responses/Error" }
 
@@ -1532,6 +1616,9 @@ paths:
 
         For every customer of this shop with the address that the message went to, or with the email or phone of its customer: it
         is a person who says no, whatever the shop has noted them as.
+
+        429 `RATE_LIMITED` also if another stop for the same shop takes too long. Some of the customers are stopped by then, and
+        the same link does the rest when it is pressed again.
       security: []
       requestBody:
         required: true
@@ -1541,6 +1628,7 @@ paths:
       responses:
         "204": { description: No more messages }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         default: { $ref: "#/components/responses/Error" }
 
   /today:
@@ -1843,7 +1931,8 @@ paths:
         - 404 `VEHICLE_NOT_FOUND`, or `SERVICE_RECORD_NOT_FOUND` also if the job belongs to another vehicle.
         - 409 `STORAGE_FULL`: the shop has used its 5 GB, or more than 10 GB of its deleted files still wait for their 30
           days.
-        - 503 `UPLOADS_UNAVAILABLE`: the storage or the scanner does not answer, or is not configured.
+        - 503 `UPLOADS_UNAVAILABLE`: the storage or the scanner does not answer or is not configured, or a platform admin has
+          switched uploads off. An app keeps the photo and tries again later.
 
         Renew the access token first if it has less than a minute left. nginx refuses an expired one while the file is
         still being sent, and Safari then reports a network error instead of the 401.
@@ -2396,6 +2485,54 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         default: { $ref: "#/components/responses/Error" }
 
+  /admin/features:
+    get:
+      tags: [admin]
+      operationId: listFeatures
+      summary: What can be switched off for everybody
+      description: |
+        All of them, in the order of `Feature`. `enabled` says what an admin allows. A feature without its settings on the server,
+        such as SMS without a provider, stays off whatever this says.
+      security:
+        - adminToken: []
+      responses:
+        "200":
+          description: Features
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/FeatureState" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/features/{feature}:
+    put:
+      tags: [admin]
+      operationId: switchFeature
+      summary: Switch a feature off or on for everybody
+      description: |
+        Counts within 10 seconds on every instance, without a deploy. What is already so stays as it is, and the reason is not
+        noted then. If two admins differ at the same moment, the last one counts and both are in `changes`.
+      security:
+        - adminToken: []
+      parameters:
+        - name: feature
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/Feature" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SwitchFeatureRequest" }
+      responses:
+        "200":
+          description: As it is now
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FeatureState" }
+        default: { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2449,7 +2586,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/ApiError" }
     Forbidden:
-      description: "`FORBIDDEN`, `CSRF_FAILED`, `ACCOUNT_DISABLED`, `SHOP_SUSPENDED` or `SHOP_CLOSED`"
+      description: "`FORBIDDEN`, `CSRF_FAILED`, `ACCOUNT_DISABLED`, `SHOP_SUSPENDED`, `SHOP_CLOSED` or `REGISTRATION_CLOSED`"
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ApiError" }
@@ -2484,6 +2621,113 @@ components:
           schema: { $ref: "#/components/schemas/ApiError" }
 
   schemas:
+    Features:
+      type: object
+      required: [registration, uploads]
+      properties:
+        registration: { type: boolean, description: Whether new shops can be made. }
+        uploads: { type: boolean, description: "Whether photos, documents and logos can be sent. Files that are there can be read either way." }
+
+    LegalDocumentKind:
+      type: string
+      enum: [TERMS, PRIVACY, DATA_PROCESSING, COOKIES]
+
+    LegalDocument:
+      type: object
+      required: [document, version, draft, title, sections]
+      properties:
+        document: { $ref: "#/components/schemas/LegalDocumentKind" }
+        version: { type: string, format: date, description: The day from which this text counts. }
+        draft:
+          type: boolean
+          description: |
+            No lawyer has approved this version yet, or the server does not say who the operator is. The page says so above the text,
+            and nobody is asked to accept it.
+        title: { type: string }
+        sections:
+          type: array
+          items: { $ref: "#/components/schemas/LegalSection" }
+
+    LegalSection:
+      type: object
+      required: [blocks]
+      properties:
+        heading: { type: string, description: Left out for what stands before the first heading. }
+        blocks:
+          type: array
+          items: { $ref: "#/components/schemas/LegalBlock" }
+
+    LegalBlock:
+      type: object
+      description: |
+        Plain text, never HTML. `PARAGRAPH` has `text`, `LIST` has `items`, `TABLE` has `header` and `rows`, each row with as many
+        cells as the header.
+      required: [kind]
+      properties:
+        kind: { $ref: "#/components/schemas/LegalBlockKind" }
+        text: { type: string }
+        items:
+          type: array
+          items: { type: string }
+        header:
+          type: array
+          items: { type: string }
+        rows:
+          type: array
+          items:
+            type: array
+            items: { type: string }
+
+    LegalBlockKind:
+      type: string
+      enum: [PARAGRAPH, LIST, TABLE]
+
+    AcceptTermsRequest:
+      type: object
+      required: [version]
+      properties:
+        version: { type: string, format: date }
+
+    Feature:
+      type: string
+      description: |
+        What a platform admin can switch off for all shops at once.
+
+        - `REGISTRATION`: new shops. Off, `registerShop`, `lookUpRegistration` and `confirmRegistration` answer 403
+          `REGISTRATION_CLOSED`. Colleagues can still be invited.
+        - `CUSTOMER_MESSAGES`: all messages to customers. Off, every shop has the barrier `PAUSED`.
+        - `SMS`: off, as if the server had no provider. Who has agreed to email gets that.
+        - `UPLOADS`: off, as if the server had no storage for new files. Those that are there can be read.
+        - `PHONE_NOTIFICATIONS`: notifications to colleagues. Off, none leaves and none comes later. The pages have it all.
+      enum: [REGISTRATION, CUSTOMER_MESSAGES, SMS, UPLOADS, PHONE_NOTIFICATIONS]
+
+    FeatureState:
+      type: object
+      required: [feature, enabled, changes]
+      properties:
+        feature: { $ref: "#/components/schemas/Feature" }
+        enabled: { type: boolean, description: True until somebody switches it off for the first time. }
+        changes:
+          type: array
+          description: The last ten, newest first.
+          items: { $ref: "#/components/schemas/FeatureChange" }
+
+    FeatureChange:
+      type: object
+      required: [enabled, reason, changedAt]
+      properties:
+        enabled: { type: boolean }
+        reason: { type: string }
+        changedAt: { type: string, format: date-time }
+        changedBy: { type: string, description: Email of the platform admin. Left out if the account is gone. }
+
+    SwitchFeatureRequest:
+      type: object
+      required: [enabled, reason]
+      properties:
+        enabled: { type: boolean }
+        reason: { type: string, minLength: 3, maxLength: 500, description: Only platform admins read it. }
+
     ApiError:
       type: object
       required: [status, code, message, fieldErrors, requestId]
@@ -2512,6 +2756,7 @@ components:
         - ACCOUNT_DISABLED
         - SHOP_SUSPENDED
         - SHOP_CLOSED
+        - REGISTRATION_CLOSED
         - NOT_FOUND
         - CUSTOMER_NOT_FOUND
         - VEHICLE_NOT_FOUND
@@ -2619,6 +2864,12 @@ components:
       required: [email]
       properties:
         email: { type: string }
+        termsVersion:
+          type: string
+          format: date
+          description: |
+            The version of the terms and the processing agreement that the owner has to accept with a tick. Left out as long as the
+            texts are a draft: then the page only links to them.
 
     ConfirmRegistrationRequest:
       type: object
@@ -2631,6 +2882,12 @@ components:
         language:
           description: Of the shop to begin with.
           $ref: "#/components/schemas/Language"
+        acceptedTerms:
+          type: string
+          format: date
+          description: |
+            `termsVersion` of `RegistrationPreview`, if the owner has ticked it. Without it, or with another version than the one that
+            counts now, the shop is created as well, and the owner is asked after signing in (`termsToAccept`).
 
     LinkRequest:
       type: object
@@ -2721,6 +2978,12 @@ components:
         role: { $ref: "#/components/schemas/Role" }
         shop: { $ref: "#/components/schemas/ShopSummary" }
         version: { type: integer, format: int32 }
+        termsToAccept:
+          type: string
+          format: date
+          description: |
+            Only for an owner whose shop has not accepted the terms and the processing agreement that count now: their version. Show
+            it until it is accepted (`acceptTerms`), and keep nobody from working meanwhile.
 
     UpdateCurrentUserRequest:
       type: object
@@ -3518,7 +3781,7 @@ components:
         A shop has fewer for its first 14 days together, and both numbers are about those days until they are over.
       required: [available, used, limit, countedUntil]
       properties:
-        available: { type: boolean, description: False if the server has no SMS provider. }
+        available: { type: boolean, description: "False if the server has no SMS provider, or if a platform admin has switched SMS off." }
         used: { type: integer, format: int32, description: "Parts this month, on the calendar of the shop." }
         limit: { type: integer, format: int32, description: Parts a month. A message has one or two. }
         countedUntil:
@@ -3543,7 +3806,7 @@ components:
         sms: { $ref: "#/components/schemas/SmsUsage" }
         version: { type: integer, format: int32, description: -1 as long as nobody has saved any. }
         barrier:
-          description: Why this shop sends nothing at all, whatever `notices` says. One of the first two, or left out.
+          description: Why this shop sends nothing at all, whatever `notices` says. One of the first three, or left out.
           $ref: "#/components/schemas/MessageBarrier"
 
     UpdateShopSettingsRequest:
@@ -3738,20 +4001,22 @@ components:
         Why no message reaches a customer. If several apply, the first in this list.
 
         - `BLOCKED_BY_PLATFORM`: a platform admin has stopped all messages of this shop. `PREMIUM_NUMBER`: the phone of the shop
-          begins with `090`, so it sends none. These two are about the shop.
+          begins with `090`, so it sends none. `PAUSED`: a platform admin has switched messages off for all shops, for a time.
+          What waited before leaves afterwards, if it is still true. These three are about the shop.
         - `NO_CUSTOMER`: the appointment has no customer from the list.
         - `ARCHIVED`: the customer is.
         - `SWITCHED_OFF`: the shop does not send messages about this. For a customer: about nothing.
         - `STOPPED`: they used the link in a message. `NO_CONSENT`: they have not agreed to SMS or email.
         - `ADDRESS_REFUSED`: the email or number they agreed to was refused before. `NO_MOBILE_NUMBER`: their number cannot get an
-          SMS. `SMS_OFF`: they agreed only to SMS, and this server sends none. `NO_ADDRESS`: what they agreed to is missing.
-        - `LIMIT`: the shop or the customer has had too many today, or there is no SMS left this month.
+          SMS. `SMS_OFF`: they agreed only to SMS, and this server sends none, or none for now. `NO_ADDRESS`: what they agreed to is missing.
+        - `LIMIT`: the shop or the customer has had too many today, the shop has no SMS left this month, or all shops together
+          have used up the SMS of the day.
         - `TOO_LATE`: it would leave only when they have to be here already, or count on it.
         - `NOT_TOLD`: no message about this has reached them, and none follows. The list of messages says why, if there was one.
         - `NO_ANSWER`: the last message may have arrived or not.
 
         The last four are only about an appointment.
-      enum: [BLOCKED_BY_PLATFORM, PREMIUM_NUMBER, NO_CUSTOMER, ARCHIVED, SWITCHED_OFF, STOPPED, NO_CONSENT, ADDRESS_REFUSED,
+      enum: [BLOCKED_BY_PLATFORM, PREMIUM_NUMBER, PAUSED, NO_CUSTOMER, ARCHIVED, SWITCHED_OFF, STOPPED, NO_CONSENT, ADDRESS_REFUSED,
         NO_MOBILE_NUMBER, SMS_OFF, NO_ADDRESS, LIMIT, TOO_LATE, NOT_TOLD, NO_ANSWER]
 
     AppointmentNews:

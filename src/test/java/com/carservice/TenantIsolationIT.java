@@ -90,6 +90,10 @@ class TenantIsolationIT {
 
     /** Endpoints that take nothing a shop owns, and why that is enough. */
     private static final Map<String, String> NOTHING_TO_BORROW = Map.of(
+            "GET /health", "asks the database for nothing but an answer",
+            "GET /features", "says what is switched off for all shops",
+            "GET /legal/{document}", "is the same for everybody",
+            "PUT /shop/terms", "takes a version and no id. TermsIT looks at a second shop",
             "GET /auth/csrf", "sets a random cookie and reads no data",
             "POST /auth/register", "always asks for a shop of its own",
             "POST /auth/password-reset", "gives every address the same answer, and mails only the address itself",

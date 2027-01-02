@@ -43,6 +43,7 @@ public class DueVehicles {
     private final DueRepository due;
     private final PastMessages pastMessages;
     private final Channels channels;
+    private final Barriers barriers;
     private final ShopSettingsRepository settings;
     private final ShopRepository shops;
     private final Clock clock;
@@ -52,6 +53,7 @@ public class DueVehicles {
             DueRepository due,
             PastMessages pastMessages,
             Channels channels,
+            Barriers barriers,
             ShopSettingsRepository settings,
             ShopRepository shops,
             Clock clock) {
@@ -59,6 +61,7 @@ public class DueVehicles {
         this.due = due;
         this.pastMessages = pastMessages;
         this.channels = channels;
+        this.barriers = barriers;
         this.settings = settings;
         this.shops = shops;
         this.clock = clock;
@@ -137,7 +140,7 @@ public class DueVehicles {
         return item -> {
             Reach reach = reaches.get(item.topic().customerId());
             return reach != null
-                    && Barriers.wayOf(shop, chosen, reach, item.kind()).isOpen();
+                    && barriers.wayOf(shop, chosen, reach, item.kind()).isOpen();
         };
     }
 

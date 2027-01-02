@@ -304,6 +304,10 @@ class ShopClosureIT {
         shops.addTimeOff(owner);
         api.put("/shop/settings").as(owner).json(settingsChange(-1)).send().expect(200);
         messenger.sendALink(owner.shopId(), customer, car);
+        // The texts are a draft here, so nobody can accept them.
+        jdbc.sql("""
+                        INSERT INTO terms_acceptances (id, shop_id, user_id, version, accepted_at)
+                        VALUES (gen_random_uuid(), ?, ?, '2027-02-01', now())""").params(owner.shopId(), owner.userId()).update();
         shops.share(owner, car);
         shops.askForNewPassword(owner.email());
         api.post("/invitations").as(owner).json(invitation(newEmail())).send().expect(201);

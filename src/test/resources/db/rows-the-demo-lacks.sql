@@ -45,3 +45,8 @@ SELECT id, user_id, 'IOS', 'phone-' || id, now() FROM user_sessions;
 
 INSERT INTO shop_settings (id, shop_id, version, created_at, updated_at) SELECT id, id, 0, now(), now() FROM shops;
 INSERT INTO opening_hours (id, shop_id, weekday, opens, closes) SELECT id, id, 1, '08:30', '18:00' FROM shops;
+
+INSERT INTO feature_changes (id, feature, enabled, reason, admin_id, changed_at)
+SELECT gen_random_uuid(), 'SMS', false, 'Furnizorul are probleme', id, now() FROM platform_admins;
+INSERT INTO terms_acceptances (id, shop_id, user_id, version, accepted_at)
+SELECT gen_random_uuid(), shop_id, (array_agg(id))[1], '2027-02-01', now() FROM users WHERE role = 'OWNER' GROUP BY shop_id;

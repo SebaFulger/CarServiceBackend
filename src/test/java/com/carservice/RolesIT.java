@@ -75,6 +75,9 @@ class RolesIT {
 
     /** The status each caller gets, in the order above. */
     private static final String TABLE = """
+            GET /health                   | 204 204 204 204
+            GET /features                 | 200 200 200 200
+            GET /legal/{document}         | 200 200 200 200
             POST /auth/register           | 202 202 202 202
             POST /auth/register/lookup    | 200 200 200 200
             POST /auth/register/confirm   | 204 204 204 204
@@ -107,6 +110,7 @@ class RolesIT {
             DELETE /invitations/{id}      | 204 403 403 401
             GET /shop                     | 200 200 200 401
             PUT /shop                     | 200 403 403 401
+            PUT /shop/terms               | 409 403 403 401
             POST /shop/closure            | 200 403 403 401
             DELETE /shop/logo             | 204 403 403 401
             PUT /uploads/logo             | 200 403 403 401
@@ -182,6 +186,8 @@ class RolesIT {
             POST /admin/shops/{id}/reactivate | 401 401 401 401
             POST /admin/shops/{id}/messages/block | 401 401 401 401
             POST /admin/shops/{id}/messages/allow | 401 401 401 401
+            GET /admin/features           | 401 401 401 401
+            PUT /admin/features/{feature} | 401 401 401 401
             """;
 
     private record Cell(String endpoint, String caller, int status) {}
@@ -305,6 +311,9 @@ class RolesIT {
             case "PUT /users/me" -> api.put("/users/me").json(ownChange(versionOf(caller)));
             case "POST /users/me/email-change" ->
                 api.post(pathOf(cell)).json(emailChange(newEmail(), caller.password()));
+            case "GET /legal/{document}" -> api.get("/legal/TERMS?language=RO");
+            // The texts are a draft here, and nobody can accept that. TermsIT has those that count.
+            case "PUT /shop/terms" -> api.put("/shop/terms").json(Map.of("version", "2027-02-01"));
             case "GET /auth/csrf" -> api.get("/auth/csrf");
             case "POST /auth/login" -> api.post("/auth/login").json(signIn(caller.email(), caller.password()));
             case "POST /auth/mobile/login" ->
@@ -312,7 +321,10 @@ class RolesIT {
             case "POST /auth/refresh", "POST /auth/logout" -> withCsrf(cell, anonymous ? null : caller);
             case "POST /auth/mobile/refresh", "POST /auth/mobile/logout" ->
                 api.post(pathOf(cell)).json(refresh(anonymous ? "unknown" : phoneOf(caller)));
-            case "GET /users/me",
+            case "GET /health",
+                    "GET /features",
+                    "GET /admin/features",
+                    "GET /users/me",
                     "GET /users",
                     "GET /invitations",
                     "GET /shop",
@@ -353,6 +365,8 @@ class RolesIT {
             case "POST /admin/sessions" -> api.post(pathOf(cell)).json(signIn(admins.create(), TestAdmins.PASSWORD));
             case "DELETE /admin/sessions/current" -> api.delete(pathOf(cell));
             case "GET /admin/shops" -> api.get(pathOf(cell));
+            case "PUT /admin/features/{feature}" ->
+                api.put("/admin/features/UPLOADS").json(Map.of("enabled", false, "reason", "Depozitul e plin"));
             case "GET /admin/shops/{id}" ->
                 api.get("/admin/shops/" + team.owner().shopId());
             case "POST /admin/shops/{id}/suspend",

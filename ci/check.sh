@@ -19,6 +19,10 @@ DEPLOY_USER=$(id -u):$(id -g)
 export DEPLOY_USER
 export WEB_PORT=29201 MAIL_PORT=29202 STORAGE_PORT=29203 GRAFANA_PORT=29204 HTTPS_PORT=29205
 
+# Goes on the images.
+VERSION=$(ci/version.sh <CHANGELOG.md)
+export VERSION
+
 for project in "$PROJECT" "$PROJECT-server"; do
   if [[ -n $(docker ps --all --quiet --filter "label=com.docker.compose.project=$project") ]]; then
     echo "Another check is running. If it was killed: docker compose --project-name $project down --volumes" >&2
@@ -58,15 +62,24 @@ trap clean_up EXIT
 # Nobody checks it: whoever agrees to SMS here has nothing due. server.sh and logs.sh look for places where it must not be.
 SMS_TOKEN=marker$(openssl rand -hex 16)
 export SMS_TOKEN
+COPIES_KEY=$(openssl rand -hex 16)
+export COPIES_KEY
 # The folders of a server, with every setting that a deploy asks for filled in. The proxy with HTTPS is started from them,
 # and so is a second stack, with the API, the database and the backups of a server.
 server=$ANSWERS/server
-mkdir -p "$server/releases/r1-1" "$server/db" "$server/backups"
+mkdir -p "$server/releases/r1-1" "$server/db" "$server/backups" "$server/outgoing" "$server/metrics"
 cp -R deploy/. "$server/releases/r1-1"
+sed 's/^\( *for: \).*/\115s/' deploy/alerts.yml >"$server/releases/r1-1/alerts.yml"
 cp deploy/db/create-role.sh "$server/db"
 sed -e 's/^SITE_DOMAIN=.*/SITE_DOMAIN=carservice.test/' -e 's|^WEB_FILES_ORIGIN=.*|WEB_FILES_ORIGIN=https://files.example|' \
   -e 's/^WEB_APP_ID=.*/WEB_APP_ID=ro.carservice.app.staging/' -e 's/^WEB_APPLE_TEAM=.*/WEB_APPLE_TEAM=TEAM123456/' \
   -e 's/^WEB_ANDROID_CERTIFICATE=.*/WEB_ANDROID_CERTIFICATE=AB:CD:EF/' \
+  -e 's|^COPIES_ENDPOINT=.*|COPIES_ENDPOINT=http://elsewhere:7070|' -e 's/^COPIES_REGION=.*/COPIES_REGION=us-east-1/' \
+  -e 's/^COPIES_BUCKET=.*/COPIES_BUCKET=copies/' -e "s/^COPIES_SECRET_KEY=.*/COPIES_SECRET_KEY=$COPIES_KEY/" \
+  -e 's/^SENTRY_ENVIRONMENT=.*/SENTRY_ENVIRONMENT=check/' \
+  -e 's/^ALERTS_TO=.*/ALERTS_TO=alerts@carservice.test/' -e 's/^ALERTS_FROM=.*/ALERTS_FROM=alerts@carservice.test/' \
+  -e 's/^ALERTS_SMTP_HOST=.*/ALERTS_SMTP_HOST=mail:587/' \
+  -e 's|^ALERTS_HEARTBEAT_URL=.*|ALERTS_HEARTBEAT_URL=http://web:8080/heartbeat|' \
   -e '/_DSN=$/!s/=$/=x/' deploy/.env.example >"$server/.env"
 sed -e 's/^APP_MAIL_FROM=.*/APP_MAIL_FROM=no-reply@carservice.test/' -e 's/^APP_MAIL_SUPPORT=.*/APP_MAIL_SUPPORT=help@carservice.test/' \
   -e 's/^#APP_SMS_PROVIDER=.*/APP_SMS_PROVIDER=smsapi/' -e "s/^#APP_SMS_TOKEN=.*/APP_SMS_TOKEN=$SMS_TOKEN/" \
@@ -77,7 +90,7 @@ sed -e 's/^APP_MAIL_FROM=.*/APP_MAIL_FROM=no-reply@carservice.test/' -e 's/^APP_
 mkdir "$ANSWERS/bin"
 # macOS has no flock, and nobody else deploys here.
 if ! command -v flock >/dev/null; then ln -s "$(type -P true)" "$ANSWERS/bin/flock"; fi
-# An hour of backups.sh takes a second here, and the server that look-at-backups.sh asks is this machine.
+# Every pause of backups.sh and copies.sh takes a second here, and the server that look-at-backups.sh asks is this machine.
 cat >"$ANSWERS/sleep" <<'SCRIPT'
 #!/bin/sh
 exec /bin/sleep 1
@@ -86,24 +99,39 @@ cat >"$ANSWERS/bin/ssh" <<'SCRIPT'
 #!/usr/bin/env bash
 exec bash -c "${!#}"
 SCRIPT
-chmod +x "$ANSWERS/sleep" "$ANSWERS/bin/ssh"
+# The clock of the container that makes backups, as many seconds ahead as this file says. Like the one it stands for, so that
+# nobody has to wait for 05:00.
+cat >"$ANSWERS/date" <<'SCRIPT'
+#!/bin/sh
+if [ "$*" = +%s ]; then echo $(($(/bin/date +%s) + $(cat /ahead))); else exec /bin/date "$@"; fi
+SCRIPT
+echo 0 >"$ANSWERS/ahead"
+chmod +x "$ANSWERS/sleep" "$ANSWERS/date" "$ANSWERS/bin/ssh"
 export PATH=$ANSWERS/bin:$PATH
 
 compose config --quiet || fail "the compose files do not load with the settings of deploy/.env.example"
 remove_stack
 compose build
+server build backups
 if [[ $part != week ]]; then
   compose up --detach --wait --wait-timeout 300
   ok "the stack starts from nothing"
   # A certificate for the mail server of the second stack, and a list of authorities for Java that knows only this one.
   openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=mail -addext subjectAltName=DNS:mail \
     -keyout "$server/mail.key" -out "$server/mail.pem" 2>/dev/null
+  # And one for the site, which ends soon.
+  openssl req -x509 -newkey rsa:2048 -nodes -days 5 -subj /CN=carservice.test -addext subjectAltName=DNS:carservice.test \
+    -keyout "$server/site.key" -out "$server/site.pem" 2>/dev/null
+  # The users in the containers read both.
+  chmod 644 "$server/mail.key" "$server/site.key"
   docker run --rm --network none --user "$(id -u)" --volume "$server:/server" --entrypoint keytool "$PROJECT-api" \
     -importcert -noprompt -alias mail -file /server/mail.pem -storetype JKS -keystore /server/cacerts -storepass changeit 2>/dev/null
+  ci/check/elsewhere.sh
   server up --detach --wait --wait-timeout 300
   ok "the API starts with the settings of a server"
 
   ci/check/server.sh
+  ci/check/copies.sh
   ci/check/backups.sh
   ci/check/alerts.sh
   ci/check/admins.sh

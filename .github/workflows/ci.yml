@@ -80,7 +80,8 @@ jobs:
           cache-dependency-path: CarService l/pom.xml
       - name: Test
         working-directory: CarService l
-        run: ./mvnw --batch-mode --no-transfer-progress verify
+        # Two processes for the integration tests, each with a PostgreSQL of its own, because one alone takes over 20 minutes.
+        run: ./mvnw --batch-mode --no-transfer-progress verify -Dit.forks=2
 
   web:
     name: Web app
@@ -125,6 +126,21 @@ jobs:
       - name: Scan the web app
         run: '"CarService l/ci/scan.sh" source "car-service-frontend l"'
 
+  # PostgreSQL, Prometheus and Grafana, every week, and when a pull request brings other versions or builds of them. No other
+  # job waits for this one: what their makers have not repaired yet must not stop a change or a release of ours.
+  services:
+    name: Scan the images of others
+    if: github.event_name == 'schedule' || github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout-api
+      - name: Scan them
+        # GitHub tests a pull request as a merge, and the first parent is the branch it goes into.
+        env:
+          BEFORE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+        run: '"CarService l/ci/scan.sh" services "$BEFORE"'
+
   stack:
     name: Full stack
     needs: [web-commit, api, web, scan]
@@ -168,11 +184,13 @@ jobs:
         run: '"CarService l/ci/scan.sh" image carservice-check-api'
       - name: Scan the image of the web app
         run: '"CarService l/ci/scan.sh" image carservice-check-web'
+      - name: Scan the image that makes the backups
+        run: '"CarService l/ci/scan.sh" image carservice-check-backups'
       - name: Hand over the images for a release
         id: images
         if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
         run: |
-          docker image save --output images.tar carservice-check-api carservice-check-web
+          docker image save --output images.tar carservice-check-api carservice-check-web carservice-check-backups
           echo "sha256=$(sha256sum images.tar | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
       - name: Keep them for the next job
         if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
@@ -233,13 +251,16 @@ jobs:
         run: |
           "CarService l/ci/publish.sh" images.tar "$SHA256" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" "$TAG"
           echo "tag=$TAG" >>"$GITHUB_OUTPUT"
-          echo "Release **$TAG** is published." >>"$GITHUB_STEP_SUMMARY"
+          version=$("CarService l/ci/version.sh" <"CarService l/CHANGELOG.md")
+          echo "Release **$TAG** is published, version $version." >>"$GITHUB_STEP_SUMMARY"
 
   staging:
     name: Staging
     needs: release
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # Has the key of the server. Only main can use it, see docs/runbook.md.
+    environment: staging
     concurrency:
       group: staging
       cancel-in-progress: false
@@ -248,12 +269,12 @@ jobs:
       - name: Deploy, if there is a staging server
         env:
           TAG: ${{ needs.release.outputs.tag }}
-          SSH_TARGET: ${{ vars.STAGING_HOST }}
-          SSH_KNOWN_HOSTS: ${{ vars.STAGING_KNOWN_HOSTS }}
-          SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          SSH_TARGET: ${{ vars.HOST }}
+          SSH_KNOWN_HOSTS: ${{ vars.KNOWN_HOSTS }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
         run: |
           if [[ -z $SSH_TARGET ]]; then
-            echo "::notice title=Not deployed::$TAG is published, but STAGING_HOST is not set, see docs/runbook.md."
+            echo "::notice title=Not deployed::$TAG is published, but HOST is not set in the environment staging, see docs/runbook.md."
             exit 0
           fi
           "CarService l/ci/deploy-over-ssh.sh" "$TAG"

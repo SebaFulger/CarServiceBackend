@@ -141,6 +141,10 @@ And these send them by SMS, which the operator pays for. Without a provider none
 |---|---|
 | `APP_SMS_PROVIDER` | `smsapi`, or empty for no SMS. `mail` stands in for one: an SMS is an email to `<number>@sms.invalid`. The API refuses to start with it unless `app.mail.secure` is `false`. On in `local` |
 | `APP_SMS_TOKEN`, `APP_SMS_SENDER` | The token of the account at SMSAPI, and the name that is registered there. Both, if the provider is `smsapi` |
+| `APP_LEGAL_OPERATOR`, `_TAXID`, `_REGISTRY`, `_ADDRESS`, `_EMAIL` | Who runs the platform, for the legal texts: name, CUI, number in the trade register, address, and where people write |
+| `APP_LEGAL_HOSTING`, `APP_LEGAL_MAILPROVIDER` | Name and country of the companies that have the server and send the emails |
+| `APP_LEGAL_STORAGE`, `APP_LEGAL_BACKUPS`, `APP_LEGAL_ERRORREPORTS` | The same for files, copies of the backups and Sentry, each only if there is one |
+| `APP_LEGAL_APPROVED` | The newest version of the legal texts that a lawyer has approved, such as `2027-02-01`. Without all of these the texts are shown as a draft |
 | `APP_MESSAGES_SMSPERSHOP`, `APP_MESSAGES_SMSPERDAY` | What it may cost at most: `100` parts in a month for a shop, and `1000` in 24 hours for all of them. A message has one part or two |
 | `APP_MESSAGES_SMSPERNEWSHOP` | The same for the first 14 days of a shop together: `10`. Registering is free, so a few new shops could use up the SMS of all others |
 
@@ -270,6 +274,19 @@ A CSV file is read 500 rows at a time and sent at once, so it needs little memor
 there is no transaction and no database connection. `X-Accel-Buffering: no` tells nginx not to collect it. If something
 fails in the middle, the connection is closed without the usual end, so that nobody takes half a file for all of it.
 
+## Legal texts
+
+Terms, privacy policy, processing agreement and cookies are in `src/main/resources/texts/legal`, and everybody gets them from
+there (ADR 0031). A file is a small part of Markdown, and anything else in it stops the API. `{operator}` and its like come from
+the settings, and a line that begins with `?sms`, `?apple`, `?google`, `?storage`, `?backups` or `?errors` is there only if the
+server uses that. The log says at the start what is missing until the texts are no draft any more. `LegalFilesTest` knows the
+fingerprint of each file: whoever changes one decides there whether it is a new version.
+
+## Switches
+
+A platform admin can switch five things off for everybody (ADR 0030). `FeatureSwitches` has them, and each is asked for in the
+one place that knows the missing setting already. The newest row of `feature_changes` is the state, and no row means on.
+
 ## Messages to customers
 
 `MessagePlanner` writes down what is due, and `MessageOutbox` hands out one message at a time, noted as possibly sent before
@@ -312,7 +329,7 @@ should reach it. On port 8080 they are refused.
 |---|---|
 | `/actuator/health/liveness` | 200 while the application works, whatever happens to the database |
 | `/actuator/health/readiness` | 200 if the database answers too, otherwise 503. That can take 5 seconds, because the check waits for a connection like any request |
-| `/actuator/prometheus` | Requests by route, status and time, database connections, memory, logged errors. Never an id, a name or a plate |
+| `/actuator/prometheus` | Requests by route, status and time, database connections, memory, logged errors, how long emails and messages wait. Never an id, a name or a plate |
 
 ## Tests
 
@@ -321,6 +338,8 @@ should reach it. On port 8080 they are refused.
 ./mvnw verify           # adds integration tests on PostgreSQL in Docker, coverage and the format check
 ./mvnw spotless:apply   # formats the code
 ```
+
+With `-Dit.forks=2` two integration tests run at once, each with a PostgreSQL of its own. It takes twice the memory.
 
 One of the integration tests compares the running code with `openapi.yaml`. To run it alone and see every difference,
 with what the contract says and what the code does:

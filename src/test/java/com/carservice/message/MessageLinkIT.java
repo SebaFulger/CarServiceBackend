@@ -4,6 +4,7 @@ import static com.carservice.support.Bodies.customerChange;
 import static com.carservice.support.Bodies.link;
 import static com.carservice.support.Bodies.with;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.carservice.support.ApiClient;
 import com.carservice.support.ApiResponse;
@@ -15,17 +16,26 @@ import com.carservice.support.ShopRows;
 import com.carservice.support.TestShops;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.stream.Stream;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
 /** The page behind the link in every message, for people who have never seen us (ADR 0024). */
 @IntegrationTest
 class MessageLinkIT {
+
+    /** More than there are connections to the database. */
+    private static final int MANY = 20;
 
     @Autowired
     private ApiClient api;
@@ -41,6 +51,9 @@ class MessageLinkIT {
 
     @Autowired
     private JdbcClient jdbc;
+
+    @Autowired
+    private DataSource dataSource;
 
     private Session owner;
     private UUID ana;
@@ -116,6 +129,39 @@ class MessageLinkIT {
         assertThat(rows.of(owner.shopId())).isEqualTo(before);
         assertThat(before.stream().filter(row -> row.contains("\"actor_kind\": \"CUSTOMER\"")))
                 .hasSize(1);
+    }
+
+    /** As in the audit, where a few more than there are connections left none for anybody else. */
+    @Test
+    void leavesRoomForOtherShopsHoweverManyPressItAtOnce() {
+        Session other = shops.registerOwner();
+        var transaction = new TransactionTemplate(new JdbcTransactionManager(dataSource));
+        try (var threads = Executors.newFixedThreadPool(MANY)) {
+            List<Future<ApiResponse>> stops = transaction.execute(status -> {
+                jdbc.sql("SELECT id FROM shop_settings WHERE shop_id = ? FOR UPDATE")
+                        .param(owner.shopId())
+                        .query(UUID.class)
+                        .single();
+                List<Future<ApiResponse>> sent = Stream.generate(() -> threads.submit(() -> stop(token)))
+                        .limit(MANY)
+                        .toList();
+                // With the connection of this thread, because there may be no other one left.
+                await().pollInSameThread()
+                        .until(() -> jdbc.sql("SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted)")
+                                .query(Boolean.class)
+                                .single());
+
+                for (int i = 0; i < MANY; i++) {
+                    api.get("/shop").as(other).send().expect(200);
+                }
+                return sent;
+            });
+
+            assertThat(stops)
+                    .extracting(stop -> stop.get().status())
+                    .contains(204)
+                    .isSubsetOf(204, 429);
+        }
     }
 
     /** Whoever had the form open saw the consents, and must not give them back without having seen this. */

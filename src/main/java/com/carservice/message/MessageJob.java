@@ -2,6 +2,8 @@ package com.carservice.message;
 
 import com.carservice.common.Delivery;
 import com.carservice.customer.ContactChannel;
+import com.carservice.feature.Feature;
+import com.carservice.feature.FeatureSwitches;
 import com.carservice.mail.Mailer;
 import com.carservice.shop.ShopRepository;
 import com.carservice.sms.SmsGateway;
@@ -38,6 +40,7 @@ class MessageJob {
     private final Optional<SmsGateway> sms;
     private final MessageNumbers numbers;
     private final ShopRepository shops;
+    private final FeatureSwitches switches;
     private final Clock clock;
 
     /** Each on its own: a provider of SMS that hangs says nothing about the mail server. */
@@ -51,6 +54,7 @@ class MessageJob {
             Optional<SmsGateway> sms,
             MessageNumbers numbers,
             ShopRepository shops,
+            FeatureSwitches switches,
             Clock clock) {
         this.planner = planner;
         this.queue = queue;
@@ -59,6 +63,7 @@ class MessageJob {
         this.sms = sms;
         this.numbers = numbers;
         this.shops = shops;
+        this.switches = switches;
         this.clock = clock;
     }
 
@@ -74,9 +79,12 @@ class MessageJob {
         }
     }
 
-    /** One at a time: whatever is taken when the API stops stays without an answer. */
+    /** One at a time: whatever is taken when the API stops stays without an answer. One that fails does not hold up the rest. */
     @Scheduled(cron = "${app.messages.send-cron}")
     void sendDue() {
+        if (!switches.isOn(Feature.CUSTOMER_MESSAGES)) {
+            return;
+        }
         List<DueMessage> all = queue.findDue();
         if (all.isEmpty()) {
             return;
@@ -84,7 +92,14 @@ class MessageJob {
         SmsRoom room = queue.smsRoom();
         for (DueMessage due : all) {
             var run = new SendingRun(pausedUntil, room);
-            if (TenantScope.inShop(due.shopId(), () -> send(due, run))) {
+            boolean smsMayHaveLeft;
+            try {
+                smsMayHaveLeft = TenantScope.inShop(due.shopId(), () -> send(due, run));
+            } catch (RuntimeException e) {
+                log.error("Could not note what became of message {}", due.id(), e);
+                smsMayHaveLeft = true;
+            }
+            if (smsMayHaveLeft) {
                 room = queue.smsRoom();
             }
         }

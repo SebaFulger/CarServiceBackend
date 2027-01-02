@@ -37,6 +37,7 @@ class AuthController {
     @PermitAll
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.ACCEPTED)
+    @Refuses(403)
     void registerShop(@Valid @RequestBody RegisterRequest request) {
         registrations.request(request);
     }
@@ -44,7 +45,7 @@ class AuthController {
     /** A POST only because of the token, which must not be in an address. */
     @PermitAll
     @PostMapping("/register/lookup")
-    @Refuses(404)
+    @Refuses({403, 404})
     RegistrationPreviewResponse lookUpRegistration(@Valid @RequestBody LinkRequest request) {
         return registrations.lookUp(request.token());
     }
@@ -52,7 +53,7 @@ class AuthController {
     @PermitAll
     @PostMapping("/register/confirm")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Refuses(404)
+    @Refuses({403, 404})
     void confirmRegistration(@Valid @RequestBody ConfirmRegistrationRequest request) {
         registrations.confirm(request);
     }
