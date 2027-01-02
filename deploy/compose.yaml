@@ -87,8 +87,10 @@ services:
       timeout: 3s
       start_period: 60s
       start_interval: 1s
-    mem_limit: 512m
-    memswap_limit: 512m
+    # Most of it is the cache of the files, which counts here too. With 512m and the 4 GB of 500 shops, a disk with 5,000 reads a
+    # second could not follow, and a fifth of all requests failed. PostgreSQL's own settings are the usual ones, as measured.
+    mem_limit: 1536m
+    memswap_limit: 1536m
     stop_grace_period: 60s
 
   # Saves the database every four hours, and deletes each backup after 30 days, also one made by hand (ADR 0011). With a key it

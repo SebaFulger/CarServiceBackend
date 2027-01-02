@@ -127,10 +127,14 @@ these rules in a private repository, and the workflows stop without their keys. 
 
 ## Once: a server
 
-You need a machine with an **x86-64** processor, 4 GB of memory and 40 GB of disk (80 GB for 500 shops: with a million jobs
-each backup has 500 MB, and there are about 60 of them), with Ubuntu or Debian and
+You need a machine with an **x86-64** processor, 8 GB of memory and 80 GB of disk, with Ubuntu or Debian and
 [Docker from its own packages](https://docs.docker.com/engine/install/). The images are built for x86-64 only and do not
 run on ARM.
+
+All containers together may take 4.4 GB, and the rest is for the system. The database has 1.5 GB of that: with less, a million
+jobs do not fit into its cache, and a slow disk then makes a fifth of all requests fail. With a million jobs a backup has 500 MB,
+and there are about 60 of them. **A server with 4 GB is enough to try it or for a handful of shops,** but when every container
+takes all it may, the system ends one of them, and `MemoryOfServer` can be true in normal work.
 
 1. Point the domain to the server with an A record. **No AAAA record:** over IPv6 Docker hides the address of the
    client, and everyone would share one limit.
@@ -212,7 +216,9 @@ revision=$(ci/release-revision.sh ghcr.io/<owner> r42-1) &&
 
 A deploy downloads the images, saves the database, replaces the API and then nginx, and asks the site for a page and for
 an answer of the API. While the API starts again, requests get a 502: 8 seconds in the test. PostgreSQL keeps running,
-unless the release brings a newer one. If the download fails, or the release needs a setting that `api.env` does not
+unless the release brings a newer one or other settings for it, such as more memory. Then its container is made anew as well, and
+the site is away for 30 to 40 seconds with a million jobs in our test, perhaps twice as long on a small server. The data
+is in a volume and stays. The pages are slower for some minutes, until the cache is full again. Do that in the evening. If the download fails, or the release needs a setting that `api.env` does not
 have, nothing has changed. After any other failure it stops, shows the last lines of the logs and prints the command that
 goes back. Running it again is always safe.
 
@@ -735,18 +741,12 @@ docker exec carservice-db-1 psql -U postgres carservice \
 
 ### Stop all messages at once
 
-Add a line to `/opt/carservice/api.env` and deploy the release that is running once more. It takes about a minute. The emails
-about accounts go on:
+Sign in at `/admin`, switch off "Messages to customers" and say why. It counts within 10 seconds, and the emails about accounts go
+on. Nothing that waits is lost: it leaves when you switch it on again, if it is still true by then. Until then the shops read
+that messages are paused, and have everything that is due on their list to call. To stop only SMS, switch off "SMS": customers
+who agreed to email get that. See [Switch a feature off](#switch-a-feature-off).
 
-```text
-APP_MESSAGES_SENDCRON=-
-```
-
-To stop only SMS, empty `APP_SMS_PROVIDER` instead. Then customers who agreed to email get that. For the others the shop
-reads that it has to call.
-
-What waits stays there. Without the line it leaves after the next deploy, unless it is too late for it by then. If it must
-not leave, drop it **before** you take the line out:
+If what waits must not leave at all, drop it **before** you switch messages on again:
 
 ```bash
 docker exec carservice-db-1 psql -U postgres carservice \
@@ -756,7 +756,8 @@ docker exec carservice-db-1 psql -U postgres carservice \
 Without a reason the shops read "Nu a plecat. Sună clientul.", which is what they should do. **Never write a reason here:** each
 says something that is not true, such as `STOPPED`, that the customer wants no more messages.
 
-While messages are stopped, the alert `MessagesWait` is true. That is right: somebody should remember it.
+**If nobody can sign in at `/admin`,** add `APP_MESSAGES_SENDCRON=-` to `/opt/carservice/api.env` and deploy the release that is
+running once more. It takes about a minute. Then the alert `MessagesWait` is true, which is right: somebody should remember it.
 
 ### SMS do not arrive
 
@@ -1235,6 +1236,30 @@ account must not come back. `restore.sh` takes only ids from this file, and says
 no file. If the server was lost, this file is lost too. **Then look at the list after the restore:** accounts that were removed
 after the backup are back, and passwords are the ones from then.
 
+## Switch a feature off
+
+Five things can be switched off for all shops at once in `/admin`, with a reason, and without a deploy (ADR 0030). Use it when one
+of them does harm or costs money, and switch it on again when that is over. **Nobody is reminded:** `/admin` shows on its first
+page what is off, and since when.
+
+| Switch | While it is off |
+|---|---|
+| New shops | Nobody can register. Links that were sent work again afterwards, if their 48 hours are not over |
+| Messages to customers | None leaves and none is planned. What waits leaves afterwards |
+| SMS | Customers who agreed to email get that |
+| New photos and documents | What is there can be read. The phone apps keep new photos and try again |
+| Phone notifications | None is sent, and none is made up for later |
+
+The reason is kept for good, so write no name of a customer into it. A restore keeps the switches as they were last.
+
+## Legal texts
+
+Terms, privacy policy, processing agreement and cookies are pages of the site. **They say "Ciornă" until three things are true:**
+everything in `APP_LEGAL_...` is filled in, no text has a mark `[De verificat` any more, and `APP_LEGAL_APPROVED` is the version
+that a lawyer has approved. What is missing is in the log: `docker logs carservice-api-1 2>&1 | grep -i legal`. Until then no owner
+is asked to accept them, and **no real shop should use the platform.** Another company for hosting, email, files, copies or error
+reports has to be changed in `api.env` too, because the texts name it.
+
 ## Files
 
 Photos and documents are in a storage that speaks S3, and not in the database or its backups. Without the settings for it,
@@ -1247,7 +1272,8 @@ or without `APP_SCANNER`, an upload is refused and everything else works. **Not 
    browser names `img-src`, this is the setting that is wrong.
 4. Decide about viruses. `APP_SCANNER=clamav` needs a clamd that the API can reach, at `APP_SCANNER_HOST`. In our
    test it took 1.1 GB, and 2.2 GB while it loaded new signatures, which it does every day. With a limit of 2 GB it was
-   killed, so give it 3. The rest of the stack may take 3.2, so the server needs 8. Our stack does not have a clamd yet.
+   killed, so give it 3. The rest of the stack may take 4.4, so a server with 8 is too small and it needs 16. Our stack does not have a
+   clamd yet.
    `APP_SCANNER=none` stores files without a scan. The owner has to agree to that in writing.
 5. Deploy, and attach a photo to a vehicle.
 
@@ -1273,7 +1299,7 @@ df -h /
 | The connection is closed at once, but only from one place | That address has 100 connections open, the most that nginx allows. The log of nginx says so, once a minute for each address, with the network it is in. Count them as below |
 | 429 | One address sent too much. Many people behind one address share its limits. The log of nginx has the status |
 | 500 | The log of the API has the cause, under the id of the request. All requests, after 5 seconds: the database is gone |
-| Everything is slow | Grafana: which route, whether requests wait for a database connection, whether the memory is full |
+| Everything is slow | Grafana: which route, whether requests wait for a database connection, whether the memory is full. If `docker stats --no-stream` shows the database at its limit and the disk is busy, its cache is too small: `docker update --memory 2g --memory-swap 2g carservice-db-1` gives it more at once, without an interruption, if the server has that much. That is lost when the container is made anew, so `deploy/compose.yaml` has to say it too |
 | No email arrives | [Email](#email) |
 | Customers get no messages | [Messages to customers](#messages-to-customers) |
 | Only uploads fail, with 503 | The storage or the scanner does not answer, or is not set: the log of the API, then [Files](#files) |
@@ -1356,7 +1382,7 @@ docker exec carservice-prometheus-1 promtool query instant http://127.0.0.1:9090
 | `BackupMissing` | There is none of the last 6 hours, or nobody knows | [Back up and restore](#back-up-and-restore) |
 | `CopyMissing` | None of the last 6 hours is elsewhere. Only if copies are set up | The same, and [Copies elsewhere](#copies-elsewhere) |
 | `EmailsWait` | An email about an account could have left 15 minutes ago. Nobody gets a new password | The mail provider: `docker logs --since 1h carservice-api-1 \| grep -i mail`, then [Email](#email). Nothing is lost for a day |
-| `MessagesWait` | A message to a customer could have left more than an hour ago, and is still here | Were they stopped on purpose, with `APP_MESSAGES_SENDCRON`? Otherwise the mail server or SMSAPI refuses, or the job stands still: `docker logs --since 2h carservice-api-1`, then the account of the provider. For SMS the most likely cause is that no money is left, see [SMS do not arrive](#sms-do-not-arrive). Nothing is lost for a day |
+| `MessagesWait` | A message to a customer could have left more than an hour ago, and is still here | Were they stopped on purpose, with `APP_MESSAGES_SENDCRON`? The switch in `/admin` does not set this off. Otherwise the mail server or SMSAPI refuses, or the job stands still: `docker logs --since 2h carservice-api-1`, then the account of the provider. For SMS the most likely cause is that no money is left, see [SMS do not arrive](#sms-do-not-arrive). Nothing is lost for a day |
 | `MessagesWithoutAnswer` | In a day more than one message in a hundred got no clear answer, and at least three | The provider hangs, or the connection to it breaks. Look at `UNKNOWN` in [Messages to customers](#messages-to-customers), by channel, and for SMS at [SMS do not arrive](#sms-do-not-arrive). Nothing is sent again, so the shops have to call. If it goes on, stop the messages until the provider answers |
 | `SmsNearlyUsedUp` | All shops together have used 80 of 100 SMS that they may send in 24 hours | See who sends them, with the first list in [A shop sends nonsense](#a-shop-sends-nonsense). If one shop sends most of it, look at it there. If it is many and the owner of the platform agrees to the cost, raise `APP_MESSAGES_SMSPERDAY`: each 1,000 are 44 EUR more a day at most |
 
