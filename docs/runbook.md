@@ -172,22 +172,30 @@ takes all it may, the system ends one of them, and `MemoryOfServer` can be true 
    sudo install -d -o deploy -g deploy -m 750 /opt/carservice
    ```
 
-4. Make a key for the deploys. Its private half is `SSH_KEY` in the environment `staging` or `production`. `HOST` is
-   `deploy@` and the address of the server.
+4. Make a key for the deploys, on your own computer. **Put the file `deploy_key` into the password manager before anything else.** GitHub
+   never shows a secret again, and without the file nobody can deploy by hand when GitHub is away.
 
    ```bash
    ssh-keygen -t ed25519 -N '' -C 'CarService CI, deploys' -f deploy_key
    ```
 
-   Its public half goes in `/home/deploy/.ssh/authorized_keys`, with `restrict` in front of it. The key can then run
-   commands and nothing else: no terminal, no tunnel. People use keys of their own.
+   Its text is also `SSH_KEY` in the environment `staging` or `production`, and `HOST` is `deploy@` and the address of the server.
+   Once it is in both places, delete `deploy_key` from the computer: whoever has it controls the server.
 
-   ```text
-   restrict ssh-ed25519 AAAA... CarService CI, deploys
+   The public half, `deploy_key.pub`, goes on the server, with `restrict` in front of it. The key can then run commands and
+   nothing else: no terminal, no tunnel. SSH refuses keys in a folder that belongs to somebody else, so these make it as it has to be:
+
+   ```bash
+   sudo install -d -o deploy -g deploy -m 700 /home/deploy/.ssh
+   sudo install -o deploy -g deploy -m 600 /dev/null /home/deploy/.ssh/authorized_keys    # empties it, so only the first time
+   echo 'restrict ssh-ed25519 AAAA... CarService CI, deploys' | sudo tee -a /home/deploy/.ssh/authorized_keys
    ```
 
-5. Let people in only with a key. Put your own public key, without `restrict`, into `/home/deploy/.ssh/authorized_keys` and into
-   that of the user with `sudo`, and sign in with it once. Then:
+5. Let people in only with a key of their own. Add yours to the same file in the same way, but without `restrict`, and to the one of the
+   user with `sudo`. Sign in with it once as both.
+
+   **Then open a second session as the user with `sudo` and leave it open until the end of this step.** If something is wrong, it is the
+   only way back in without the console of the provider.
 
    ```bash
    sudo tee /etc/ssh/sshd_config.d/00-carservice.conf >/dev/null <<'CONF'
@@ -199,8 +207,8 @@ takes all it may, the system ends one of them, and `MemoryOfServer` can be true 
    ```
 
    The name begins with `00` because the first file that names a setting wins, and some providers bring one that allows passwords.
-   **Keep this session open, and sign in a second time in another window.** Only if that works close the first one: otherwise
-   delete the file there and reload again. The proof is what the server itself says, and that it asks for no password:
+   Now sign in once more in a new window. If that does not work, delete the file in the session that is still open and reload again.
+   The proof is what the server itself says, and that it asks for no password:
 
    ```bash
    sudo sshd -T | grep -E '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin) '   # no, no, without-password
@@ -208,7 +216,7 @@ takes all it may, the system ends one of them, and `MemoryOfServer` can be true 
    ```
 
    The console of the provider goes on working with a password, for the day when a key is lost.
-6. Put the line that this prints in `KNOWN_HOSTS`. Compare its fingerprint with the one the server shows on the
+6. Put the line that this prints in `KNOWN_HOSTS`, and the file `known_hosts` next to `deploy_key` in the password manager. Compare its fingerprint with the one the server shows on the
    console of the provider, so that nobody can stand in between.
 
    ```bash
@@ -224,18 +232,26 @@ takes all it may, the system ends one of them, and `MemoryOfServer` can be true 
    docker login ghcr.io
    ```
 
-8. Copy `deploy/.env.example` to `/opt/carservice/.env` and `deploy/api.env.example` to `/opt/carservice/api.env`. Fill
-   them in, and keep them to yourself. Keep a copy of both in a password manager: they are in no backup.
+8. Bring the two files with settings to the server, and fill them in there. Each line says in the file what it is, and how to make the
+   value. **Only on a new server:** the first two commands replace what is there. From a clone of the API's repository, on your own
+   computer:
 
    ```bash
-   chmod 600 /opt/carservice/.env /opt/carservice/api.env
+   scp deploy/.env.example deploy@<server>:/opt/carservice/.env
+   scp deploy/api.env.example deploy@<server>:/opt/carservice/api.env
+   ssh -t deploy@<server> 'cd /opt/carservice && chmod 600 .env api.env && nano .env api.env'
    ```
 
-9. Deploy. For a first try, use the test address of Let's Encrypt that `.env.example` names, so that a mistake does not
+   **Then put a copy of both into the password manager.** They are in no backup, and without them a lost server cannot be built again.
+
+9. [Deploy](#deploy). The server has no release yet, so the first one comes from GitHub, or by hand from a clone. For a first try, use the test address of Let's Encrypt that `.env.example` names, so that a mistake does not
    use up the limits of the real one. Browsers do not trust its certificate, and `deploy.sh` says that it skips that
    check. The section about certificates says how to change to the real one.
 
 ## Deploy
+
+**A deploy takes the site away for about ten seconds, and for up to a minute or two if the release changes PostgreSQL or its settings.**
+In the evening it disturbs nobody.
 
 **Staging** gets every release by itself: after a merge to `main`, and after "Run workflow" of CI on `main`. Press that
 after a merge in the web repository, because it does not start a release. The weekly run only tests and scans.
@@ -253,8 +269,9 @@ on top.
 /opt/carservice/releases/r42-1/deploy.sh r42-1
 ```
 
-If they are not there, from a clone of the API's repository, on a machine that is signed in to the registry
-(`docker login ghcr.io`, as on a server):
+If they are not there, as on a new server, from a clone of the API's repository, on a machine that is signed in to the registry
+(`docker login ghcr.io`, as on a server). `deploy_key` and `known_hosts` are in the password manager, see step 4 of
+[Once: a server](#once-a-server). Delete both files afterwards:
 
 ```bash
 revision=$(ci/release-revision.sh ghcr.io/<owner> r42-1) &&
@@ -266,7 +283,7 @@ A deploy downloads the images, saves the database, replaces the API and then ngi
 whether the API reaches its database. While the API starts again, requests get a 502: 8 seconds in the test. PostgreSQL keeps running,
 unless the release brings a newer one or other settings for it, such as more memory. Then its container is made anew as well, and
 the site is away for 30 to 40 seconds with a million jobs in our test, perhaps twice as long on a small server. The data
-is in a volume and stays. The pages are slower for some minutes, until the cache is full again. Do that in the evening.
+is in a volume and stays. The pages are slower for some minutes, until the cache is full again.
 
 If the download fails, the release needs a setting that `api.env` does not have, or Alertmanager does not take the `ALERTS_...`,
 nothing has changed. After any other failure it stops, shows which containers run, and prints the commands that show the logs and
@@ -274,9 +291,41 @@ that go back. The logs themselves are not in its output, because everybody can r
 It waits for the API and nginx only. If another container does not keep running, the last lines say which. A backup that is missing
 does not stop a deploy, because that may be the deploy that repairs it.
 
+### The release that is running
+
+Many steps here end with "deploy the release that is running once more". It is the last line with `deployed` in
+`/opt/carservice/releases.log`, where a line has the time in UTC, the tag, what happened and the version:
+
+```text
+2027-03-01T18:22:05Z r41-1 deployed 1.3.2
+2027-03-08T19:04:41Z r42-1 deployed 1.4.0
+```
+
+These find it and deploy it once more. On the server, as `deploy`:
+
+```bash
+cd /opt/carservice && tag=$(awk '$3 == "deployed" { last = $2 } END { print last }' releases.log) && echo "$tag"
+releases/$tag/deploy.sh "$tag"
+```
+
+If the very last line says `failed`, a deploy has stopped half way. Look at that first: run the one that failed again, or go back.
+
 ## Go back to an earlier release
 
-Run Production with the older tag, or on the server:
+**Before you begin:**
+
+- **Once the phone apps are in a store,** do not go back further than the release from which the newest ones were built. They
+  may ask for things that an older API does not have, and nobody can take an app back from the phones. The list of runs of the
+  workflow Apps names that release.
+- **Never run the scripts in `src/main/resources/db/rollback`.** They delete data, see below. Nothing has to be undone in the database.
+- **After a release from before migration 17,** jobs that are saved meanwhile do not say what kind of work they were, also after
+  going forward again. Customers may then be reminded of an oil change that has just been done. Tell the owners to open these
+  jobs then and tick the work under "Ce s-a făcut". An older release than migration 19 sends no messages to customers.
+
+**Production:** run the workflow Production with the older tag. **Staging** has no workflow for this, so there it is done on the server.
+The next merge to `main`, and "Run workflow" of CI, bring the newest release to staging again.
+
+On either server:
 
 ```bash
 cat /opt/carservice/releases.log
@@ -288,14 +337,6 @@ release before runs on the newer database, and nothing has to be undone there.
 
 The older release does not show what it does not know, and nothing of that is lost: after a second deploy of the newer one
 it is there again.
-
-**Once the phone apps are in a store,** do not go back further than the release from which the newest ones were built. They
-may ask for things that an older API does not have, and nobody can take an app back from the phones. The list of runs of the
-workflow Apps names that release.
-
-**After going back to a release from before migration 17 and forward again,** the jobs that were saved in between do not
-say what kind of work they were. Customers may then be reminded of an oil change that has just been done. Tell the owners to
-open these jobs and tick the work under "Ce s-a făcut". An older release than migration 19 sends no messages to customers.
 
 **Do not run the scripts in `src/main/resources/db/rollback` to go back.** They undo a migration on a developer's machine
 and delete what it brought. The one of migration 8, for example, deletes all lines of work, templates, states and
@@ -324,7 +365,7 @@ deploy saves it too, just before it changes anything. The names have the time in
 | `<time>-between.dump` | The others | 3 days |
 | `<time>-before-r42-1.dump` | `r42-1` arrives, also when it comes back after another release. The one from the first deploy of a server is empty, and `restore.sh` refuses it | The last five |
 | `<time>-again-r42-1.dump` | `r42-1` is deployed again right after itself, for example after a failure | The last five |
-| `<time>-restore.dump` | A restore, see below | The last five |
+| `<time>-restore.dump` | A restore, see [Restore](#restore) | The last five |
 
 **Every file in this folder is deleted after 30 days,** whoever made it, because people who were erased have to be gone
 from backups too (ADR 0011). The same container looks every 15 minutes, and its log names what it deleted. To save the
@@ -352,20 +393,37 @@ It is also stopped while a restore runs, and stays stopped until one has finishe
 what the storage has answered: `403` is the key or the policy of the bucket, `404` the name of the bucket, `no answer` the
 address or the network. After the repair, `docker restart carservice-copies-1` sends the file that waits.
 
-**To restore,** choose the file by its time. Find the deploy that did the damage in the first list, and take the newest
-file from before it in the second. That is the one this deploy has made itself:
+### Restore
+
+**Before you begin:**
+
+- **All shops go back to the time of the backup,** not only the one that asks. What anybody entered since is lost. Tell them first.
+- **The site is away meanwhile:** two minutes with a million jobs in our test. Tell the shops a quarter of an hour. Afterwards everybody has to
+  sign in again.
+- **Repair a team before the restore, not after it.** It also keeps what a thief has done to a team, see [An owner has lost the
+  account](#an-owner-has-lost-the-account).
+- **If a release did the damage, first go back to the one before it** by running that one's `deploy.sh`. The restore
+  starts whatever release is there, and the bad one would damage the restored data again.
+- **Never restore data of production on staging** without `APP_MESSAGES_SENDCRON=-` in its `api.env`, deployed before the restore,
+  and with `APP_SMS_PROVIDER` empty. Otherwise real customers get messages from staging. Leave both like that as long as the data is there.
+- **It can be undone for 30 days:** the script first saves what is there as `<time>-restore.dump`. Run it again with that file, and everything is
+  as before, but what was entered after the restore is lost. Only the last five of these files stay.
+
+**Choose the file by its time. All times here are in UTC:** in Romania it is two hours later in winter and three in summer. So 14:00 in a
+shop is 12:00 here in January, and 11:00 in July.
 
 ```bash
 cd /opt/carservice && cat releases.log && ls backups/
 ```
 
-**If the release did the damage, first go back to the one before it** by running that one's `deploy.sh`. The restore
-starts whatever release is there, and the bad one would damage the restored data again.
+- **A deploy did the damage:** find its line in the first list, and take the newest file from before it in the second. That is the one this
+  deploy has made itself, with `before` in its name.
+- **Somebody deleted or spoiled something:** the first list does not help. Ask when it was there for the last time, and take the newest
+  `between` or `nightly` file from before the moment when it went. The log of the shop, "Jurnal", often has that moment.
 
-**Never restore data of production on staging** without `APP_MESSAGES_SENDCRON=-` in its `api.env`, deployed before the restore,
-and with `APP_SMS_PROVIDER` empty. Otherwise real customers get messages from staging. Leave both like that as long as the data is there.
+**If that lies more than three days back,** there is only one file for each night.
 
-Then run the script of the release that is there now:
+Then run the script of [the release that is running](#the-release-that-is-running):
 
 ```bash
 /opt/carservice/releases/r41-1/restore.sh /opt/carservice/backups/<file>.dump
@@ -387,9 +445,8 @@ messages that we have stopped or allowed again, and for features that were switc
 that the backup is from before shops could be closed, look at them yourself in `/admin`.
 
 **Photos and documents stay as they are.** Files that the backup does not know, because they were sent after it, are deleted
-30 days after the restore. The script takes their keys from the database it replaces and says how many there are. Until
-then the restore can be undone, though what was entered after it is lost: run `restore.sh` again with the file
-`<time>-restore.dump` that it has made. Every file is still there.
+30 days after the restore. The script takes their keys from the database it replaces and says how many there are. If the
+restore is undone before that, every file is still there.
 
 **No customer gets a message twice.** What waited in the backup is dropped, and what is due at that moment is noted and not
 sent, because it may have left after the backup. So some customers are not told once. They are on the page "De sunat" of
@@ -404,15 +461,12 @@ the backup is not carried over, so shops have to do that again. Tell the owners 
 **Whoever lost access or rights after the backup does not get them back.** That holds for colleagues who were removed,
 deactivated or given a role with fewer rights. Everybody signs in with the password and the email of now. More rights that
 somebody got after the backup are gone, and whoever joined after it has to be invited again: tell the owners. Only if a shop
-would be left without any owner, the last one it had is an owner again, also if they joined after the backup. So **repair a team
-before the restore, not after it:** it also keeps what a thief has done to it, see [An owner has lost the
-account](#an-owner-has-lost-the-account).
+would be left without any owner, the last one it had is an owner again, also if they joined after the backup. What they had ahead of them in the calendar is for
+nobody then, and their days off are gone.
 
 **If the database is lost together with its server,** see [below](#the-server-and-its-database-are-both-lost).
 
-What they had ahead of them in the calendar is for nobody then, and their days off are gone.
-
-Everyone has to sign in again. [The accounts of the platform](#accounts-for-the-platform) that were removed stay so, and the
+[The accounts of the platform](#accounts-for-the-platform) that were removed stay so, and the
 others keep the password of now. Those that were made after the backup have to be made again. If there is none left, the
 script says so.
 
@@ -474,7 +528,7 @@ old private key for 30 days, because the older copies need it.
 ### The drill
 
 **Once a quarter, and before the first shop.** It is the only proof that the key in the drawer is the right one. It needs a
-computer with Docker, a clone of the API's repository at the release that runs, the newest copy, downloaded from the bucket at
+computer with Docker, a clone of the API's repository at the commit of [the release that is running](#the-release-that-is-running), the newest copy, downloaded from the bucket at
 the provider, and the private key:
 
 ```bash
@@ -599,7 +653,7 @@ manager, and the bucket with the photos.
    APP_MESSAGES_SENDCRON=-
    ```
 
-   Then deploy the release that ran last.
+   Then deploy the release that ran last. If nobody knows its tag, take the newest one from the page of CI on GitHub.
 2. Download the newest copy from the bucket, `between/` or `nightly/`, and decrypt it on your own computer, so that the private
    key never comes to a server. Then copy it there and restore it as above:
 
@@ -657,7 +711,7 @@ manager, and the bucket with the photos.
      --bucket <bucket> --query 'Contents[].[Key]' --output text >bucket.txt
    ```
 
-5. Copy the list to the server and hand it to the script of the release that runs there:
+5. Copy the list to the server and hand it to the script of [the release that is running](#the-release-that-is-running):
 
    ```bash
    scp bucket.txt deploy@<server>:/opt/carservice/
@@ -670,12 +724,26 @@ manager, and the bucket with the photos.
 
 ## Replace a secret
 
-Change the file, then deploy the release that is running once more. Only what uses the value starts again.
+**Change it in the password manager too, on the same day.** After the loss of a server its files come from there, and with an old one the old
+secret would be back, also one that has leaked.
 
-| Secret | Before the deploy |
+1. Make the new value, and write it into the password manager next to the old one:
+
+   ```bash
+   openssl rand -hex 24       # a password of ours, in .env
+   openssl rand -base64 32    # the signing key, in api.env
+   ```
+
+   Those of a provider come from the provider.
+2. Do what the table says, **before you change the file.** A password of PostgreSQL is changed there first.
+3. Change the file on the server, as `deploy`: `nano /opt/carservice/.env` or `nano /opt/carservice/api.env`.
+4. Deploy [the release that is running](#the-release-that-is-running) once more. Only what uses the value starts again.
+5. Look whether it works, and remove the old value at the provider and in the password manager.
+
+| Secret | Before the file is changed |
 |---|---|
 | Signing key | Move `APP_JWT_KEYS_0_ID` and `_SECRET` in `api.env` to `APP_JWT_KEYS_1_`, and put a new pair in their place, **with a name that was never used before,** such as the date `2026-12-29`. Nobody is signed out. After 15 minutes remove the old pair and deploy again. **If the key has leaked,** remove it at once: the web app asks for a new token by itself |
-| `DB_PASSWORD` | Tell PostgreSQL first: `docker exec -it carservice-db-1 psql -U postgres -c '\password carservice'`. Deploy right after, because the API cannot open new connections until then. PostgreSQL starts again too |
+| `DB_PASSWORD` | Tell PostgreSQL: `docker exec -it carservice-db-1 psql -U postgres -c '\password carservice'`. **Then change the file and deploy within a minute or two,** because the API cannot open new connections until then. PostgreSQL starts again too |
 | `POSTGRES_PASSWORD` | The same with `\password postgres` |
 | `BACKUP_PASSWORD` | The same with `\password backup`. PostgreSQL starts again too |
 | `GRAFANA_PASSWORD` | Nothing |
@@ -688,7 +756,7 @@ Change the file, then deploy the release that is running once more. Only what us
 | `APP_PUSH_APNS_KEY`, `APP_PUSH_FCM_CREDENTIALS` | Make a second key as in [Notifications](#notifications), for Apple with its new `APP_PUSH_APNS_KEY_ID`. Remove the old one at Apple or Google after the deploy. **If it has leaked,** remove it first: until the deploy phones get no notifications, and nothing else is missing |
 | `ANDROID_KEYSTORE`, `APPLE_API_KEY` | No deploy, see [If a key of the apps is lost or leaked](#if-a-key-of-the-apps-is-lost-or-leaked) |
 | The password of a platform admin | No deploy, see [Accounts for the platform](#accounts-for-the-platform) |
-| Deploy keys, SSH keys | Make the new one as above, replace the secret, for a server `SSH_KEY` in its environment, then remove the old public half |
+| Deploy keys, SSH keys | No file and no deploy. Make the new one as above, add its public half, replace the secret, for a server `SSH_KEY` in its environment and `deploy_key` in the password manager, then remove the old public half |
 
 ## Certificates
 
@@ -781,7 +849,7 @@ the DNS, and put it in `APP_MESSAGES_FROM`. Then a complaint about a message doe
    | `APP_MESSAGES_SMSPERNEWSHOP` | If not 10: the same for its first 14 days together. Registering is free, so a few new shops could use up the SMS of all others |
    | `APP_MESSAGES_SMSPERDAY` | If not 1000: how many all shops together may send in 24 hours |
 
-   Deploy the running release once more. Without token or name the API does not start, and it names the variable. `mail`, which
+   Deploy [the release that is running](#the-release-that-is-running) once more. Without token or name the API does not start, and it names the variable. `mail`, which
    the stack of a developer uses, does not work on a server.
 4. **Before there is money in the account, try what happens without it.** Send yourself a message, which SMSAPI has to refuse
    with error 103. Pay, and wait for the next try. If the log then says error 53 and no SMS arrives, tell the developers before
@@ -838,8 +906,7 @@ docker exec carservice-db-1 psql -U postgres carservice \
 Without a reason the shops read "Nu a plecat. Sună clientul.", which is what they should do. **Never write a reason here:** each
 says something that is not true, such as `STOPPED`, that the customer wants no more messages.
 
-**If nobody can sign in at `/admin`,** add `APP_MESSAGES_SENDCRON=-` to `/opt/carservice/api.env` and deploy the release that is
-running once more. It takes about a minute. Then the alert `MessagesWait` is true, which is right: somebody should remember it.
+**If nobody can sign in at `/admin`,** add `APP_MESSAGES_SENDCRON=-` to `/opt/carservice/api.env` and deploy [the release that is running](#the-release-that-is-running) once more. It takes about a minute. Then the alert `MessagesWait` is true, which is right: somebody should remember it.
 
 ### SMS do not arrive
 
@@ -987,7 +1054,7 @@ the new one, or raise the minimum first.
 
 ### Links in emails that open the apps
 
-Put these in `.env` on the server and deploy the running release once more. Until then the links open the web app, which
+Put these in `.env` on the server and deploy [the release that is running](#the-release-that-is-running) once more. Until then the links open the web app, which
 has the same pages:
 
 | Variable | What it is |
@@ -1037,7 +1104,7 @@ with Apple or Google.**
    printf "APP_PUSH_FCM_CREDENTIALS='%s'\n" "$(tr -d '\n' <key.json)"
    ```
 
-Keep both files in the password manager and delete them from the disk. Deploy the running release once more, and look:
+Keep both files in the password manager and delete them from the disk. Deploy [the release that is running](#the-release-that-is-running) once more, and look:
 
 ```bash
 docker logs carservice-api-1 2>&1 | grep -E 'Messages go to|messages:|a message'
@@ -1072,7 +1139,7 @@ written without a signal stays on the phone and is sent after the update.
    docker logs carservice-web-1 2>/dev/null | grep -o '"client":"[^"][^"]*"' | sort | uniq -c
    ```
 
-3. Change the variable and deploy the running release once more. To take it back, do the same with the old number.
+3. Change the variable and deploy [the release that is running](#the-release-that-is-running) once more. To take it back, do the same with the old number.
 4. When it will not be taken back any more, replace the contract of the oldest app, as above. Only then can the API drop
    what the old versions needed.
 
@@ -1228,7 +1295,7 @@ this address for more. **First ask them to go on tomorrow:** five a day are 150 
 If that is not enough, check that the email comes from an owner of now, as in step 1 of
 [A shop wants to be opened again](#a-shop-wants-to-be-opened-again). This shop is open, so leave out
 `s.closed_at IS NOT NULL AND`, and write `now()` in the place of `s.closed_at - interval`, that is `now() - interval`. Then
-add a line to `/opt/carservice/api.env` and deploy the release that is running once more:
+add a line to `/opt/carservice/api.env` and deploy [the release that is running](#the-release-that-is-running) once more:
 
 ```text
 APP_ERASURE_CUSTOMERSPERDAY=50
@@ -1297,7 +1364,7 @@ such an account either: whoever can sign in on the server does.
 ssh -t deploy@<server> /opt/carservice/releases/r41-1/create-admin.sh <email>
 ```
 
-Take the release that runs there, and a key of your own: the one of the workflows cannot open a terminal. The script asks
+Take [the release that is running](#the-release-that-is-running), and a key of your own: the one of the workflows cannot open a terminal. The script asks
 for the password twice and does not show it. It wants at least 16 characters and refuses what is easy to guess or has
 leaked before. For that it sends the first five characters of a hash to `api.pwnedpasswords.com`, like the API. Let a
 password manager make it: there is no second factor, and no email for a forgotten password.
