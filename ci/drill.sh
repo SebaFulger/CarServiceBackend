@@ -113,7 +113,9 @@ done
 back=$(sql "SELECT count(*) FROM erasures WHERE kind = 'CUSTOMER' AND subject IN (SELECT id FROM customers)")
 erased=$(sql "SELECT count(*) FROM erasures WHERE kind = 'CUSTOMER'")
 if [[ $back != 0 ]]; then
-  echo "$back customers were erased before this copy, and are in it." >&2
+  echo "$back customers were erased, and are in this copy. That is right only if the server had a restore on the day of the" \
+    "copy: they are back then until 00:30 UTC. Take the copy of the next night. If they are in that one too, erasing does" \
+    "not work, and that has to be repaired at once." >&2
   exit 1
 fi
 

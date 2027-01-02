@@ -45,7 +45,7 @@ Nothing of this can be in the repository. The steps are in the two sections afte
 | For photos and documents, storage in the EU, see [Files](#files) | `APP_STORAGE_...`, `APP_SCANNER` in `api.env`, `WEB_FILES_ORIGIN` in `.env` |
 | **A bucket for copies of the backups,** at another company than the server, and a pair of keys, see [Copies elsewhere](#copies-elsewhere) | `BACKUP_PUBLIC_KEY`, `COPIES_...` in `.env`. The private key goes in the password manager and on paper, and never on a server |
 | **Emails about alerts,** a mail server for them, and a service outside that notices when the whole server is gone, see [Alerts](#alerts) | `ALERTS_...` in `.env` |
-| If wanted, two Sentry projects | `API_SENTRY_DSN`, `WEB_SENTRY_DSN` in `.env` |
+| If wanted, two Sentry projects. **First name the company in `APP_LEGAL_ERRORREPORTS`,** or the privacy policy does not say who gets the data | `API_SENTRY_DSN`, `WEB_SENTRY_DSN` in `.env` |
 | For the phone apps, accounts at Apple and Google and three keys, see [The phone apps](#the-phone-apps) | Secrets in the environment `apps` and variables in the API's repository, `WEB_APP_ID`, `WEB_APPLE_TEAM`, `WEB_ANDROID_CERTIFICATE` in `.env` |
 | If the apps should get notifications, one more key from each of the two, see [Notifications](#notifications) | `APP_PUSH_...` in `api.env` |
 
@@ -112,7 +112,33 @@ settings.
 3. **People from outside, in both repositories.** Settings, Actions, General, under "Approval for running fork pull request
    workflows from contributors": "Require approval for all external contributors", and Save. Under Workflow permissions:
    "Read repository contents and packages permissions".
-4. **Look at the result,** signed in to `gh` as the owner. Each environment has to say `main`, and the rules have to be
+4. **Try it before the first key is there.** GitHub does not say in so many words that the rule about `main` also holds for a job
+   with `deployment: false`, and ours have that. On a branch of its own, add this file, and nothing else:
+
+   ```yaml
+   # .github/workflows/try.yml
+   name: Try the environments
+   on: push
+   permissions: {}
+   jobs:
+     try:
+       strategy:
+         fail-fast: false
+         matrix:
+           name: [staging, production, apps]
+           deployment: [true, false]
+       runs-on: ubuntu-24.04
+       environment:
+         name: ${{ matrix.name }}
+         deployment: ${{ matrix.deployment }}
+       steps:
+         - run: echo "This must never run."
+   ```
+
+   **All six jobs have to fail without running a step,** and say that the branch is not allowed. If those with `false` run, put no
+   key there: first take `deployment: false` out of `backups.yml` and `apps.yml`. Then the morning check is listed as a
+   deployment, which is only untidy. Delete the branch afterwards, without merging it.
+5. **Look at the result,** signed in to `gh` as the owner. Each environment has to say `main`, and the rules have to be
    `deletion`, `non_fast_forward`, `pull_request` and `required_status_checks`:
 
    ```bash
@@ -160,7 +186,29 @@ takes all it may, the system ends one of them, and `MemoryOfServer` can be true 
    restrict ssh-ed25519 AAAA... CarService CI, deploys
    ```
 
-5. Put the line that this prints in `KNOWN_HOSTS`. Compare its fingerprint with the one the server shows on the
+5. Let people in only with a key. Put your own public key, without `restrict`, into `/home/deploy/.ssh/authorized_keys` and into
+   that of the user with `sudo`, and sign in with it once. Then:
+
+   ```bash
+   sudo tee /etc/ssh/sshd_config.d/00-carservice.conf >/dev/null <<'CONF'
+   PasswordAuthentication no
+   KbdInteractiveAuthentication no
+   PermitRootLogin prohibit-password
+   CONF
+   sudo sshd -t && sudo systemctl reload ssh
+   ```
+
+   The name begins with `00` because the first file that names a setting wins, and some providers bring one that allows passwords.
+   **Keep this session open, and sign in a second time in another window.** Only if that works close the first one: otherwise
+   delete the file there and reload again. The proof is what the server itself says, and that it asks for no password:
+
+   ```bash
+   sudo sshd -T | grep -E '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin) '   # no, no, without-password
+   ssh -o PubkeyAuthentication=no deploy@<server>                                                     # Permission denied (publickey)
+   ```
+
+   The console of the provider goes on working with a password, for the day when a key is lost.
+6. Put the line that this prints in `KNOWN_HOSTS`. Compare its fingerprint with the one the server shows on the
    console of the provider, so that nobody can stand in between.
 
    ```bash
@@ -169,21 +217,21 @@ takes all it may, the system ends one of them, and `MemoryOfServer` can be true 
    ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub       # on the server
    ```
 
-6. As `deploy`, sign in to the registry (not tried yet). The password is a personal access token (classic) with only
+7. As `deploy`, sign in to the registry (not tried yet). The password is a personal access token (classic) with only
    `read:packages`, from an account that can see the repository.
 
    ```bash
    docker login ghcr.io
    ```
 
-7. Copy `deploy/.env.example` to `/opt/carservice/.env` and `deploy/api.env.example` to `/opt/carservice/api.env`. Fill
+8. Copy `deploy/.env.example` to `/opt/carservice/.env` and `deploy/api.env.example` to `/opt/carservice/api.env`. Fill
    them in, and keep them to yourself. Keep a copy of both in a password manager: they are in no backup.
 
    ```bash
    chmod 600 /opt/carservice/.env /opt/carservice/api.env
    ```
 
-8. Deploy. For a first try, use the test address of Let's Encrypt that `.env.example` names, so that a mistake does not
+9. Deploy. For a first try, use the test address of Let's Encrypt that `.env.example` names, so that a mistake does not
    use up the limits of the real one. Browsers do not trust its certificate, and `deploy.sh` says that it skips that
    check. The section about certificates says how to change to the real one.
 
@@ -278,7 +326,7 @@ deploy saves it too, just before it changes anything. The names have the time in
 | `<time>-restore.dump` | A restore, see below | The last five |
 
 **Every file in this folder is deleted after 30 days,** whoever made it, because people who were erased have to be gone
-from backups too (ADR 0011). The same container looks once an hour, and its log names what it deleted. To save the
+from backups too (ADR 0011). The same container looks every 15 minutes, and its log names what it deleted. To save the
 database now, in a folder that only `deploy` can read:
 
 ```bash
@@ -403,9 +451,9 @@ deploy says so. At most four hours of work are lost then, and those since the la
    then delete it. Without it all copies are worth nothing, and nobody can make it again.
 2. **A bucket only for copies,** in the EU, private, with versioning off, and at another company than the server. Not the one
    for photos. It needs a contract for personal data too.
-3. **A rule that deletes** (lifecycle): everything under `nightly/` after **29 days,** everything under `between/` after **3.**
-   The server cannot delete anything there, so without this rule erased people stay in it for good. A storage counts from the
-   next midnight, so 29 days are never more than 30.
+3. **A rule that deletes** (lifecycle): everything under `nightly/` after **28 days,** everything under `between/` after **3.**
+   The server cannot delete anything there, so without this rule erased people stay in it for good. A storage counts from
+   the midnight after the upload, and a copy that was refused at first can arrive a day late. So 28 days are never more than 30.
 4. **A key for the server that may only write.** In the words of S3, with the name of the bucket and of the user:
 
    ```json
@@ -433,7 +481,8 @@ ci/drill.sh 20270105T010012Z-9f2c0a7d5e3b1f84.dump.age carservice-copies.key
 ```
 
 It starts an empty stack that nothing can leave, decrypts the copy, restores it as on a server, compares the numbers of shops,
-vehicles and jobs and the last change with those in the file, looks that nobody is there who was erased, and removes everything.
+vehicles and jobs and the last change with those in the file, looks that nobody is there who was erased, and removes everything. **After a restore on the server** people who were erased are
+back until 00:30 UTC of the next night, and the drill stops for a copy from that time. Take the copy of the night after it.
 At the end it prints a line for `docs/restore-drills.md`. Commit it. Then look into the bucket: nothing under `nightly/` may be
 older than 30 days, and nothing under `between/` older than 4. Delete the copy and the key from the computer.
 
@@ -513,6 +562,27 @@ docker exec carservice-db-1 psql -U postgres carservice -c "SELECT DISTINCT shop
    there is no way that we have tried: ask the owner of the platform.
 
 Write down whom you gave the role and what proved it. The log of the shop does not have it.
+
+### Somebody was on the server
+
+If somebody could run commands there, or had `deploy_key`, the server cannot be trusted any more, and nothing on it can be repaired.
+What they could do: read the whole database, **the backups of 30 nights next to it,** which also have people who were erased since,
+and all keys in `.env` and `api.env`. They could not read, change or delete the copies elsewhere. **But they could add one,** under any time in
+its name, that decrypts like ours and has accounts of their own in it.
+
+1. Switch the server off at the provider, or cut it from the network there. Do not delete it: it shows what has happened.
+2. When did it begin? Look at the log of the provider, at `releases.log`, and at who signed in (`last`, `journalctl -u ssh`). If nobody can
+   say, take the earliest day that is possible.
+3. In the console of the bucket take the newest copy **whose day of upload is before that.** Go by the day that the storage shows, and
+   never by the day in the name, which is only what the sender has written.
+4. Set up a new server as in [The server and its database are both lost](#the-server-and-its-database-are-both-lost), **but with new
+   secrets everywhere:** each password and key in `.env` and `api.env`, [the signing key](#replace-a-secret) without keeping the old one, the keys at the
+   providers of email, SMS, files, copies, notifications and Sentry, `SSH_KEY`, and the token for the registry. Revoke the old ones at each provider.
+5. Make a new pair of keys for the copies. Look into the bucket for files that were uploaded after the day of step 2, and delete them.
+6. Everybody needs a new password: the thief has the hashes. Nothing here does that for all at once. Ask the owners to have their team use
+   "Ai uitat parola?", and [give the accounts of the platform](#accounts-for-the-platform) new passwords yourself.
+7. **This is a breach of personal data.** The shops have to hear of it without delay, as the processing agreement says, and they have
+   72 hours to tell the authority. Ask the lawyer on the same day.
 
 ### The server and its database are both lost
 
@@ -748,9 +818,14 @@ docker exec carservice-db-1 psql -U postgres carservice \
 ### Stop all messages at once
 
 Sign in at `/admin`, switch off "Messages to customers" and say why. It counts within 10 seconds, and the emails about accounts go
-on. Nothing that waits is lost: it leaves when you switch it on again, if it is still true by then. Until then the shops read
-that messages are paused, and have everything that is due on their list to call. To stop only SMS, switch off "SMS": customers
-who agreed to email get that. See [Switch a feature off](#switch-a-feature-off).
+on. Nothing that waits is lost: it leaves when you switch it on again, if it is still true by then. To stop only SMS, switch off
+"SMS": customers who agreed to email get that. See [Switch a feature off](#switch-a-feature-off).
+
+**Until then the shops have to call in two places,** and the pages say so: whose inspection, insurance or work is due is under
+"De sunat", and **whoever has an appointment is only in the calendar.** If the pause lasts longer than a day, write that to the
+owners. What changes in appointments meanwhile is not announced afterwards: a customer whose appointment was cancelled hears
+nothing, and one whose appointment was moved only gets the reminder of the day before. Only the page of that appointment says
+that somebody has to call.
 
 If what waits must not leave at all, drop it **before** you switch messages on again:
 
@@ -843,7 +918,7 @@ building and signing the iPhone app takes about fifteen: close to one dollar for
 | Team ID of Apple | [developer.apple.com](https://developer.apple.com/account), Membership details | Variable `APPLE_TEAM` of the repository, not of the environment |
 | Key for App Store Connect, with the role Admin | App Store Connect, Users and Access, Integrations, Team Keys. The file can be downloaded once | Environment `apps`, secrets `APPLE_API_KEY` (the whole text of the file), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` |
 | If Android should get notifications, `google-services.json` | Firebase, project settings, with an app for `ro.carservice.app` and one for `ro.carservice.app.staging` | Secret `GOOGLE_SERVICES_JSON` (the whole text) |
-| If wanted, a Sentry project for the apps | | Variable `APP_SENTRY_DSN` |
+| If wanted, a Sentry project for the apps | **First `APP_LEGAL_ERRORREPORTS` in `api.env` has to name the company, and that has to be deployed,** also if the server itself uses no Sentry. Nothing on the server can know what an app sends | Variable `APP_SENTRY_DSN` |
 | The number of the app in the App Store, once it has one | App Store Connect, App Information, Apple ID | Variable `APP_STORE_ID`. Only the app for production gets it |
 
 The key for Google is made once, on your own computer, with Java:
@@ -1251,7 +1326,7 @@ page what is off, and since when.
 | Switch | While it is off |
 |---|---|
 | New shops | Nobody can register. Links that were sent work again afterwards, if their 48 hours are not over |
-| Messages to customers | None leaves and none is planned. What waits leaves afterwards |
+| Messages to customers | None leaves and none is planned. What waits leaves afterwards, but no change of an appointment that was made meanwhile. See [Stop all messages at once](#stop-all-messages-at-once) |
 | SMS | Customers who agreed to email get that. For those who agreed only to SMS the message is dropped and does not come later, and their shops see whom to call |
 | New photos and documents | What is there can be read. The phone apps keep new photos and try again |
 | Phone notifications | None is sent, and none is made up for later |
@@ -1267,6 +1342,9 @@ everything in `APP_LEGAL_...` is filled in, no text has a mark `[De verificat` a
 that a lawyer has approved. What is missing is in the log: `docker logs carservice-api-1 2>&1 | grep -i legal`. Until then no owner
 is asked to accept them, and **no real shop should use the platform.** Another company for hosting, email, files, copies or error
 reports has to be changed in `api.env` too, because the texts name it.
+
+**`APP_LEGAL_APPROVED` has to be exactly the day of the newest text** in the release that runs. So a release with a new text shows a draft until
+a lawyer has approved that, and after going back to a release with older texts the older day has to be there.
 
 The API cannot know of the copies of the backups and of Sentry in the web app, so `deploy.sh` compares these two with
 `APP_LEGAL_BACKUPS` and `APP_LEGAL_ERRORREPORTS`. While the texts are a draft it only says at the end what does not fit. **Once
