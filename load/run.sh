@@ -65,7 +65,7 @@ up() {
     return
   fi
   # The folders of a server, see docs/runbook.md. Every password is new and dies with the stack.
-  mkdir -p "$WORK/releases/load" "$WORK/db" "$WORK/backups" "$WORK/outgoing" "$WORK/metrics"
+  mkdir -p "$WORK/releases/load" "$WORK/db" "$WORK/backups" "$WORK/outgoing/send" "$WORK/metrics/backups" "$WORK/metrics/copies"
   cp -R deploy/. "$WORK/releases/load"
   cp deploy/db/create-role.sh "$WORK/db"
   sed -e 's/^SITE_DOMAIN=.*/SITE_DOMAIN=carservice.test/' -e 's/^SENTRY_ENVIRONMENT=.*/SENTRY_ENVIRONMENT=load/' \
