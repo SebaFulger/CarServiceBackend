@@ -153,7 +153,8 @@ function load(...pages) {
 function send(method, name, path, body, more) {
   const answer = http.request(method, API + path, JSON.stringify(body), paramsOf(name, more));
   const fine = check(answer, { [`${name}: saved`]: ({ status }) => status >= 200 && status < 300 });
-  if (!fine && !breaks) console.error(name, answer.status, answer.body);
+  // While the server breaks, only what nobody expects. Otherwise the terminal would be full.
+  if (!fine && (!breaks || answer.status === 400)) console.error(name, answer.status, JSON.stringify(body), answer.body);
   return fine ? answer.json() : undefined;
 }
 
