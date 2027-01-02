@@ -21,6 +21,7 @@ import com.carservice.support.TestClock;
 import com.carservice.support.TestFiles;
 import com.carservice.support.TestShops;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -165,7 +166,7 @@ class FeaturesIT {
         assertThat(get(owner, "/customers/" + ana + "/reach").get("barrier").stringValue())
                 .isEqualTo("PAUSED");
         assertThat(get(owner, "/shop/settings").get("barrier").stringValue()).isEqualTo("PAUSED");
-        clock.moveTo(Instant.parse("2027-01-12T10:00:00Z"));
+        clock.advance(Duration.ofMinutes(10));
         assertThat(waiting()).isZero();
 
         change("CUSTOMER_MESSAGES", true).expect(200);
