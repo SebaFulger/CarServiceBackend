@@ -43,7 +43,7 @@ class EmailJobTest {
         job.sendDue();
 
         verify(mailer).send("ana@nord.test", EMAIL);
-        verify(queue).close(due.id());
+        verify(queue).closeSent(due.id());
     }
 
     @Test
@@ -55,6 +55,7 @@ class EmailJobTest {
 
         verify(mailer, never()).send(any(), any());
         verify(queue).close(due.id());
+        verify(queue, never()).closeSent(any());
     }
 
     @Test
@@ -71,9 +72,10 @@ class EmailJobTest {
 
         job.sendDue();
 
+        verify(queue, never()).closeSent(refused.id());
         verify(queue, never()).close(refused.id());
         verify(queue, never()).giveUp(any());
-        verify(queue).close(next.id());
+        verify(queue).closeSent(next.id());
         assertThat(log).contains(refused.id().toString(), "MailSendException").doesNotContain("ana@nord.test");
     }
 

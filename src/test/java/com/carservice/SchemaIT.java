@@ -41,6 +41,7 @@ class SchemaIT {
             "shop_settings",
             "customer_messages",
             "feature_changes",
+            "mail_server",
             "terms_acceptances");
 
     /** Each car with its customer and its mileage, and each job with its total, which its lines have to add up to. */
@@ -231,7 +232,7 @@ class SchemaIT {
         return tables(database).stream()
                 .filter(table -> !NEW_TABLES.contains(table))
                 .flatMap(table -> rows(database, """
-                        SELECT '%1$s ' || (to_jsonb(t) - 'customer_name' - 'customer_phone' - 'search_text' - 'interval_km' - 'interval_months' - 'messages_stopped_at' - 'morning_notice_on' - 'messages_blocked_at')::text
+                        SELECT '%1$s ' || (to_jsonb(t) - 'customer_name' - 'customer_phone' - 'search_text' - 'interval_km' - 'interval_months' - 'messages_stopped_at' - 'morning_notice_on' - 'messages_blocked_at' - 'address_refused')::text
                           FROM %1$s t
                          WHERE to_jsonb(t) ->> 'kind' IS DISTINCT FROM 'USER' ORDER BY 1""".formatted(table)).stream())
                 .toList();
@@ -244,7 +245,7 @@ class SchemaIT {
                         SELECT relname FROM pg_class t
                         WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace
                           AND relname NOT IN ('shops', 'login_throttles', 'registrations', 'outgoing_emails',
-                                              'stored_object_deletions', 'erasures', 'push_devices', 'platform_admins', 'platform_admin_sessions', 'feature_changes',
+                                              'stored_object_deletions', 'erasures', 'push_devices', 'platform_admins', 'platform_admin_sessions', 'feature_changes', 'mail_server',
                                               'flyway_schema_history')
                           AND\s""" + condition)
                 .query(String.class)

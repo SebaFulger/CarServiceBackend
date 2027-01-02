@@ -7,6 +7,7 @@ import com.carservice.support.MailServer;
 import jakarta.mail.Address;
 import jakarta.mail.internet.InternetAddress;
 import java.util.Map;
+import org.eclipse.angus.mail.smtp.SMTPAddressFailedException;
 import org.eclipse.angus.mail.smtp.SMTPSendFailedException;
 import org.eclipse.angus.mail.smtp.SMTPSenderFailedException;
 import org.junit.jupiter.api.AfterEach;
@@ -84,6 +85,15 @@ class MailServerAnswerTest {
         assertThat(MailServerAnswer.to(failure(
                         new SMTPSendFailedException("DATA", 550, "550 5.1.1 no", null, NOBODY, NOBODY, NOBODY))))
                 .isEqualTo(Delivery.REFUSED_FOR_NOW);
+        assertThat(MailServerAnswer.isAboutTheAddress(
+                        failure(new SMTPSenderFailedException(us, "MAIL", 550, "550 no"))))
+                .isFalse();
+        assertThat(MailServerAnswer.isAboutTheAddress(
+                        failure(new SMTPAddressFailedException(us, "RCPT", 450, "450 no"))))
+                .isTrue();
+        // The server went away while it was asked.
+        assertThat(MailServerAnswer.isAboutTheAddress(failure(new SMTPAddressFailedException(us, "RCPT", -1, "[EOF]"))))
+                .isFalse();
         assertThat(send("ana@nord.test", "CarService no-reply@carservice.test")).isEqualTo(Delivery.REFUSED_FOR_NOW);
         assertThat(server.received()).isEmpty();
     }
