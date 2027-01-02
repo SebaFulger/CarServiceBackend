@@ -114,8 +114,8 @@ class LegalTexts {
                 files.stream().map(LegalFile::version).max(LocalDate::compareTo).orElseThrow();
         if (!newest.equals(settings.approved())) {
             // A later one would approve texts that nobody has written yet.
-            missing.add("APP_LEGAL_APPROVED of " + newest + ", which is the newest text, and not of "
-                    + settings.approved());
+            String instead = settings.approved() == null ? "" : ", and not of " + settings.approved();
+            missing.add("APP_LEGAL_APPROVED of " + newest + ", which is the newest text" + instead);
         }
         if (files.stream().anyMatch(LegalFile::hasOpenQuestions)) {
             missing.add("answers to the questions in the texts");

@@ -163,6 +163,14 @@ class LegalTextsTest {
                 .contains("APP_LEGAL_APPROVED of 2027-01-01, which is the newest text, and not of 2072-01-01");
     }
 
+    /** As every server begins. */
+    @Test
+    void saysOnlyWhichVersionWasNeverApproved(CapturedOutput log) {
+        texts(settings("Noi SRL", "Depozit SA", null, null));
+
+        assertThat(log).contains("Missing: [APP_LEGAL_APPROVED of 2027-01-01, which is the newest text]");
+    }
+
     @Test
     void doesNotStartWithATextThatIsWrong() {
         when(files.read(LegalDocumentKind.TERMS, Language.EN)).thenReturn(textOf("2027-01-02", "Other."));
