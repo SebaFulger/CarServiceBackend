@@ -48,9 +48,13 @@ class LegalTexts {
                 .collect(toMap(kind -> kind, kind -> inEveryLanguage(files, kind)));
         Set<Processor> processors = EnumSet.noneOf(Processor.class);
         used.forEach(some -> processors.addAll(some.find()));
+        // The API knows neither who copies its backups nor whether the web app reports errors. Whoever fills in the
+        // name does.
         if (StringUtils.hasText(settings.backups())) {
-            // Only the script that sends them knows more, and compares.
             processors.add(Processor.BACKUPS);
+        }
+        if (StringUtils.hasText(settings.errorReports())) {
+            processors.add(Processor.ERRORS);
         }
         List<String> missing = findMissing(texts, settings, processors);
         draft = !missing.isEmpty();
@@ -108,8 +112,10 @@ class LegalTexts {
                 .toList();
         LocalDate newest =
                 files.stream().map(LegalFile::version).max(LocalDate::compareTo).orElseThrow();
-        if (settings.approved() == null || settings.approved().isBefore(newest)) {
-            missing.add("APP_LEGAL_APPROVED of " + newest);
+        if (!newest.equals(settings.approved())) {
+            // A later one would approve texts that nobody has written yet.
+            missing.add("APP_LEGAL_APPROVED of " + newest + ", which is the newest text, and not of "
+                    + settings.approved());
         }
         if (files.stream().anyMatch(LegalFile::hasOpenQuestions)) {
             missing.add("answers to the questions in the texts");

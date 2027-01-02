@@ -18,8 +18,8 @@ import org.springframework.format.annotation.DateTimeFormat.ISO;
  * @param mailProvider the same for emails
  * @param storage the same for files, if there is a storage
  * @param backups the same for copies of the backups, if they go anywhere
- * @param errorReports the same for Sentry, if it is used
- * @param approved the newest version that a lawyer has approved
+ * @param errorReports the same for Sentry, if the API or one of the apps uses it
+ * @param approved the version of the newest text, once a lawyer has approved all of them
  */
 @ConfigurationProperties("app.legal")
 record LegalProperties(

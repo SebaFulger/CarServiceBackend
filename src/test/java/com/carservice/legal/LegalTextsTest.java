@@ -16,10 +16,14 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
+@ExtendWith(OutputCaptureExtension.class)
 class LegalTextsTest {
 
-    private static final String APPROVED = "2027-02-01";
+    private static final String APPROVED = "2027-01-01";
 
     private final LegalFiles files = mock();
 
@@ -58,6 +62,8 @@ class LegalTextsTest {
         assertDraft(texts(settings("Noi SRL", "Depozit SA", null, APPROVED), Processor.ERRORS));
         assertDraft(texts(settings("Noi SRL", "Depozit SA", null, null)));
         assertDraft(texts(settings("Noi SRL", "Depozit SA", null, "2026-12-31")));
+        // With a slip in the year it would approve what nobody has written yet.
+        assertDraft(texts(settings("Noi SRL", "Depozit SA", null, "2072-01-01")));
         when(files.read(LegalDocumentKind.COOKIES, Language.EN))
                 .thenReturn(textOf("2027-01-01", "[De verificat: ceva.]"));
         assertDraft(texts(settings("Noi SRL", "Depozit SA", null, APPROVED)));
@@ -79,11 +85,11 @@ class LegalTextsTest {
     @Test
     void asksForTheNewerOfTermsAndProcessingAgreement() {
         for (Language language : Language.values()) {
-            when(files.read(LegalDocumentKind.DATA_PROCESSING, language)).thenReturn(textOf(APPROVED, "Nou."));
+            when(files.read(LegalDocumentKind.DATA_PROCESSING, language)).thenReturn(textOf("2027-02-01", "Nou."));
         }
 
-        assertThat(texts(settings("Noi SRL", "Depozit SA", null, APPROVED)).versionToAccept())
-                .contains(LocalDate.parse(APPROVED));
+        assertThat(texts(settings("Noi SRL", "Depozit SA", null, "2027-02-01")).versionToAccept())
+                .contains(LocalDate.parse("2027-02-01"));
     }
 
     @Test
@@ -119,6 +125,42 @@ class LegalTextsTest {
                 .containsExactly("Gata.");
         assertThat(paragraphs(texts(settings("Noi SRL", null, "Cloud SA", APPROVED)), LegalDocumentKind.PRIVACY))
                 .containsExactly("Copii la Cloud SA.", "Gata.");
+    }
+
+    /** Only the web app or the phone apps may use it, and the API knows neither. */
+    @Test
+    void namesWhoeverGetsReportsOfErrorsOnceTheirNameIsThere() {
+        when(files.read(eq(LegalDocumentKind.PRIVACY), any()))
+                .thenReturn(textOf("2027-01-01", "?errors Rapoarte la {errorReports}.\nGata."));
+        var settings = new LegalProperties(
+                "Noi SRL",
+                "RO1",
+                "J12",
+                "Cluj",
+                "a@b.test",
+                "Server SA",
+                "Mail SA",
+                null,
+                null,
+                "Sentry, Germania",
+                LocalDate.parse(APPROVED));
+
+        LegalTexts texts = texts(settings);
+
+        assertThat(paragraphs(texts, LegalDocumentKind.PRIVACY))
+                .containsExactly("Rapoarte la Sentry, Germania.", "Gata.");
+        assertThat(texts.versionToAccept()).isPresent();
+        assertThat(paragraphs(texts(settings("Noi SRL", null, null, APPROVED)), LegalDocumentKind.PRIVACY))
+                .containsExactly("Gata.");
+    }
+
+    @Test
+    void saysInTheLogWhatIsMissing(CapturedOutput log) {
+        texts(settings(null, "Depozit SA", null, "2072-01-01"));
+
+        assertThat(log)
+                .contains("APP_LEGAL_OPERATOR")
+                .contains("APP_LEGAL_APPROVED of 2027-01-01, which is the newest text, and not of 2072-01-01");
     }
 
     @Test

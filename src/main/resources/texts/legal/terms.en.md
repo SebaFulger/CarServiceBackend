@@ -56,7 +56,7 @@ You may not:
 - They go only to customers who have agreed, by SMS or by email. You answer for that consent being real, because you were the one who got it.
 - Every message has a link with which the customer stops all messages of your shop. The app follows that at once.
 - There are limits on messages for each day, and lower ones in the first 14 days of a shop. There is also a limit on SMS, which you see in the settings.
-- A message can get lost. We send it only once, so that it does not arrive twice. The list "To call" shows you whom to call.
+- A message can get lost. We send it only once, so that it does not arrive twice. The page of each appointment says what the customer knows, and the list "To call" shows you for whom something expires or work comes up.
 
 Messages and estimated dates are a help. The owner of a vehicle is still the one who answers for its inspection, insurance and road tax.
 

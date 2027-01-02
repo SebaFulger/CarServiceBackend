@@ -22,14 +22,14 @@ class LegalFilesTest {
      * by every shop again. A comma needs none.
      */
     private static final String FINGERPRINTS = """
-            terms.ro 2027-02-01 bf9bb3da0b1008760acea76fc10dc16a937b55d0f96d358b1db9775d3bfe1d19
-            terms.en 2027-02-01 ebb9ab4b9d58284e0d6c0e438f21f5563df0906396a2e2a43bf9ceecdee33a13
-            privacy.ro 2027-02-01 f9089d23a33307e40732365229f8a6ce0ebe9cff81e510d224b442d2a235d024
-            privacy.en 2027-02-01 f28e6cf54f9499eb1aa45429890cdf130bd11fbdc32a4560755b08d99cd00f8d
-            data-processing.ro 2027-02-01 da1793cb56c20a3ae74a7290f1fedee338f1f57ed1bd68afa64a0ea2fdc1ebc7
-            data-processing.en 2027-02-01 88fdf6c85ff229a0e3ae8aa101edf33776dfc4df19321d4d25c816fb2dea3d3b
-            cookies.ro 2027-02-01 a92bcb66787360f5810d09f154b0994747bd07d021a4c5793cabd74442501e6e
-            cookies.en 2027-02-01 f9d5211dd54d31784aed37e19be997c0c8aebca2641cfe32b3f0da5d24642b05
+            terms.ro 2027-02-01 c336f646bb597876e40b1198a13af6d838fa2cc1a236ac7cf9ae66c53399792a
+            terms.en 2027-02-01 cd40ca8e3b3c1b6ef6a0b62ec3eef2851b82560e30de502afdee709f8f859cb3
+            privacy.ro 2027-02-01 b8f5867bf0e4853049fe9846cf1f3f81d221b1e19237ffaab25c114ca03f8037
+            privacy.en 2027-02-01 09db7f00345daa108745fb1e54e6135df244f38005d1bbfafcea60521ce3bec3
+            data-processing.ro 2027-02-01 e5d5052e5a2f41b5dd46f68ba69e0c93f86bf9aa0002f09b5b2ebd5932d40940
+            data-processing.en 2027-02-01 7a20b4d935f6d0510dc66f03c1304993ca2c2467585613d6254be08df62e3551
+            cookies.ro 2027-02-01 cd568932fdc2b6b084b03cc9c8212dd870bcdf771b1c9973601cb2ac64ce058a
+            cookies.en 2027-02-01 68f57346cc218a229be9122000af18e86f137337531ea2af7b099083a8d6228d
             """;
 
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{\\w+}");

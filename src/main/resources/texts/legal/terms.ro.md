@@ -56,7 +56,7 @@ Nu ai voie:
 - Pleacă doar spre clienții care au fost de acord, pe SMS sau pe email. Că acordul este adevărat răspunzi tu, pentru că tu l-ai primit.
 - Fiecare mesaj are un link prin care clientul oprește toate mesajele service-ului tău. Aplicația respectă asta imediat.
 - Există limite de mesaje pe zi, mai mici în primele 14 zile ale unui service. Există și o limită de SMS-uri, pe care o vezi în setări.
-- Un mesaj se poate pierde. Îl trimitem o singură dată, ca să nu ajungă de două ori. Lista „De sunat” îți arată pe cine să suni.
+- Un mesaj se poate pierde. Îl trimitem o singură dată, ca să nu ajungă de două ori. Pagina fiecărei programări spune ce știe clientul, iar lista „De sunat” îți arată la cine expiră ceva sau se apropie o lucrare.
 
 Mesajele și datele estimate sunt un ajutor. Proprietarul mașinii rămâne cel care răspunde de ITP, de asigurare și de rovinietă.
 

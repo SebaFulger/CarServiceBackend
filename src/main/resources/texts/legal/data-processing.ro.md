@@ -49,7 +49,7 @@ Service-ul este de acord să lucrăm cu firmele din Anexa 2. Fiecare are un cont
 
 Service-ul poate face singur, din aplicație:
 
-- o copie a tot ce are despre un client, într-un fișier;
+- o copie a datelor despre un client, într-un fișier care spune și ce poze și documente există. Pe acestea le descarcă din fișa mașinii;
 - corectarea datelor;
 - oprirea mesajelor;
 - ștergerea definitivă a clientului, cu mașinile pe care le are acum, cu lucrările, pozele, documentele și linkurile lor.
@@ -74,9 +74,9 @@ Ajutăm service-ul cu informații, dacă trebuie să evalueze riscurile sau să 
 
 Datele clienților nu le trimitem în afara Uniunii Europene fără să anunțăm înainte service-ul și fără garanțiile cerute de lege.
 
-?apple Notificările pentru echipă trec prin Apple. Ele au doar adresa telefonului și o propoziție de-a noastră, fără date despre clienți.
+?apple Notificările pentru echipă trec prin Apple. Ele au doar adresa telefonului, o propoziție de-a noastră și adresa paginii care se deschide, cu un cod intern.
 
-?google Notificările pentru echipă trec prin Google. Ele au doar adresa telefonului și o propoziție de-a noastră, fără date despre clienți.
+?google Notificările pentru echipă trec prin Google. Ele au doar adresa telefonului, o propoziție de-a noastră și adresa paginii care se deschide, cu un cod intern.
 
 [De verificat: unde prelucrează datele fiecare firmă din Anexa 2, și dacă vreuna are acces din afara Uniunii Europene.]
 
@@ -84,7 +84,7 @@ Datele clienților nu le trimitem în afara Uniunii Europene fără să anunță
 
 - Înainte să închidă contul, service-ul își descarcă datele: clienții, mașinile și lucrările în fișiere CSV, pozele și documentele din fișele mașinilor.
 - După ce îl închide, nimeni din echipă nu mai vede nimic. Păstrăm datele 30 de zile, pentru cazul în care se răzgândește sau contul a fost închis de altcineva.
-- Apoi ștergem definitiv clienții, mașinile, lucrările, programările, mesajele, fișierele, jurnalul și conturile. Rămâne un număr la întâmplare, ca să le putem șterge din nou dacă punem la loc o copie de siguranță.
+- Apoi ștergem definitiv clienții, mașinile, lucrările, programările, mesajele, fișierele, jurnalul și conturile. Rămân doar coduri interne cu ziua ștergerii, fără nume, ca să le putem șterge din nou dacă punem la loc o copie de siguranță.
 - Din copiile de siguranță dispar în cel mult încă 30 de zile.
 
 [De verificat: dacă cele 30 de zile de așteptare după închidere sunt în regulă, sau dacă service-ul trebuie să poată cere ștergerea imediată.]
@@ -123,9 +123,9 @@ Pentru date contează ce scrie aici. Textul în română este cel care contează
 - Fiecare service este separat în baza de date. Un cont al altui service primește același răspuns ca pentru ceva ce nu există.
 - Sunt trei roluri: proprietar, mecanic și doar citire. Drepturile se verifică la fiecare cerere.
 - Parolele au cel puțin lungimea cerută în aplicație, sunt verificate să nu fi apărut într-o scurgere și sunt ținute doar ca amprentă (bcrypt). După mai multe parole greșite, intrarea în cont se oprește pentru un timp.
-- Când un om este scos din echipă sau își schimbă parola, toate dispozitivele lui sunt scoase din cont.
+- Când un om este scos din echipă, toate dispozitivele lui sunt scoase din cont. Când își schimbă parola, celelalte dispozitive ale lui sunt scoase din cont.
 - Ștergerea definitivă, închiderea contului și schimbarea emailului cer din nou parola.
-- Administratorul platformei are un cont separat, care vede doar numele service-urilor și numere. Pe server se intră doar cu o cheie.
+- Administratorul platformei are un cont separat, care vede doar numele service-urilor, starea lor și numere. La server ajung doar oamenii care îngrijesc platforma.
 
 ### Cum circulă și cum stau datele
 
