@@ -82,9 +82,12 @@ class VolumeIT {
         var dataSource = SharedPostgres.createDatabase("volume_with_an_admin");
         Flyway.configure().dataSource(dataSource).load().migrate();
         var other = JdbcClient.create(dataSource);
-        other.sql("INSERT INTO platform_admins (id, email, password_hash, created_at) VALUES (gen_random_uuid(), 'a@b.test', '-', now())").update();
+        other.sql(
+                        "INSERT INTO platform_admins (id, email, password_hash, created_at) VALUES (gen_random_uuid(), 'a@b.test', '-', now())")
+                .update();
         assertThatThrownBy(() -> load("volume_with_an_admin")).hasMessageContaining("This database is in use");
-        assertThat(other.sql("SELECT count(*) FROM shops").query(Long.class).single()).isZero();
+        assertThat(other.sql("SELECT count(*) FROM shops").query(Long.class).single())
+                .isZero();
     }
 
     @Test
