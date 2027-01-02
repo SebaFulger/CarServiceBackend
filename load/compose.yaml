@@ -1,0 +1,87 @@
+# What the load tests change in deploy/compose.yaml, the stack of a server. run.sh puts the two together.
+#
+# run.sh also gives everything that a server runs the same few processors, and no swap. The clients, the mail server, the
+# storage and the authority for certificates are somewhere else in real life, so they have processors of their own.
+x-elsewhere: &elsewhere
+  cpuset: ${CLIENT_CPUS:?}
+
+services:
+  web:
+    image: ${WEB_IMAGE:?}
+    networks:
+      front:
+      internet: { aliases: [carservice.test] }
+    ports: !reset []
+    environment:
+      ACME_DIRECTORY: https://pebble:14000/dir
+      WEB_FILES_ORIGIN: http://storage:7070
+    volumes: ["${WORK:?}/load/pebble-ca.pem:/etc/ssl/certs/ca-certificates.crt:ro"]
+  api:
+    image: ${API_IMAGE:?}
+    networks: [front, data, monitoring, services]
+  db:
+    volumes: ["${WORK}/load:/load:ro"]
+  backups:
+    image: ${BACKUPS_IMAGE:?}
+  copies:
+    image: ${BACKUPS_IMAGE}
+  # Nobody trusts the certificate of pebble. With this address it does not ask who has signed it, and it goes nowhere itself.
+  blackbox-exporter:
+    environment: { ACME_DIRECTORY: https://acme-staging-v02.api.letsencrypt.org/directory }
+  grafana:
+    ports: !reset []
+
+  mail:
+    <<: *elsewhere
+    image: axllent/mailpit:v1.35.1
+    networks: [services]
+    environment: { MP_MAX_MESSAGES: "1000" }
+    mem_limit: 256m
+  storage:
+    <<: *elsewhere
+    image: versity/versitygw:v1.12.0
+    networks: [services]
+    entrypoint: [sh, -c, "mkdir -p /data/carservice && exec versitygw posix /data"]
+    environment: { ROOT_ACCESS_KEY: carservice, ROOT_SECRET_KEY: carservice-load }
+    tmpfs: ["/data"]
+    mem_limit: 1g
+  # Gives out certificates like Let's Encrypt, for tests.
+  pebble:
+    <<: *elsewhere
+    image: ghcr.io/letsencrypt/pebble:2.10.3@sha256:0c81f05db371f436c97fb894bd6d2ab8fc9c8e2ce40f8bef8a8e15941bcd75ef
+    command: [-config, /pebble.json]
+    networks: [internet]
+    environment: { PEBBLE_VA_NOSLEEP: "1" }
+    volumes: ["${WORK}/load/pebble.json:/pebble.json:ro"]
+    mem_limit: 128m
+
+  # The people. Their container takes an address for each shop, so that the limits per address stay on and mean what they
+  # mean on a server.
+  k6:
+    <<: *elsewhere
+    image: grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
+    profiles: [clients]
+    networks: [internet]
+    user: root
+    cap_add: [NET_ADMIN]
+    entrypoint: [sh, /load/clients.sh]
+    environment: [PROFILE, RATE, MINUTES, RUN, SITE, K6_NO_USAGE_REPORT=true]
+    volumes: ["${WORK}/load:/load:ro", "${WORK}/results:/results"]
+    mem_limit: 3g
+  # Somebody who wants to do harm, from as many addresses as he likes.
+  attacker:
+    <<: *elsewhere
+    image: node:24.24.0-alpine3.25@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+    profiles: [clients]
+    networks: [internet]
+    cap_add: [NET_ADMIN]
+    entrypoint: [sh, /load/attacker.sh]
+    volumes: ["${WORK}/load:/load:ro"]
+    mem_limit: 3g
+
+networks:
+  services:
+  # 198.18.0.0/15 is set aside for measuring, RFC 2544. The API trusts X-Forwarded-For only from a private address, so
+  # nginx must not talk to it from here.
+  internet:
+    ipam: { config: [{ subnet: 198.18.0.0/16, ip_range: 198.18.255.0/24 }] }

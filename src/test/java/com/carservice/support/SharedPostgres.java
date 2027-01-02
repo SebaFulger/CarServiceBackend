@@ -2,9 +2,13 @@ package com.carservice.support;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.MountableFile;
 
 /** The PostgreSQL server that all integration tests of a run share. Testcontainers removes it afterwards. */
 public final class SharedPostgres {
@@ -43,6 +47,26 @@ public final class SharedPostgres {
                 "pg_dump --username %1$s --format custom %2$s | pg_restore --username %1$s --exit-on-error --dbname %3$s"
                         .formatted(SERVER.getUsername(), name, restored));
         return database;
+    }
+
+    /** Runs a file with psql, as somebody on a server would. Each setting is a name and its value, such as shops=5. */
+    public static String runFile(String database, Path file, String... settings) {
+        String inside = "/tmp/" + file.getFileName();
+        SERVER.copyFileToContainer(MountableFile.forHostPath(file), inside);
+        List<String> command = new ArrayList<>(List.of(
+                "psql",
+                "--username",
+                SERVER.getUsername(),
+                "--dbname",
+                database,
+                "--quiet",
+                "--set",
+                "ON_ERROR_STOP=1"));
+        for (String setting : settings) {
+            command.addAll(List.of("--set", setting));
+        }
+        command.addAll(List.of("--file", inside));
+        return run(command.toArray(String[]::new));
     }
 
     private static String run(String... command) {
